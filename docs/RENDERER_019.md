@@ -207,6 +207,34 @@ Advanced appearance remains editable through `fig.configure(series={id: patch})`
 The current integration's compatibility status is recorded in
 [the audit](RENDERER_019_AUDIT.md).
 
+## Share an editable chart with its data
+
+Use `fig.save_project("figure.figgy")` to save the accepted settings, DPI,
+series data and annotations in one file. `fg.load_project()` restores an
+editable Figure in an empty session. Choose a backend explicitly or let Figgy
+select one for the current environment.
+
+```python
+import figgyplot as fg
+
+with fg.load_project("figure.figgy", backend="native") as fig:
+    fig.axes[0].set_title("Updated analysis")
+    fig.savefig("updated.pdf")
+```
+
+`fig.to_code(mode="standalone")` embeds the same project in a Python script.
+Use the project file for larger datasets. The default `to_code()` output is
+readable appearance code for an existing Figure.
+
+Native projects read the renderer's resident values when saved, retaining
+single-precision columns and integer indices. The file also preserves inline
+diagram and hierarchy data. GPU-seeded details such as raincloud jitter can
+vary when a new renderer instance draws the same data.
+
+In Jupyter, save before display, or build with `retain_notebook_data=True`
+and use `await fig.save_project_async("figure.figgy")` to include widget edits.
+Figures loaded from projects retain their notebook data by default.
+
 ## Themes, layout and axes
 
 The themes are `gallery`, `cool-slate`, `midnight` and `warm-paper`.

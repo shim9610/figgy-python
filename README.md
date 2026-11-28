@@ -520,6 +520,7 @@ drag behavior. This repository provides the Python and NumPy API, desktop host,
 Jupyter widget, and Python settings export.
 
 - [Renderer 0.19 API](docs/RENDERER_019.md) — charts, editing, export and local MCP tools
+- [Share an editable chart with its data](docs/RENDERER_019.md#share-an-editable-chart-with-its-data)
 - [Desktop editor guide](docs/DESKTOP_EDITOR.md) — controls and screenshots
 - [Documentation index](docs/README.md) — user guides and validation reports
 - [Chart and style API](docs/CHART_TYPES.md) — chart constructors, materials and draw modes

@@ -1235,7 +1235,7 @@ class Figure(FigureMethods):
         return self.configure_radial(style=properties)
 
     def to_code(self, variable="fig", *, mode='api', compact=True):
-        """Readable Python setters for an existing Figure with the same series.
+        """Export appearance edits, or a complete script with the plotted data.
 
         Font sizes are exported in points, using this Figure's DPI. Recreate the
         original plot at the same DPI before replaying its settings.
@@ -1243,10 +1243,27 @@ class Figure(FigureMethods):
         state without a corresponding object setter remains an explicit advanced
         block; nothing is silently omitted. ``mode='exact'`` restores the complete
         document, including identities. ``compact=False`` expands that diagnostic
-        form. Replay requires the same panels, source columns, and DPI.
+        form. These modes require the same panels, source columns, and DPI.
+        ``mode='standalone'`` creates a new Figure and embeds a project snapshot.
+        For a separate binary file, use :meth:`save_project`.
         """
+        if mode == 'standalone':
+            if type(compact) is not bool:
+                raise ValueError('compact must be boolean')
+            from ._project import standalone_code
+            return standalone_code(self, variable)
         from ._codegen import settings_to_code
         return settings_to_code(self.get_settings(), self._default_config, self.dpi, variable, compact=compact,mode=mode)
+
+    def save_project(self, file):
+        """Save settings, DPI and plotted data to a reusable Figgy project.
+
+        Pass a path or a binary stream. In a displayed Jupyter Figure, use
+        ``retain_notebook_data=True`` at construction and await ``sync()``
+        before saving, or use ``save_project_async()`` to include pending edits.
+        """
+        from ._project import save_project
+        save_project(self, file)
 
     def select(self, x, y, *, edit_area=False):
         with self._lock:
@@ -1388,6 +1405,13 @@ class Figure(FigureMethods):
         if self.backend == "webgpu":
             await self.widget().request("barrier", timeout=timeout)
         return self.get_settings()
+
+    async def save_project_async(self, file, *, timeout=30):
+        """Save a project after synchronizing edits from a mounted browser view."""
+        timeout = _timeout(timeout)
+        if self.backend == 'webgpu' and any(w._clients for w in list(self._widgets)):
+            await self.sync(timeout=timeout)
+        self.save_project(file)
 
     async def to_png_async(self, *, scale=1.0, timeout=60):
         timeout = _timeout(timeout)

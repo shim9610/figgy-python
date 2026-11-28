@@ -124,6 +124,15 @@ impl FigureAccess<'_> {
             id.into(),
             (arrays.iter().map(|(_, array)| array.len()).sum(), 0., 0.),
         );
+        let single_precision = arrays
+            .iter()
+            .filter_map(|(field, array)| matches!(array, Array::F32(_)).then(|| field.clone()))
+            .collect::<Vec<_>>();
+        if !single_precision.is_empty() {
+            self.data
+                .single_precision
+                .insert(id.into(), single_precision);
+        }
         self.data.uploads += 1;
         Ok(())
     }

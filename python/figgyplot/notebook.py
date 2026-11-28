@@ -313,10 +313,7 @@ class NotebookData:
         if (
             self.sealed
             and not self.columns
-            and not any(
-                json.loads(self.model.settings_json()).get(k)
-                for k in ("radial", "categorical", "boxplot", "radar")
-            )
+            and json.loads(self.model.column_extents_json())
         ):
             raise RuntimeError(
                 "Notebook transfer snapshots were released; create a new Figure, or set retain_notebook_data=True before upload"

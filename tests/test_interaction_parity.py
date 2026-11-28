@@ -154,6 +154,7 @@ ax.bar(['A','B'],[2,4])
 @pytest.mark.skipif(NEEDS_UI, reason='requires a real Jupyter WebGPU widget')
 def test_non_cartesian_series_render_beside_cartesian_root_in_jupyter(tmp_path):
     source = """
+from io import BytesIO
 import figgyplot as fg
 fig = fg.Figure(backend='webgpu', figsize=(10, 7),
                 grid=[['main', 'energy'], ['ternary', 'parallel']])
@@ -162,6 +163,10 @@ fig.subplots['energy'].axes.energy_levels(
     [{'id': 'ground', 'column': 'S', 'energy': 0}], id='levels')
 fig.subplots['ternary'].axes.ternary([.2,.6], [.3,.2], [.5,.2], id='ternary')
 fig.subplots['parallel'].axes.parallel_coordinates([[1,2,3], [2,1,4]], id='parallel')
+project = BytesIO()
+fig.save_project(project)
+fig.close()
+fig = fg.load_project(project, backend='webgpu')
 display(fig.widget())
 """
     with notebook(tmp_path, source) as (page, execute):
@@ -181,7 +186,13 @@ display(fig.widget())
         width = page.locator('[data-fields] input[data-catalog-field="Line/line_width"]')
         width.fill('6')
         width.press('Tab')
-        execute("await fig.sync(); assert fig.get_settings()['series'][3]['render_type']['Parallel']['line']['line_width'] == 6")
+        execute("""
+updated = BytesIO()
+await fig.save_project_async(updated)
+with fg.load_project(updated, backend='webgpu') as reopened:
+    assert reopened.get_settings() == fig.get_settings()
+    assert reopened.get_settings()['series'][3]['render_type']['Parallel']['line']['line_width'] == 6
+""")
         execute("assert (await fig.export_async('png')).startswith(b'\\x89PNG')")
         assert not page.locator('.figgy-error').inner_text()
 

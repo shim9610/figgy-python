@@ -189,14 +189,17 @@ impl Settings {
 }
 
 trait Number: Copy {
+    const SINGLE_PRECISION: bool;
     fn f64(self) -> f64;
 }
 impl Number for f64 {
+    const SINGLE_PRECISION: bool = false;
     fn f64(self) -> f64 {
         self
     }
 }
 impl Number for f32 {
+    const SINGLE_PRECISION: bool = true;
     fn f64(self) -> f64 {
         self as f64
     }
@@ -232,6 +235,7 @@ struct FigureCore {
     hitmap: HitMap,
     elements: Vec<(String, HitId)>,
     columns: HashMap<String, (usize, f64, f64)>,
+    single_precision: HashMap<String, Vec<String>>,
     revision: u64,
     history: edit_history::History,
     host_work: host_work::Profile,
@@ -627,6 +631,9 @@ impl FigureAccess<'_> {
         self.data
             .columns
             .insert(id.to_owned(), (values.len(), min, max));
+        if T::SINGLE_PRECISION {
+            self.data.single_precision.insert(id.into(), Vec::new());
+        }
         self.data.uploads += 1;
         Ok(())
     }
@@ -1105,6 +1112,7 @@ impl FigureCore {
                 hitmap,
                 elements,
                 columns: HashMap::new(),
+                single_precision: HashMap::new(),
                 revision: 0,
                 history: Default::default(),
                 host_work: Default::default(),
@@ -1185,6 +1193,7 @@ impl FigureAccess<'_> {
         gpu::remove_resource(self.renderer, &gpu::column_id(self.data.figure_id, id))
             .map_err(runtime)?;
         self.data.columns.remove(id);
+        self.data.single_precision.remove(id);
         Ok(())
     }
     fn settings_json(&self) -> PyResult<String> {
@@ -2125,6 +2134,7 @@ mod identity;
 mod interaction;
 mod navigation;
 mod notebook;
+mod project;
 mod property_catalog;
 mod radial_compat;
 mod target_chooser;
@@ -2198,6 +2208,18 @@ impl NativeFigure {
     }
     fn settings_json(&self) -> PyResult<String> {
         self.with(|core| core.settings_json())
+    }
+    fn project_snapshot<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(String, String, Vec<Bound<'py, PyBytes>>)> {
+        let (settings, manifest, buffers) =
+            py.detach(|| self.with(|core| core.project_snapshot()))?;
+        Ok((
+            settings,
+            manifest,
+            buffers.iter().map(|b| PyBytes::new(py, b)).collect(),
+        ))
     }
     fn add_series(&self, json: &str) -> PyResult<()> {
         self.with(|core| core.add_series(json))
