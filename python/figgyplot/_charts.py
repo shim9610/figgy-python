@@ -82,7 +82,7 @@ class ChartMethods:
 
     @_style_runtime.styled
     def bar(self, x, height, *, label=None, colors=None, color=None,
-            mode='grouped', orientation='vertical', **properties):
+            mode='grouped', orientation='vertical', label_format=None, **properties):
         """Bounded categorical bars (up to 64 categories / 16 series / 512 bars).
 
         ``height`` is one value per category or a series-by-category matrix.
@@ -90,6 +90,7 @@ class ChartMethods:
         percent_stacked. Renderer materials and decoration layout are SSOT fields.
         """
         from .figure import _color, _COLORS
+        from ._chart_artist import _category_format
         labels = list(x)
         values = np.asarray(height, dtype=object)
         if np.ma.is_masked(height):
@@ -109,6 +110,10 @@ class ChartMethods:
         categories = [dict(id=f'category_{i}', label=_chart_text.category_label(v)) for i, v in enumerate(labels)]
         series = [dict(id=f'series_{i}', label=names[i], values=[None if v is None else float(v) for v in row],
                        color=_color(palette[i]), style=None) for i, row in enumerate(values)]
+        if label_format is not None:
+            properties['label_format'] = _category_format(label_format)
+        elif mode == 'percent_stacked':
+            properties['label_format'] = 'Percent'
         return self._bounded('categorical', categories, series,
                              mode={'grouped': 'Grouped', 'stacked': 'Stacked', 'percent_stacked': 'PercentStacked'}[mode],
                              direction=orientation.title(), **properties)

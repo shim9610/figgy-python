@@ -15,6 +15,16 @@ _FORMATS = dict(
     name_value_percent="NameValuePercent",
     category_value="CategoryValue",
 )
+_CATEGORY_FORMATS = {key: _FORMATS[key] for key in ("value", "percent", "value_percent", "category_value")}
+
+
+def _category_format(value):
+    if value in _CATEGORY_FORMATS.values():
+        return value
+    try:
+        return _CATEGORY_FORMATS[value]
+    except (KeyError, TypeError) as exc:
+        raise ValueError("bar label format must be value, percent, value_percent or category_value") from exc
 
 
 _LABELS = dict(

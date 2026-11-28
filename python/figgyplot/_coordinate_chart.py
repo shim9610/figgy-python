@@ -240,7 +240,7 @@ class CoordinateChartAppearance:
     def set_value_labels(
         self, *, position=None, format=None, decimals=None, suffix=None
     ):
-        from ._chart_artist import _FORMATS, _placement
+        from ._chart_artist import _category_format, _placement
 
         def edit(cfg, members):
             for spec in members:
@@ -252,9 +252,7 @@ class CoordinateChartAppearance:
                         raise NotImplementedError(
                             "this chart has no value-label format selector"
                         )
-                    if format not in _FORMATS:
-                        raise ValueError("unknown value label format")
-                    body["label_format"] = _FORMATS[format]
+                    body["label_format"] = _category_format(format)
                 if decimals is not None:
                     if type(decimals) is not int or not 0 <= decimals <= 6:
                         raise ValueError("decimals must be an integer from 0 to 6")
@@ -494,7 +492,7 @@ class CoordinateElement:
         return values[index] if index < len(values) else ""
 
     def set_value_labels(self, *, position=..., format=..., color=...):
-        from ._chart_artist import _FORMATS, _placement
+        from ._chart_artist import _category_format, _placement
 
         if self.kind == "series":
             raise AttributeError(
@@ -511,9 +509,7 @@ class CoordinateElement:
             if format is not ...:
                 if self.chart.kind != "categorical":
                     raise AttributeError("this element has no label format override")
-                if format is not None and format not in _FORMATS:
-                    raise ValueError("unknown label format")
-                item["label_format"] = None if format is None else _FORMATS[format]
+                item["label_format"] = None if format is None else _category_format(format)
 
         return self._edit(edit)
 

@@ -1,6 +1,7 @@
 """Regression evidence for migrated editing, numerical labels and page units."""
 
 import copy
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from xml.etree import ElementTree
 
@@ -12,6 +13,79 @@ import figgyplot as fg
 
 def body(fig):
     return next(iter(fig.get_settings()["series"][0]["render_type"].values()))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("style", [{}, {"title": "Legacy properties"}])
+def test_percent_stacked_labels_show_category_shares(backend, style):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.bar(["A", "B"], [[2, 9], [6, 3]], mode="percent_stacked", **style)
+        assert body(fig)["label_format"] == "Percent"
+        assert body(fig)["labels"]["text"] == ["25%", "75%"]
+        ax.chart.set_value_labels(format="value")
+        assert body(fig)["labels"]["text"] == ["2", "9"]
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="bar label format must be"):
+            ax.chart.set_value_labels(format="name_percent")
+        assert fig.get_settings() == before
+    with fg.Figure(backend=backend) as fig:
+        fig.axes[0].bar(["A", "B"], [[2, 9], [6, 3]], mode="percent_stacked",
+                        label_format="value_percent", **style)
+        assert body(fig)["labels"]["text"] == ["2 (25%)", "9 (75%)"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("kind,orientation,side", [
+    ("violinplot", "vertical", "bottom_x"),
+    ("raincloud", "horizontal", "left_y"),
+])
+def test_distributions_use_named_categories(backend, kind, orientation, side):
+    with fg.Figure(backend=backend) as fig:
+        draw = getattr(fig.axes[0], kind)
+        samples = [[2.5, 3.1, 2.8], [3.6, 3.2, 3.5]]
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="labels must match"):
+            draw(samples, labels=["Adelie"], orientation=orientation)
+        assert fig.get_settings() == before
+        draw(samples, labels=["Adelie", "Gentoo"], orientation=orientation)
+        state = fig.get_settings()
+        assert [item["label"] for item in state["config"][side]["categories"]] == ["Adelie", "Gentoo"]
+        exec(fig.to_code(mode="exact"), {"fig": fig})
+        assert fig.get_settings() == state
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("representation", ["iso", "datetime64", "python"])
+def test_range_bars_accept_calendar_endpoints(backend, representation):
+    from figgyplot.ticker import TimestampFormatter
+
+    start = ["1969-12-31", "1970-01-03"]
+    end = ["1970-01-02", "1970-01-04"]
+    if representation == "datetime64":
+        start, end = np.asarray(start, dtype="datetime64[D]"), np.asarray(end, dtype="datetime64[ns]")
+    elif representation == "python":
+        start = [date(1969, 12, 31), datetime(1970, 1, 3, 1, tzinfo=timezone(timedelta(hours=1)))]
+        end = [date.fromisoformat(value) for value in end]
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.xaxis.set_major_formatter(TimestampFormatter(step="day"))
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="both be dates"):
+            ax.range_bars([0, 1], start, [0, 1], timeline=True)
+        with pytest.raises(ValueError, match="NaT"):
+            ax.range_bars([0, 1], np.array(["NaT", "1970-01-02"], dtype="datetime64[D]"), end, timeline=True)
+        assert fig.get_settings() == before
+        bars = ax.range_bars([0, 1], start, end, labels=["A", "B"], timeline=True)
+        state = fig.get_settings()
+        fmt = state["config"]["bottom_x"]["label_style"]["format"]["Timestamp"]
+        assert fmt["unit"] == "Seconds" and fmt["step"] == "Day"
+        assert ax.get_xlim()[0] < -86400 < 3 * 86400 < ax.get_xlim()[1]
+        assert ax.set_xlim(date(1969, 12, 30), "1970-01-05T00:00:00Z") == (-172800, 345600)
+        bars.set_progress([0.5, 1.0])
+        editable = fig.get_settings()
+        exec(fig.to_code(mode="exact"), {"fig": fig})
+        assert fig.get_settings() == editable
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])

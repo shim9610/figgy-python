@@ -45,6 +45,14 @@ with fg.Figure(backend="native") as fig:
 estimation, hexagonal bin aggregation and box statistics are also host operations;
 the resulting columns are drawn by the common renderer.
 
+Label each distribution with `ax.violinplot(samples, labels=names)` or
+`ax.raincloud(samples, labels=names)`. The names follow the sample order and
+appear on the category axis in either orientation, as with `boxplot()`.
+New `mode="percent_stacked"` bars label each segment with its share of that
+category. Use `label_format="value_percent"` to show the count and share, or
+`ax.chart.set_value_labels(format="value")` to show raw values. Call `ax.legend()`
+to display the series names supplied by `label=`.
+
 ### Gantt timelines and waterfalls
 
 `timeline=True` puts the first task at the top and adds alternating row bands.
@@ -66,6 +74,14 @@ with fg.Figure(backend="native") as fig:
     fig.tight_layout()
     fig.savefig("timeline.svg", scale=2)
 ```
+
+Calendar intervals accept Python dates or datetimes, NumPy `datetime64` arrays,
+and ISO-8601 strings. Pass calendar values for both start and end. For example,
+`ax.range_bars([0], ["2026-01-05"], ["2026-01-09"], labels=["Build"], timeline=True)`
+displays UTC calendar ticks. Zoom by passing dates to `set_xlim()` or `set_ylim()`
+on the timestamp axis. Numeric limits and selection values use Unix seconds.
+Set a seconds-based `TimestampFormatter` to choose the calendar tick step or label
+pattern.
 
 `exit_fraction` places an exit between 0 (the predecessor starts) and 1
 (the predecessor ends). It survives zoom and changes in display or export
@@ -165,6 +181,9 @@ fine structure into centroids.
 
 For NIST diagrams sharing one energy axis, normalize energies and their
 uncertainties to a common unit before adding the datasets.
+For dense spectra, the default keeps automatic wavelength labels off. Enable
+labels on individual transitions you want to highlight, or use
+`wavelength_labels=` on a subset of transitions.
 
 Run this from the repository root with the included He I exports.
 The files supply the energy-axis unit and the original transition wavelengths.

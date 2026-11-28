@@ -5,6 +5,7 @@ import json
 import math
 from dataclasses import dataclass
 from contextlib import contextmanager
+from datetime import date
 
 import numpy as np
 
@@ -1717,6 +1718,7 @@ class AxesMethods:
 
     def _limits(self, dimension, first, second, minimum, maximum):
         from ._charts import family
+        from .ticker import _calendar_seconds
 
         if minimum is not None:
             if first is not None:
@@ -1726,17 +1728,34 @@ class AxesMethods:
             if second is not None:
                 raise TypeError("both upper limit and its alias were supplied")
             second = maximum
-        if second is None and first is not None and not np.isscalar(first):
+        if second is None and first is not None and not (np.isscalar(first) or isinstance(first, date)):
             first, second = first
         if first is None or second is None:
             old = getattr(self, "get_" + dimension + "lim")()
             first = old[0] if first is None else first
             second = old[1] if second is None else second
-        first = _number(first, "limit")
-        second = _number(second, "limit")
+        state = self.figure.get_settings()
+        kind = family(state)
+        formatter = None if kind else self._axis_node(state, dimension)["label_style"]["format"]
+        timestamp = formatter.get("Timestamp") if isinstance(formatter, dict) else None
+        if timestamp is not None:
+            multiplier = {"Seconds": 1, "Milliseconds": 1_000, "Microseconds": 1_000_000,
+                          "Nanoseconds": 1_000_000_000}[timestamp["unit"]]
+
+            def axis_number(value):
+                if not isinstance(value, (date, np.datetime64)):
+                    try:
+                        return _number(value, "limit")
+                    except ValueError:
+                        if not isinstance(value, str):
+                            raise
+                return _number(_calendar_seconds([value])[0] * multiplier, "limit")
+
+            first, second = axis_number(first), axis_number(second)
+        else:
+            first, second = _number(first, "limit"), _number(second, "limit")
         if first == second:
             raise ValueError("limits must be different")
-        kind = family(self.figure.get_settings())
         if kind and first > second:
             raise NotImplementedError(
                 "this bounded renderer does not support reversed value axes"

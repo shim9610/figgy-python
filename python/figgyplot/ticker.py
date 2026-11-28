@@ -1,7 +1,37 @@
 """Matplotlib-shaped regular tick locators; no Matplotlib runtime dependency."""
 
 import math
+from datetime import date, datetime, timezone
 import numpy as np
+
+
+def _calendar_seconds(values):
+    """Recognize calendar data while leaving ordinary numeric data alone."""
+    data = np.asarray(values)
+    date_types = (date, np.datetime64, str)
+    if data.dtype.kind not in "MU" and not (
+        data.dtype.kind == "O" and any(isinstance(value, date_types) for value in data.flat)
+    ):
+        return None
+    if data.ndim != 1 or not data.size or np.ma.is_masked(values):
+        raise ValueError("dates must be a nonempty one-dimensional sequence without missing values")
+    if data.dtype.kind != "M":
+        def utc(value):
+            if isinstance(value, str):
+                value = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+            if isinstance(value, datetime) and value.tzinfo is not None:
+                value = value.astimezone(timezone.utc).replace(tzinfo=None)
+            if not isinstance(value, (date, np.datetime64)):
+                raise ValueError("expected a date")
+            return value
+
+        try:
+            data = np.asarray([utc(value) for value in data], dtype="datetime64[us]")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("dates must be valid datetime or ISO-8601 values") from exc
+    if np.isnat(data).any():
+        raise ValueError("dates must not contain NaT")
+    return data.astype("datetime64[us]").astype(np.int64) / 1_000_000
 
 
 class MultipleLocator:

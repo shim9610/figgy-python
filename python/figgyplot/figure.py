@@ -2176,6 +2176,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def set_xlim(self, left=None, right=None, *, emit=True, auto=False, xmin=None, xmax=None):
         """Set both X bounds and derive ticks/labels for the new range.
 
+        A timestamp axis also accepts dates, datetimes and ISO-8601 strings.
         Use ``set_xlim_without_tick_auto`` or an SSOT config patch to keep
         existing tick and label settings.
         """

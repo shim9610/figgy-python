@@ -119,9 +119,24 @@ def test_radial_pick_prepare_and_explicit_value_replacement():
 
 
 def test_radial_style_replay_rejects_a_different_slice_count():
-    with make() as source, figgy.Figure(backend="native") as destination:
+    with make() as source, figgy.Figure(backend="native", figsize=(5, 4)) as destination:
         destination.axes[0].pie([1, 2, 3])
         before = destination.get_settings()
         with pytest.raises(ValueError, match="same slice count"):
             exec(source.to_code(mode='exact'), {"fig": destination})
         assert destination.get_settings() == before
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+@pytest.mark.parametrize('compact', [True, False])
+def test_exact_sunburst_replay_restores_themed_document(backend, compact):
+    with figgy.Figure(backend=backend) as source, figgy.Figure(backend=backend) as target:
+        for fig in (source, target):
+            fig.axes[0].sunburst([{'label': 'All', 'children': [
+                {'label': 'A', 'value': 2}, {'label': 'B', 'value': 3},
+            ]}])
+        source.set_theme('warm-paper').tight_layout()
+        target.set_theme('midnight')
+        assert source.get_settings()['background'] != target.get_settings()['background']
+        exec(source.to_code(mode='exact', compact=compact), {'fig': target})
+        assert target.get_settings() == source.get_settings()

@@ -13,6 +13,18 @@ def edit(fig,target,property_id,value):
     return fig.edit_property(owner['id'],property_id,value,expected_revision=fig.revision)
 
 
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_parallel_lines_offer_only_supported_properties(backend):
+    with fg.Figure(backend=backend) as fig:
+        fig.axes[0].parallel_coordinates([[1, 2, 3], [2, 1, 4]], id='parallel')
+        fields = {field['id'] for field in object_for(fig, 'parallel')['fields']}
+        assert {field for field in fields if field.startswith(('Line/', 'Area fill/'))} == {
+            'Line/line_color', 'Line/line_width',
+        }
+        edit(fig, 'parallel', 'Line/line_width', 6)
+        assert fig.get_settings()['series'][0]['render_type']['Parallel']['line']['line_width'] == 6
+
+
 @pytest.mark.parametrize('backend',['native','webgpu'])
 @pytest.mark.parametrize('kind',['line','vector','histogram','contour'])
 def test_contextual_styles_have_real_commands_and_replay(backend,kind):

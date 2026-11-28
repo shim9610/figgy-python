@@ -170,6 +170,18 @@ display(fig.widget())
         assert [p['series'] for p in state['config']['subplots']] == [
             ['levels'], ['ternary'], ['parallel']
         ]
+        click_button(page, '[data-properties]')
+        ObjectNavigator(page).choose('parallel')
+        fields = page.locator('[data-fields] [data-catalog-field]').evaluate_all(
+            '(controls) => controls.map(control => control.dataset.catalogField)'
+        )
+        assert {f for f in fields if f.startswith(('Line/', 'Area fill/'))} == {
+            'Line/line_color', 'Line/line_width',
+        }
+        width = page.locator('[data-fields] input[data-catalog-field="Line/line_width"]')
+        width.fill('6')
+        width.press('Tab')
+        execute("await fig.sync(); assert fig.get_settings()['series'][3]['render_type']['Parallel']['line']['line_width'] == 6")
         execute("assert (await fig.export_async('png')).startswith(b'\\x89PNG')")
         assert not page.locator('.figgy-error').inner_text()
 

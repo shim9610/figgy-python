@@ -792,6 +792,20 @@ fn build(state: &Value, node: &navigation::Node, sources: &[Value]) -> Object {
                     _ => "Appearance",
                 };
                 let path = format!("{root}/{key}");
+                if kind == "Parallel" && key == "line" {
+                    // Parallel coordinates draw straight, solid strokes. The
+                    // shared line model also carries options this family rejects.
+                    for field in ["line_color", "line_width"] {
+                        walk(
+                            fields,
+                            &value[field],
+                            &format!("{path}/{field}"),
+                            group,
+                            field,
+                        );
+                    }
+                    continue;
+                }
                 let modern = matches!(
                     kind.as_str(),
                     "CategoryBars"

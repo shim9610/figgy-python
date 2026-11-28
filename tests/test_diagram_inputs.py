@@ -1,6 +1,7 @@
 """Scientific record input, ownership and actual diagram export contracts."""
 
 import copy
+from csv import DictReader
 from io import StringIO
 
 import numpy as np
@@ -32,6 +33,8 @@ def test_nist_csv_preserves_units_flags_and_transition_identity(backend, tmp_pat
     assert data.transitions[0]["intensity"] == "100*"
     before = copy.deepcopy(data)
     with fg.Figure(backend=backend) as fig:
+        with pytest.raises(ValueError, match="figgyplot.read_nist"):
+            fig.axes[0].energy_levels(list(DictReader(StringIO(LEVELS))))
         fig.axes[0].energy_levels(data)
         state = fig.get_settings()
         body = state["series"][0]["render_type"]["EnergyLevels"]
@@ -43,6 +46,7 @@ def test_nist_csv_preserves_units_flags_and_transition_identity(backend, tmp_pat
             )
             == "Energy (eV)"
         )
+        assert not state["config"]["right_y"]["title_option"]["text"]["segments"]
         fig.set_theme("warm-paper").tight_layout()
         exec(fig.to_code(), {"fig": fig})
         if backend == "native":

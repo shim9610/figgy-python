@@ -506,10 +506,21 @@ class AdvancedMethods:
         connector_width=1.0,
         id=None,
     ):
-        """Plot intervals, optionally with a Gantt preset and one progress fraction per row."""
-        from .figure import _array, _color, _diff, _merge
+        """Plot numeric or calendar intervals, optionally with a Gantt preset.
 
-        positions, start, end = _array(positions), _array(start), _array(end)
+        For calendar data, pass dates, datetimes, NumPy datetime64, or ISO-8601
+        strings as both endpoints. The value axis defaults to UTC calendar ticks.
+        Numeric coordinates and selections are in Unix seconds.
+        """
+        from .figure import _array, _color, _diff, _merge
+        from .ticker import TimestampFormatter, _calendar_seconds
+
+        start_dates, end_dates = _calendar_seconds(start), _calendar_seconds(end)
+        if (start_dates is None) != (end_dates is None):
+            raise ValueError("start and end must both be dates or both be numeric")
+        calendar = start_dates is not None
+        positions = _array(positions)
+        start, end = (start_dates, end_dates) if calendar else (_array(start), _array(end))
         if not positions.size or not positions.size == start.size == end.size:
             raise ValueError("positions/start/end must be nonempty and aligned")
         if orientation is None:
@@ -542,6 +553,15 @@ class AdvancedMethods:
             cfg["bar_groups"] = dict(
                 direction=orientation.title(), mode="Grouped", group_width=0.8, bar_gap=2.0
             )
+        if calendar:
+            axis = cfg["bottom_x" if orientation == "horizontal" else "left_y"]
+            label = axis["label_style"]
+            current = label["format"]
+            timestamp = current.get("Timestamp") if isinstance(current, dict) else None
+            if timestamp is None:
+                label["format"] = TimestampFormatter(unit="s")._format()
+            elif timestamp["unit"] != "Seconds":
+                raise ValueError("calendar endpoints require a seconds-based TimestampFormatter")
         if labels is not None:
             cfg["bar_groups"]["group_width"] = float(width)
             if len(labels) != len(positions):
@@ -910,6 +930,8 @@ class AdvancedMethods:
         levels = records(levels, "levels", rich, dpi=self.figure.dpi)
         transitions = records(transitions, "transitions", rich, dpi=self.figure.dpi)
         limits = records(limits, "limits", rich, dpi=self.figure.dpi)
+        if levels and "energy" not in levels[0] and {"Configuration", "Term", "J"} <= levels[0].keys():
+            raise ValueError("read NIST tables with figgyplot.read_nist() before passing them to energy_levels()")
         level_ids = require(levels, ("id", "column", "energy"), "levels")
         require(limits, ("id", "energy"), "limits")
         require(transitions, ("id", "lower", "upper"), "transitions")
@@ -969,13 +991,13 @@ class AdvancedMethods:
                 max=high + padding,
                 major_spacing=(high - low + 2 * padding) / 5,
             )
-            if energy_unit and not state["identity"].get("energy_units", {}).get(self.subplot_id):
-                from .figure import _segments
+        title = cfg["left_y"]["title_option"]
+        if (energy_unit and not title["text"]["segments"]
+                and not state["identity"].get("energy_units", {}).get(self.subplot_id)):
+            from .figure import _segments
 
-                cfg[axis]["title_option"]["text"]["segments"] = _segments(
-                    "Energy (" + energy_unit + ")"
-                )
-                cfg[axis]["title_option"]["visible"] = True
+            title["text"]["segments"] = _segments("Energy (" + energy_unit + ")")
+            title["visible"] = True
         return self._install_series([s], config=cfg, energy_unit=energy_unit)
 
     def feynman(
@@ -1119,27 +1141,36 @@ class AdvancedMethods:
         color=None,
         mode="grouped",
         orientation="vertical",
+        label_format=None,
         **properties,
     ):
         """Draw category bars, aligning added series to the category axis.
 
         Additional calls may reorder, omit or append categories. A masked
         height or a height of None leaves its category cell empty.
+        New percent-stacked series label bars with their share of each category.
+        Use label_format to choose value, percent, value_percent or category_value.
         """
         with self.figure._lock:
             return self._category_bars(
                 x, height, width, bottom, align=align, label=label, colors=colors,
-                color=color, mode=mode, orientation=orientation, properties=properties,
+                color=color, mode=mode, orientation=orientation, label_format=label_format,
+                properties=properties,
             )
 
     def _category_bars(
         self, x, height, width=0.8, bottom=None, *, align="center", label=None,
         colors=None, color=None, mode="grouped", orientation="vertical",
-        projection=None, properties=None,
+        label_format=None, projection=None, properties=None,
     ):
         from .figure import _color, _COLORS, _float_dtype, _numeric_array
+        from ._chart_artist import _category_format
 
         properties = {} if properties is None else properties
+        if label_format is not None:
+            label_format = _category_format(label_format)
+        elif mode == "percent_stacked":
+            label_format = "Percent"
         style_patch = properties.pop("style", {})
         if not isinstance(style_patch, dict):raise TypeError("style must be a mapping")
         if properties:
@@ -1156,6 +1187,7 @@ class AdvancedMethods:
                 color=color,
                 mode=mode,
                 orientation=orientation,
+                label_format=label_format,
                 style=style_patch,
                 **properties,
             )
@@ -1285,6 +1317,8 @@ class AdvancedMethods:
             s.update(series_id=sid, x_column=sid + "/x", y_column=sid + "/y")
             b = s["render_type"]["CategoryBars"]
             b["color"] = _color(palette[i])
+            if label_format is not None:
+                b["label_format"] = label_format
             _style_update(b["style"], style_patch)
             if names[i] is not None:
                 from .figure import _segments
@@ -1384,6 +1418,7 @@ class AdvancedMethods:
         dataset,
         positions=None,
         *,
+        labels=None,
         vert=True,
         orientation=None,
         widths=0.5,
@@ -1397,12 +1432,18 @@ class AdvancedMethods:
         raw_points=False,
         id=None,
     ):
+        """Draw one distribution per sample and optionally name its category."""
         from .figure import _color
+        from ._chart_text import category_label
 
         rows = _rows(dataset)
         n = len(rows)
         if not n or points < 2:
             raise ValueError("violinplot needs samples and at least two curve points")
+        names = [str(i + 1) for i in range(n)] if labels is None else list(labels)
+        if len(names) != n:
+            raise ValueError("labels must match the number of distributions")
+        names = [category_label(name) for name in names]
         if positions is not None and not np.array_equal(
             np.asarray(positions), np.arange(1, n + 1)
         ):
@@ -1495,7 +1536,7 @@ class AdvancedMethods:
             bar_gap=2.0,
         )
         cfg["bottom_x" if direction == "vertical" else "left_y"]["categories"] = [
-            dict(id=f"category_{i}", label=str(i + 1)) for i in range(n)
+            dict(id=f"category_{i}", label=name) for i, name in enumerate(names)
         ]
         columns = [
             (sid + "/positions", np.arange(n, dtype=np.float32)),
@@ -1530,8 +1571,9 @@ class AdvancedMethods:
             )
         return self._install_series([s], columns, composites, config=cfg)
 
-    def raincloud(self, dataset, **kwargs):
-        return self.violinplot(dataset, side="low", raw_points=True, **kwargs)
+    def raincloud(self, dataset, *, labels=None, **kwargs):
+        """Draw half violins and their samples, with optional category labels."""
+        return self.violinplot(dataset, labels=labels, side="low", raw_points=True, **kwargs)
 
     def imshow_rgb(
         self, image, *, extent=None, origin="upper", interpolation="nearest", id=None

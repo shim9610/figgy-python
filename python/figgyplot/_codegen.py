@@ -7,6 +7,7 @@ from collections import Counter
 import json
 import keyword
 import pprint
+from textwrap import indent
 
 
 def editor_code_payload(settings, defaults, dpi=120, variable='fig'):
@@ -217,10 +218,19 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
             chart['reset'] = True
         args = formatted(chart)
         canvas = formatted({"chart_area": settings["config"]["chart_area"]})
-        return with_identity(f"# Apply to an existing pie/donut with the same slice count and DPI.\n"
+        code = (f"# Apply to an existing radial chart with the same hierarchy and DPI.\n"
                 f"# Existing category values are preserved.\n"
                 f"{variable}.configure(config={canvas})\n"
                 f"{variable}.configure_radial(expected_slices={len(slices)}, **{args})\n")
+        if mode == 'exact':
+            document = {key: value for key, value in settings.items() if key != 'radial'}
+            if compact:
+                document['config'] = compact_config(config, defaults)
+            reset = ', reset=True' if compact else ''
+            code += (f"{variable}.apply_settings({{**{formatted(document)},\n"
+                     f"    'radial': {variable}.get_settings()['radial']}}{reset})\n")
+            return finish(f"with {variable}.batch_update():\n" + indent(code, "    "))
+        return with_identity(code)
     cfg = settings["config"]
     modeled = copy.deepcopy(defaults)
     lines = [f"# Apply to the existing {variable} with the same plotted series.",
