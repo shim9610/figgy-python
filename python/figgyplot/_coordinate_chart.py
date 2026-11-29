@@ -311,11 +311,22 @@ class CoordinateChartAppearance:
                 "orientation requires categorical bars/boxes: horizontal or vertical"
             )
 
-        def edit(cfg, members):
+        with self.figure._lock:
+            state = self.figure.get_settings()
+            members = self._members(state)
+            if not members:
+                raise ValueError("chart series no longer exist")
+            cfg = self.axes._config(state)
             groups = cfg["bar_groups"]
             direction = orientation.title()
             if groups["direction"] == direction:
-                return
+                return self
+            if self.kind == "boxplot" and (
+                cfg.get("overlays") or self.axes.overlay_id
+                or any(self.axes.subplot_id in group["members"]
+                       for group in state["identity"]["groups"].values())
+            ):
+                raise ValueError("orientation changes require an independent distribution panel")
             cfg["bottom_x"], cfg["left_y"] = cfg["left_y"], cfg["bottom_x"]
             if self.kind == "categorical":
                 for spec in members:
@@ -323,9 +334,24 @@ class CoordinateChartAppearance:
                         spec["y_column"],
                         spec["x_column"],
                     )
+            else:
+                cfg["top_x"], cfg["right_y"] = cfg["right_y"], cfg["top_x"]
+                modes = state["identity"].get("tick_modes", {})
+                if self.axes.subplot_id in modes:
+                    transposed = dict(bottom_x="left_y", top_x="right_y",
+                                      left_y="bottom_x", right_y="top_x")
+                    modes[self.axes.subplot_id] = {
+                        transposed.get(side, side): mode
+                        for side, mode in modes[self.axes.subplot_id].items()
+                    }
             groups["direction"] = direction
-
-        return self._edit(edit)
+            if self.kind == "boxplot":
+                from ._native import transform_settings_json
+                state = json.loads(transform_settings_json(
+                    json.dumps(state, allow_nan=False), "layout", "",
+                ))
+            self.figure.apply_settings(state)
+        return self
 
     def decoration(
         self, name, *, side=None, category=None, series=None, index=None, detail=False

@@ -612,7 +612,8 @@ def test_colorbar_locator_preserves_plot_axes_tick_intent_and_norm(backend):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
-@pytest.mark.parametrize("cmap", ["viridis", "magma", "turbo", "gray", "RdBu"])
+@pytest.mark.parametrize("cmap", ["viridis", "magma", "turbo", "gray", "RdBu",
+                                  "Blues", ["white", "#08306b"]])
 def test_every_builtin_colormap_exports_and_constructs_widgets(backend, cmap):
     with fg.Figure(backend=backend) as source, fg.Figure(backend=backend) as target:
         for fig in (source, target):
@@ -631,6 +632,19 @@ def test_every_builtin_colormap_exports_and_constructs_widgets(backend, cmap):
         else:
             np.testing.assert_array_equal(target.render_rgba(), source.render_rgba())
 
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_scalar_image_labels_use_cell_centers_without_rewriting_values(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        image = ax.imshow([[1, 2, 3], [4, 5, 6]], xlabels=["Jan", "Feb", "Mar"],
+                          ylabels=["2025", "2026"], cmap="Blues", origin="lower")
+        cfg = fig.get_settings()["config"]
+        assert [c["label"] for c in cfg["bottom_x"]["categories"]] == ["Jan", "Feb", "Mar"]
+        assert [c["label"] for c in cfg["left_y"]["categories"]] == ["2025", "2026"]
+        assert len(image.get_cmap()["Custom"]["stops"]) == 9
+        if backend == "native":
+            assert fig.to_png().startswith(b"\x89PNG")
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize("notation", ["Degrees", "Radians", {"Timestamp": {}}])

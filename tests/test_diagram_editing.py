@@ -175,6 +175,21 @@ def test_feynman_handles_support_geometry_inheritance_and_atomic_undo(backend):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_feynman_first_position_edit_retains_renderer_layout(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        diagram = make(ax, "feynman")
+        before = fig.get_settings()
+        diagram.vertex("b").set_position((1.15, 1.5))
+        assert diagram.vertex("a").get_position() == [0, 0.5]
+        assert diagram.vertex("b").get_position() == [1.15, 1.5]
+        assert ax.get_xlim()[1] > 1.15
+        assert ax.get_ylim()[1] > 1.5
+        fig.undo()
+        assert fig.get_settings() == before
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_artist_setters_return_the_selected_handle(backend):
     with fg.Figure(backend=backend) as f:
         (line,) = f.axes[0].plot([0, 1], [1, 2])
@@ -249,6 +264,31 @@ def test_box_fit_follows_current_orientation_after_transfer_release(backend):
         ax.set_ylim(-10, 10)
         ax.fit()
         assert ax.get_ylim() == pytest.approx((0.6, 9.4))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_raincloud_orientation_changes_in_place(backend):
+    from figgyplot.ticker import MultipleLocator
+
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        cloud = ax.raincloud([[1, 2, 4], [3, 8, 9, 10]], labels=["A", "B"])
+        ax.set(xlabel="Group", ylabel="Value")
+        ax.yaxis.set_major_locator(MultipleLocator(2))
+        ax.xaxis.set_category_window(-0.5, 0.5)
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        before = fig.get_settings()
+        assert cloud.set_orientation("horizontal") is cloud
+        after = fig.get_settings()
+        assert after["series"] == before["series"]
+        assert after["config"]["left_y"]["category_window"] == [-0.5, 0.5]
+        assert [row["label"] for row in after["config"]["left_y"]["categories"]] == ["A", "B"]
+        assert ax.get_xlabel() == "Value" and ax.get_ylabel() == "Group"
+        assert after["config"]["bottom_x"]["major_spacing"] == 2
+        assert after["identity"]["tick_modes"]["main"]["bottom_x"] == "Fixed"
+        fig.undo()
+        assert fig.get_settings() == before
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])

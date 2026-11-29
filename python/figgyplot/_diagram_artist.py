@@ -9,6 +9,7 @@ import json
 from .figure import Artist, _color, _segments
 from ._validation import number
 from ._native import series_template_json
+from ._document import target_layer
 
 
 def _pair(value, name):
@@ -386,17 +387,46 @@ class DiagramElement:
         return self._edit(lambda row, body, tag: row.update(energy=value))
 
     def set_position(self, position):
+        """Move this vertex, keeping other vertices at their current positions."""
         if self.collection != "vertices":
             raise AttributeError("position requires a Feynman vertex")
         value = None if position is None else _pair(position, "vertex position")
+        from ._native import place_feynman_vertices_json
 
-        def edit(row, body, tag):
+        figure = self.artist.figure
+        with figure._lock:
+            state = figure.get_settings()
+            body = self.artist._spec(state)["render_type"][self.artist._tag(state)]
+            row = self._row(body)
             if value is None:
                 row.pop("at", None)
             else:
+                if any(vertex.get("at") is None for vertex in body["vertices"]):
+                    placed = json.loads(place_feynman_vertices_json(json.dumps(body, allow_nan=False)))
+                    for vertex, resolved in zip(body["vertices"], placed["vertices"]):
+                        vertex["at"] = resolved["at"]
+                axes = self.artist._panel_axes(state)
+                layer = target_layer(state, axes.subplot_id, axes.overlay_id)
+                previous = [vertex["at"] for vertex in body["vertices"]]
                 row["at"] = value
-
-        return self._edit(edit)
+                # Extend a full-diagram view to include the edit. A zoomed
+                # view stays put and users can pan to off-screen vertices.
+                sides = ("top", "right") if axes.overlay_id else ("bottom", "left")
+                for index, (dimension, side) in enumerate(zip(("x", "y"), sides)):
+                    axis = axes._axis_node(state, dimension)
+                    low, high = axis["min"], axis["max"]
+                    if axis["scale"] != "Linear" or axis.get("categories"):
+                        continue
+                    if low <= value[index] <= high or not all(low <= p[index] <= high for p in previous):
+                        continue
+                    coordinates = [vertex["at"][index] for vertex in body["vertices"]]
+                    first, last = min(coordinates), max(coordinates)
+                    padding = (last - first) * 0.05
+                    expanded = dict(axis, min=min(low, first - padding),
+                                    max=max(high, last + padding))
+                    figure._complete_axis_form(state, f"axis_{side}", layer, expanded)
+            figure.apply_settings(state)
+        return self
 
     def get_position(self):
         """Return the explicit position, or None for renderer automatic placement."""

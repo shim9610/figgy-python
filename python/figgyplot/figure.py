@@ -1586,10 +1586,32 @@ def text_segments(text, **style):
 
 
 def _colormap(value):
+    from collections.abc import Mapping
+
+    if isinstance(value, str):
+        names = {
+            "viridis": "Viridis", "magma": "Magma", "turbo": "Turbo",
+            "gray": "GrayScale", "grey": "GrayScale", "grayscale": "GrayScale",
+            "rdbu": "RdBu",
+        }
+        name = value.lower()
+        if name in names:
+            return names[name]
+        if name != "blues":
+            raise ValueError("cmap must be viridis, magma, turbo, gray, RdBu, Blues, or a sequence of colors")
+        value = ("#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6",
+                 "#4292c6", "#2171b5", "#08519c", "#08306b")
+    if isinstance(value, Mapping):
+        custom = value.get("Custom")
+        value = custom.get("stops") if isinstance(custom, Mapping) else None
     try:
-        return {"viridis": "Viridis", "magma": "Magma", "turbo": "Turbo", "gray": "GrayScale", "grey": "GrayScale", "grayscale": "GrayScale", "rdbu": "RdBu"}[value.lower()]
-    except (KeyError, AttributeError):
-        raise ValueError("cmap must be viridis, magma, turbo, gray or RdBu") from None
+        stops = [_color(tuple(stop[k] for k in "rgba") if isinstance(stop, Mapping) else stop)
+                 for stop in value]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("a custom cmap needs a sequence of RGB(A) colors") from exc
+    if len(stops) < 2:
+        raise ValueError("a custom cmap needs at least two color stops")
+    return {"Custom": {"stops": stops}}
 
 
 def _material(value):
@@ -2069,17 +2091,22 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         return self._add(x, y, {'Scatter': dict(scatter=style)}, label, sid, extra_columns=columns, config=cfg,z_column=f'{sid}/z' if z is not None else None)
 
     @_style_runtime.styled
-    def imshow(self, z, *, extent=None, origin="upper", cmap="viridis", vmin=None, vmax=None, interpolation="nearest", id=None):
+    def imshow(self, z, *, extent=None, origin="upper", cmap="viridis", vmin=None, vmax=None,
+               interpolation="nearest", xlabels=None, ylabels=None, id=None):
         """Draw a numeric matrix (at least 2x2) and its shared color scale.
 
         extent=(xmin,xmax,ymin,ymax) gives increasing cell-edge bounds; the default
         is half a cell outside the sample indices. origin='upper' inverts Y;
         'lower' leaves it increasing. interpolation is nearest or bilinear.
+        xlabels and ylabels name scalar matrix columns and rows. A labelled
+        dimension uses the default cell-index coordinates.
         Existing color-scale styling is preserved; explicit cmap replaces its
         map. Returns the matrix Artist, editable by id with Figure.update.
         """
         z = np.asanyarray(z)
         if z.ndim == 3:
+            if xlabels is not None or ylabels is not None:
+                raise ValueError("xlabels and ylabels require a scalar matrix")
             return self.imshow_rgb(z,extent=extent,origin=origin,interpolation=interpolation,id=id)
         z = _numeric_array(z)
         if z.ndim != 2 or min(z.shape) < 2 or z.dtype.kind not in "fiu":
@@ -2087,7 +2114,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if origin not in ("upper", "lower") or interpolation not in ("nearest", "bilinear"):
             raise ValueError("origin must be upper/lower and interpolation nearest/bilinear")
         h, w = z.shape
-        ext = (-0.5, w - 0.5, -0.5, h - 0.5) if extent is None else tuple(map(float, extent))
+        index_extent = (-0.5, w - 0.5, -0.5, h - 0.5)
+        ext = index_extent if extent is None else tuple(map(float, extent))
         if len(ext) != 4 or not all(math.isfinite(v) for v in ext) or ext[0] >= ext[1] or ext[2] >= ext[3]:
             raise ValueError("extent requires increasing finite x/y bounds")
         x = np.linspace(ext[0], ext[1], w + 1)
@@ -2107,8 +2135,28 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             raise ValueError("vmin and vmax must be finite and increasing")
         from ._color_scale import _set_colorbar
         with self.figure._lock:
-            config = self._config(self.figure.get_settings())
+            state = self.figure.get_settings()
+            config = self._config(state)
             _set_colorbar(config,cmap,low,high)
+            for labels, count, key, start in (
+                (xlabels, w, "bottom_x", 0),
+                (ylabels, h, "left_y", 2),
+            ):
+                if labels is None:
+                    continue
+                if self.overlay_id:
+                    raise ValueError("matrix labels require primary axes")
+                if ext[start:start+2] != index_extent[start:start+2]:
+                    raise ValueError("labelled matrix dimensions require the default cell-index extent")
+                categories = [dict(id=f"category_{i}", label=_chart_text.category_label(label))
+                              for i, label in enumerate(labels)]
+                if len(categories) != count:
+                    raise ValueError("matrix labels must match the number of cells")
+                primary = config[key]
+                existing = primary.get("categories")
+                if self._owned_series(state) and existing != categories:
+                    raise ValueError("matrix labels must match the existing categorical axis")
+                primary["categories"] = categories
             for key in ("left_y", "right_y"):
                 config[key]["inverted"] = origin == "upper"
             return self._add(x, y, style, id=id, extra_columns=columns, config=config, bounds=ext,

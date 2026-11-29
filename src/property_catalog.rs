@@ -2056,6 +2056,17 @@ pub(crate) fn apply(
     if field.id == "Color scale/axis/scale" {
         crate::axis_edit::apply_scale(result.pointer_mut(parent).unwrap(), positive, false)?;
     }
+    let panel = panel_path(object.layer);
+    if let Some(path) = field.path.strip_prefix(&format!("{panel}/chart_title/"))
+        && matches!(
+            path,
+            "visible" | "text/font" | "text/font_size" | "text/segments"
+        )
+    {
+        let config = result.pointer_mut(&panel).unwrap();
+        let margin = fitted_chart_title_margin(&config.to_string())?;
+        config["chart_title"]["top_margin"] = json!(margin);
+    }
     if field.path.starts_with("/identity/layout/placement/")
         || field.path == "/identity/layout/gap"
         || field.path == "/identity/layout/row_weights"

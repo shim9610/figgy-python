@@ -5,6 +5,44 @@ use renderer::data_config::MatrixRef;
 use renderer::theme::{Theme, ThemeScope};
 
 #[pyfunction]
+pub(crate) fn place_feynman_vertices_json(diagram: &str) -> PyResult<String> {
+    let mut diagram: renderer::feynman::FeynmanSeries = parse(diagram)?;
+    diagram
+        .place_vertices()
+        .map_err(|rule| invalid(format!("{rule:?}")))?;
+    serde_json::to_string(&diagram).map_err(runtime)
+}
+
+fn retain_category_label_sizes(previous: &Config, themed: &mut Config) -> bool {
+    let width = |config: &Config| config.data_area().map_or(0, |area| area.width);
+    if width(themed) >= themed.chart_area.width / 2 || width(themed) >= width(previous) {
+        return false;
+    }
+    let height = |config: &Config| {
+        let margins = config.margins();
+        config.chart_area.height as f32 - margins.top - margins.bottom
+    };
+    let (old_height, new_height) = (height(previous), height(themed));
+    if old_height <= 0. || new_height <= 0. {
+        return false;
+    }
+    // Preserve the previous text-to-row spacing ratio when larger themed
+    // titles and ticks also reduce the room available for data rows.
+    let row_scale = (new_height / old_height).min(1.);
+    let mut changed = false;
+    for (old, new) in [
+        (&previous.left_y, &mut themed.left_y),
+        (&previous.right_y, &mut themed.right_y),
+    ] {
+        if new.categories.is_some() && new.label_style.font_size > old.label_style.font_size {
+            new.label_style.font_size = old.label_style.font_size * row_scale;
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[pyfunction]
 pub fn series_template_json(kind: &str) -> PyResult<String> {
     if kind == "surface_style" {
         return serde_json::to_string(&renderer::view3d::SurfaceStyle::default()).map_err(runtime);
@@ -149,6 +187,7 @@ pub fn transform_settings_json(
             return Err(invalid("unknown document operation"));
         }
     } else {
+        let previous = (operation == "theme").then(|| state.config.clone());
         let mut chart = Chart::new(state.config);
         match operation {
             "theme" => {
@@ -160,6 +199,15 @@ pub fn transform_settings_json(
                 )
                 .map_err(invalid)?;
                 chart.fit_layout();
+                let previous = previous.as_ref().unwrap();
+                let themed = chart.config_mut();
+                let mut changed = retain_category_label_sizes(previous, themed);
+                for (old, new) in previous.subplots.iter().zip(&mut themed.subplots) {
+                    changed |= retain_category_label_sizes(&old.config, &mut new.config);
+                }
+                if changed {
+                    chart.fit_layout();
+                }
                 state.background = chart.config().background;
             }
             "layout" => chart.fit_layout(),

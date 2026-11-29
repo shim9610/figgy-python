@@ -3136,6 +3136,21 @@ def test_renderer_019_theme_layout_exports_share_host_state(backend, kind):
             assert all(m['bytes']==len(b) for m,b in zip(manifest,buffers))
 
 
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_theme_preserves_readable_width_with_long_vertical_category_labels(backend):
+    with figgy.Figure(backend=backend, figsize=(12, 8), dpi=110,
+                      grid=[['timeline'], ['detail']]) as fig:
+        timeline = fig.subplots['timeline'].axes
+        detail = fig.subplots['detail'].axes
+        timeline.range_bars(np.arange(12), np.arange(12), np.arange(12) + 0.25,
+                            labels=[f'M4.5  {i} km WSW of Manhattan Beach, CA' for i in range(12)])
+        detail.scatter([0, 1], [1, 2])
+        fig.tight_layout()
+        assert min(timeline.get_position().width, detail.get_position().width) > 0.6
+        fig.set_theme('warm-paper')
+        assert min(timeline.get_position().width, detail.get_position().width) > 0.6
+
+
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER')!='1',reason='requires real Jupyter WebGPU')
 @pytest.mark.parametrize('source,reference,expected',[
     ("ax.boxplot([[1,2,3],[2,4,6]])",dict(kind='histogram_bin',bin_index=1),dict(median=4)),
@@ -4547,6 +4562,23 @@ assert diagram.vertex('b').get_position() is None
         execute("""await fig.sync()
 assert ax.get_title() == 'After'
 assert diagram.vertex('a').get_position() is None
+before_size = fig.get_settings()
+""")
+        size = page.locator('[data-fields] input[data-property=font_size]')
+        size.fill('46')
+        size.press('Tab')
+        execute("""await fig.sync()
+from io import BytesIO
+import numpy as np
+from PIL import Image
+title = fig.get_settings()['config']['chart_title']
+assert title['text']['font_size'] == 46
+assert title['top_margin'] > before_size['config']['chart_title']['top_margin']
+pixels = np.asarray(Image.open(BytesIO(await fig.export_async('png'))).convert('RGB'))
+assert not (pixels[0, 150:-150] < 90).all(axis=1).any()
+fig.undo()
+await fig.sync()
+assert fig.get_settings() == before_size
 diagram.set_layout(direction='bottom-to-top')
 await fig.sync()
 assert diagram.vertex('b').get_position() is None

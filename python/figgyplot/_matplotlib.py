@@ -1177,13 +1177,20 @@ class ArtistMethods:
         return self
 
     def set_orientation(self, value):
-        """Figgy extension: use an existing histogram's horizontal/vertical mapping."""
+        """Change a histogram or a panel's box/violin distribution orientation."""
         if value not in ("horizontal", "vertical"):
             raise ValueError("orientation must be horizontal or vertical")
         fig = self.figure
-        state = fig.get_settings()
-        self._body(state)["bar"]["orientation"] = value.title()
-        fig.apply_settings(state)
+        with fig._lock:
+            state = fig.get_settings()
+            body = self._body(state)
+            if "BoxPlot" in self._spec(state)["render_type"]:
+                self._panel_axes(state).chart.set_orientation(value)
+                return self
+            if "bar" not in body:
+                raise AttributeError("artist does not support orientation")
+            body["bar"]["orientation"] = value.title()
+            fig.apply_settings(state)
         return self
 
     def set_errorbar_style(self, *, color, width, capsize, capthick):

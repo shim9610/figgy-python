@@ -30,6 +30,20 @@ def _calendar_origins(value, encode):
     return result
 
 
+def _fit_edited_titles(before, after):
+    from ._native import fitted_chart_title_margin
+
+    old = before["chart_title"]
+    title = after["chart_title"]
+    if (title["top_margin"] == old["top_margin"]
+            and (title["visible"] != old["visible"]
+                 or any(title["text"].get(key) != old["text"].get(key)
+                        for key in ("font", "font_size", "segments")))):
+        title["top_margin"] = fitted_chart_title_margin(json.dumps(after, allow_nan=False))
+    for prev, current in zip(before.get("subplots", ()), after.get("subplots", ())):
+        _fit_edited_titles(prev["config"], current["config"])
+
+
 class PNGFigureWidget(anywidget.AnyWidget):
     _esm = Path(__file__).with_name("editor.js")
     _css = Path(__file__).with_name("editor.css")
@@ -245,7 +259,7 @@ class FigureWidget(anywidget.AnyWidget):
                 self._ready_event.set()
         elif action == "unmounted":
             self._clients.pop(content.get("client"), None)
-        elif action in ('undo', 'redo', 'reset_edits', 'property', 'axis_edit', 'fit', 'layout', 'settings'):
+        elif action in ('undo', 'redo', 'reset_edits', 'property', 'axis_edit', 'fit', 'layout', 'theme', 'settings'):
             error = ''
             try:
                 if action=='property':
@@ -262,11 +276,14 @@ class FigureWidget(anywidget.AnyWidget):
                 elif action == 'settings':
                     self.figure.apply_settings(_calendar_origins(content['settings'], encode=False),
                                                expected_revision=content.get('revision'))
-                elif action in ('fit', 'layout'):
+                elif action in ('fit', 'layout', 'theme'):
                     with self.figure._lock:
                         if content.get('revision') != self.figure.revision:
                             raise ValueError('stale edit: the Figure changed; refresh and retry')
-                        (self.figure.fit if action == 'fit' else self.figure.tight_layout)()
+                        if action == 'theme':
+                            self.figure.set_theme(content['name'])
+                        else:
+                            (self.figure.fit if action == 'fit' else self.figure.tight_layout)()
                 else:
                     getattr(self.figure, action)(expected_revision=content.get('revision'))
             except (ValueError, RuntimeError) as exc:
@@ -282,8 +299,13 @@ class FigureWidget(anywidget.AnyWidget):
                     pending_fit = self.figure._radius_fit_request
                     if request is not None and (pending_fit is None or request != pending_fit[0]):
                         raise ValueError("stale edit: the radius label fit was replaced or canceled")
-                    self.figure.apply_settings(_calendar_origins(content["settings"], encode=False),
-                                               expected_revision=content["revision"])
+                    if content["revision"] != self.figure.revision:
+                        raise ValueError("stale edit: the Figure changed; refresh and retry")
+                    state = _calendar_origins(content["settings"], encode=False)
+                    previous = self.figure.get_settings()
+                    if not any(state.get(key) for key in ("radial", "categorical", "boxplot", "radar")):
+                        _fit_edited_titles(previous["config"], state["config"])
+                    self.figure.apply_settings(state, expected_revision=content["revision"])
                     if request is not None:
                         self.figure._native.join_radius_fit_edit(*pending_fit[1:3])
                         self.figure._set_radius_fit_request(None)

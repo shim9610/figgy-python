@@ -48,10 +48,28 @@ the resulting columns are drawn by the common renderer.
 Label each distribution with `ax.violinplot(samples, labels=names)` or
 `ax.raincloud(samples, labels=names)`. The names follow the sample order and
 appear on the category axis in either orientation, as with `boxplot()`.
+Call `cloud.set_orientation("horizontal")` to turn an existing distribution
+panel while keeping the data, category labels and value-axis settings.
 New `mode="percent_stacked"` bars label each segment with its share of that
 category. Use `label_format="value_percent"` to show the count and share, or
 `ax.chart.set_value_labels(format="value")` to show raw values. Call `ax.legend()`
 to display the series names supplied by `label=`.
+
+Scalar heatmaps accept row and column names at the cell centres.
+
+```python
+image = ax.imshow(
+    [[31, 58, 44], [39, 47, 72]],
+    xlabels=["Jan", "Feb", "Mar"],
+    ylabels=["2024", "2025"],
+    origin="lower",
+    cmap="Blues",
+)
+image.set_cmap(["#f7fbff", "#6baed6", "#08306b"])
+```
+
+A labelled dimension uses cell-index coordinates. An unlabelled dimension can
+still use its own numeric extent.
 
 ### Gantt timelines and waterfalls
 
@@ -131,6 +149,9 @@ Diagram calls return a `DiagramArtist`. Its `level(id)`, `transition(id)`,
 `limit(id)`, `band(id)`, `vertex(id)` and `propagator(id)` handles resolve stable
 record IDs again on each edit. Reordering records does not retarget an existing
 handle. Artist setters return the artist, so styling calls can be chained.
+Moving an automatically placed Feynman vertex with `set_position((x, y))`
+preserves the other renderer-computed positions. A view showing the full
+diagram expands when needed to include the moved vertex.
 
 ```python
 levels = ax.energy_levels([{"id": "ground", "column": "S", "energy": 0}])
@@ -250,6 +271,9 @@ The themes are `gallery`, `cool-slate`, `midnight` and `warm-paper`.
 layout. `fig.tight_layout()` uses upstream text and decoration measurements;
 `fig.constrained_layout()` is an alias for that explicit layout pass.
 Native and notebook editor toolbars provide theme selection and **Auto layout**.
+The theme fit keeps long vertical category labels from taking over the data
+area. Editing title text or typography in Properties grows its title band
+when needed.
 
 Drag a title, legend, or annotation near an alignment guide to snap it into
 place. Hold Alt (Option on macOS) to bypass snapping during the drag, or turn

@@ -39,6 +39,12 @@ def _color_literal(value):
     return channels
 
 
+def _colormap_literal(value):
+    if isinstance(value, str):
+        return {"GrayScale": "gray", "RdBu": "RdBu"}.get(value, value.lower())
+    return [_color_literal(stop) for stop in value["Custom"]["stops"]]
+
+
 def _formatter_expression(label, names):
     native = label["format"]
     precision = label["significant_digits"]
@@ -611,11 +617,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                 )
             )
             bar = owner._config(settings)["colorbar"]
-            if isinstance(bar["colormap"], str):
-                name = {"GrayScale": "gray", "RdBu": "RdBu"}.get(
-                    bar["colormap"], bar["colormap"].lower()
-                )
-                emit(f"{artist}.set_cmap({name!r})", force=True)
+            emit(f"{artist}.set_cmap({_colormap_literal(bar['colormap'])!r})", force=True)
             emit(
                 f"{artist}.set_clim({bar['axis']['min']!r}, {bar['axis']['max']!r})",
                 force=True,
@@ -808,9 +810,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
         if not bar:
             emit(f"{ax}.clear_colorbar()", force=True)
             continue
-        cmap = {"GrayScale": "gray", "RdBu": "RdBu"}.get(
-            bar["colormap"], bar["colormap"].lower()
-        )
+        cmap = _colormap_literal(bar["colormap"])
         emit(
             f"{ax}.add_colorbar(cmap={cmap!r}, vmin={bar['axis']['min']!r}, vmax={bar['axis']['max']!r})",
             force=True,

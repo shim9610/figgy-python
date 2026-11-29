@@ -2418,6 +2418,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(chart_api::format_radial_labels_json, m)?)?;
     m.add_function(wrap_pyfunction!(chart_api::coordinate_defaults_json, m)?)?;
     m.add_function(wrap_pyfunction!(chart_api::transform_settings_json, m)?)?;
+    m.add_function(wrap_pyfunction!(chart_api::place_feynman_vertices_json, m)?)?;
     m.add_function(wrap_pyfunction!(chart_api::convert_legacy_chart_json, m)?)?;
     m.add_function(wrap_pyfunction!(gpu::release_gpu, m)?)?;
     m.add_function(wrap_pyfunction!(gpu::collect_gpu, m)?)?;
