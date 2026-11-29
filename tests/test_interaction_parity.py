@@ -4616,7 +4616,7 @@ assert 'radius_labels_skipped' not in other_polar
         assert page.evaluate(ROOT + '.stats.column_uploads') == uploads
 
 
-@pytest.mark.skipif(NEEDS_UI, reason='requires real Jupyter and WebGPU input')
+@pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter WebGPU')
 def test_jupyter_title_edit_keeps_feynman_automatic_positions(tmp_path):
     source = """
 import figgyplot as fg
@@ -4635,7 +4635,7 @@ assert diagram.vertex('b').get_position() is None
         ObjectNavigator(page).choose('chart_title')
         field = page.locator('[data-fields] input[data-property=text]')
         field.fill('After')
-        field.press('Tab')
+        field.press('Enter')
         execute("""await fig.sync()
 assert ax.get_title() == 'After'
 assert diagram.vertex('a').get_position() is None
@@ -4643,7 +4643,7 @@ before_size = fig.get_settings()
 """)
         size = page.locator('[data-fields] input[data-property=font_size]')
         size.fill('46')
-        size.press('Tab')
+        size.press('Enter')
         execute("""await fig.sync()
 from io import BytesIO
 import numpy as np
