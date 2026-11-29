@@ -21,6 +21,7 @@ class NotebookData:
         self.model = NotebookFigure(width, height, pool_bytes)
         self.columns = {}
         self.composites = {}
+        self.released_manifest = []
         self.retain = retain
         self.sealed = False
 
@@ -335,5 +336,12 @@ class NotebookData:
 
     def acknowledged(self):
         self.sealed = True
-        if not self.retain:
+        if not self.retain and self.columns:
+            manifest, _ = self.payload(seal=False)
+            for spec in manifest:
+                # The renderer stores ragged offsets as unsigned integer lanes.
+                if spec.get("kind") == "ragged" and spec["field"] == "offsets":
+                    spec["bytes"] = spec["bytes"] // np.dtype(spec["dtype"]).itemsize * 4
+                    spec["dtype"] = "uint32"
+            self.released_manifest = manifest
             self.columns.clear()

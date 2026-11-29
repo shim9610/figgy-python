@@ -1245,6 +1245,7 @@ class Figure(FigureMethods):
         document, including identities. ``compact=False`` expands that diagnostic
         form. These modes require the same panels, source columns, and DPI.
         ``mode='standalone'`` creates a new Figure and embeds a project snapshot.
+        For a displayed Jupyter widget, use :meth:`to_code_async` to export it.
         For a separate binary file, use :meth:`save_project`.
         """
         if mode == 'standalone':
@@ -1258,9 +1259,10 @@ class Figure(FigureMethods):
     def save_project(self, file):
         """Save settings, DPI and plotted data to a reusable Figgy project.
 
-        Pass a path or a binary stream. In a displayed Jupyter Figure, use
-        ``retain_notebook_data=True`` at construction and await ``sync()``
-        before saving, or use ``save_project_async()`` to include pending edits.
+        Pass a path or a binary stream. Use :meth:`save_project_async` for a
+        displayed Jupyter widget to include pending edits and read its data.
+        An offline synchronous save after display requires constructing the
+        Figure with ``retain_notebook_data=True``.
         """
         from ._project import save_project
         save_project(self, file)
@@ -1407,11 +1409,21 @@ class Figure(FigureMethods):
         return self.get_settings()
 
     async def save_project_async(self, file, *, timeout=30):
-        """Save a project after synchronizing edits from a mounted browser view."""
+        """Save a project, reading data from the live Jupyter widget if needed."""
+        from ._project import save_project_async
+        await save_project_async(self, file, _timeout(timeout))
+
+    async def to_code_async(self, variable="fig", *, mode='api', compact=True, timeout=30):
+        """Export code after browser edits, including live data in standalone mode."""
         timeout = _timeout(timeout)
-        if self.backend == 'webgpu' and any(w._clients for w in list(self._widgets)):
+        if mode == 'standalone':
+            if type(compact) is not bool:
+                raise ValueError('compact must be boolean')
+            from ._project import standalone_code_async
+            return await standalone_code_async(self, variable, timeout)
+        if self.backend == 'webgpu' and any(w._clients for w in self._widgets):
             await self.sync(timeout=timeout)
-        self.save_project(file)
+        return self.to_code(variable, mode=mode, compact=compact)
 
     async def to_png_async(self, *, scale=1.0, timeout=60):
         timeout = _timeout(timeout)

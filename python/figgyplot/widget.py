@@ -225,16 +225,19 @@ class FigureWidget(anywidget.AnyWidget):
             self._clients.setdefault(content["client"], False)
             self._mounted_event.set()
         elif action == "ready":
-            self.status = "ready"
-            self._clients[content.get("client")] = True
-            self._ready_event.set()
-            self.browser_info = content.get("info", {})
-            self.figure._native.acknowledged()
-            if not self.figure._native.retain:
-                with self.hold_sync():
-                    self.columns = []
-                    self.wasm = b""
-                    self.wasm_js = ""
+            with self.figure._lock:
+                if self._closed:
+                    return
+                self.figure._native.acknowledged()
+                if not self.figure._native.retain:
+                    with self.hold_sync():
+                        self.columns = []
+                        self.wasm = b""
+                        self.wasm_js = ""
+                self.browser_info = content.get("info", {})
+                self.status = "ready"
+                self._clients[content.get("client")] = True
+                self._ready_event.set()
         elif action == "failed":
             self._clients.pop(content.get("client"), None)
             if not self._clients:
@@ -306,6 +309,8 @@ class FigureWidget(anywidget.AnyWidget):
                     future.set_result(content["result"])
                 elif expected_action == "export" and not buffers:
                     future.set_exception(RuntimeError("Browser export returned no binary buffer"))
+                elif expected_action == "project_sources" and len(buffers) != 1:
+                    future.set_exception(RuntimeError("Browser project readback requires one binary buffer"))
                 else:
                     future.set_result(bytes(buffers[0]) if buffers else self.figure.get_settings())
         elif action == "stats":

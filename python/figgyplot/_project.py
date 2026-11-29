@@ -21,28 +21,86 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+def _require_project(figure):
+    figure._require_open()
+    if figure._style_batch is not None:
+        raise RuntimeError("save the project after the batch_update block commits")
+
+
+def _metadata(figure, settings, manifest):
+    return dict(
+        version=_PROJECT_VERSION,
+        dpi=figure.dpi,
+        next_series=figure._next_series,
+        settings=settings,
+        sources=manifest,
+    )
+
+
 def _snapshot(figure):
     with figure._lock:
-        figure._require_open()
-        if figure._style_batch is not None:
-            raise RuntimeError("save the project after the batch_update block commits")
+        _require_project(figure)
         if figure.backend == "native":
             settings, manifest, buffers = figure._native.project_snapshot()
             settings, manifest = json.loads(settings), json.loads(manifest)
         else:
+            if figure._native.released_manifest:
+                raise RuntimeError(
+                    "Await fig.save_project_async(...) or fig.to_code_async(mode='standalone') "
+                    "while the Jupyter widget is displayed, or construct with retain_notebook_data=True "
+                    "for synchronous saves after display"
+                )
             settings = figure.get_settings()
             manifest, buffers = figure._native.payload(seal=False)
-        return dict(
-            version=_PROJECT_VERSION,
-            dpi=figure.dpi,
-            next_series=figure._next_series,
-            settings=settings,
-            sources=manifest,
-        ), buffers
+        return _metadata(figure, settings, manifest), buffers
+
+
+async def _snapshot_async(figure, timeout):
+    if figure.backend == "native":
+        return _snapshot(figure)
+
+    with figure._lock:
+        _require_project(figure)
+        widgets = [widget for widget in figure._widgets if widget._clients]
+        manifest = figure._native.released_manifest
+        if not widgets:
+            if manifest:
+                raise RuntimeError("Project data is available only in the browser GPU. Keep the Jupyter widget displayed and connected to save it.")
+            return _snapshot(figure)
+        widget = next((w for w in widgets if any(w._clients.values())), widgets[0])
+
+    if not manifest:
+        await widget.request("barrier", timeout=timeout)
+        with figure._lock:
+            _require_project(figure)
+            manifest = figure._native.released_manifest
+            if not manifest:
+                return _snapshot(figure)
+
+    data = memoryview(await widget.request("project_sources", timeout=timeout, sources=manifest))
+    if len(data) != sum(spec["bytes"] for spec in manifest):
+        raise RuntimeError("Browser returned an invalid project source size")
+    buffers = []
+    offset = 0
+    for spec in manifest:
+        end = offset + spec["bytes"]
+        buffers.append(data[offset:end])
+        offset = end
+    with figure._lock:
+        _require_project(figure)
+        return _metadata(figure, figure.get_settings(), manifest), buffers
 
 
 def save_project(figure, file):
-    metadata, buffers = _snapshot(figure)
+    _write_project(file, _snapshot(figure))
+
+
+async def save_project_async(figure, file, timeout):
+    _write_project(file, await _snapshot_async(figure, timeout))
+
+
+def _write_project(file, snapshot):
+    metadata, buffers = snapshot
 
     def write(target):
         with ZipFile(target, "w", compression=ZIP_DEFLATED) as archive:
@@ -142,11 +200,24 @@ def load_project(file, *, backend="auto", retain_notebook_data=True):
         raise
 
 
-def standalone_code(figure, variable):
+def _validate_variable(variable):
     if not isinstance(variable, str) or not variable.isidentifier() or keyword.iskeyword(variable):
         raise ValueError("variable must be a Python identifier")
+
+
+def standalone_code(figure, variable):
+    _validate_variable(variable)
+    return _standalone_code(_snapshot(figure), variable)
+
+
+async def standalone_code_async(figure, variable, timeout):
+    _validate_variable(variable)
+    return _standalone_code(await _snapshot_async(figure, timeout), variable)
+
+
+def _standalone_code(snapshot, variable):
     archive = io.BytesIO()
-    save_project(figure, archive)
+    _write_project(archive, snapshot)
     payload = base64.b64encode(archive.getbuffer()).decode("ascii")
     lines = "\n".join(f"    b{part!r}" for part in textwrap.wrap(payload, width=76))
     return (

@@ -1,8 +1,8 @@
 diff --git a/crates/web/src/radial.rs b/crates/web/src/radial.rs
-index 0406a3a..c80cacb 100644
+index c816cd4a..194af40c 100644
 --- a/crates/web/src/radial.rs
 +++ b/crates/web/src/radial.rs
-@@ -329,6 +329,16 @@ impl FiggyRadialChart {
+@@ -359,6 +359,16 @@ impl FiggyRadialChart {
              .map_err(js_err)
      }
  
@@ -20,23 +20,86 @@ index 0406a3a..c80cacb 100644
          self.export_png_with_background(scale, "document").await
      }
 diff --git a/crates/web/src/web/chart/frame.rs b/crates/web/src/web/chart/frame.rs
-index 918964b..4001af2 100644
+index d2694ee8..e1847d7c 100644
 --- a/crates/web/src/web/chart/frame.rs
 +++ b/crates/web/src/web/chart/frame.rs
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,11 @@
  
  use super::*;
  
 +#[path = "view_gesture.rs"]
 +mod view_gesture;
++#[path = "project_readback.rs"]
++mod project_readback;
 +
  #[wasm_bindgen]
  impl FiggyChart {
      // ---- frame / resize / export ----
-@@ -188,6 +191,254 @@ impl FiggyChart {
+@@ -189,6 +194,315 @@ impl FiggyChart {
          Ok(())
      }
  
++    /// Read registered project sources as packed little-endian values.
++    pub async fn read_project_sources(&self, manifest: &str) -> Result<Vec<u8>, JsValue> {
++        use project_readback::{Encoding, copy_sources, pair_bytes};
++
++        let manifest: Vec<serde_json::Value> = serde_json::from_str(manifest).map_err(js_err)?;
++        let pool = self.renderer.pool();
++        let mut sources = Vec::with_capacity(manifest.len());
++        let mut bytes = 0;
++        for source in manifest {
++            let handle = match (source["kind"].as_str(), source["field"].as_str()) {
++                (None, None) => source["id"].as_str().and_then(|id| pool.handle_for(id)),
++                (Some(kind), Some(field)) => {
++                    let id = source["resource"].as_str().ok_or_else(|| js_err("Missing project resource id"))?;
++                    match (kind, field) {
++                        ("record", field) => pool.record(id).and_then(|record| record.field(field)),
++                        ("ragged", "values") => pool.ragged(id).and_then(|ragged| ragged.values()),
++                        ("ragged", "offsets") => pool.ragged(id).and_then(|ragged| ragged.offsets()),
++                        ("triangles", "indices") => pool.triangles(id).and_then(|mesh| mesh.indices()),
++                        _ => None,
++                    }
++                }
++                _ => None,
++            }
++            .ok_or_else(|| js_err(format!("Missing project source: {}", source["id"])))?;
++            let is_index = matches!(source["kind"].as_str(), Some("triangles"))
++                || source["kind"] == "ragged" && source["field"] == "offsets";
++            let (encoding, itemsize) = match (source["dtype"].as_str(), is_index) {
++                (Some("float32"), false) => (Encoding::Float32, 4),
++                (Some("float64"), false) => (Encoding::Float64, 8),
++                (Some("uint32"), true) => (Encoding::Index, 4),
++                _ => return Err(js_err("Invalid project source type")),
++            };
++            let size = handle.len_values as u64 * itemsize;
++            if source["bytes"].as_u64() != Some(size) {
++                return Err(js_err("Invalid project source size"));
++            }
++            bytes += size;
++            sources.push((handle, encoding));
++        }
++        let Some(buffer) = copy_sources(&self.renderer, sources.iter().map(|(handle, _)| *handle)) else {
++            return Ok(Vec::new());
++        };
++        let slice = buffer.slice(..);
++        let (sender, receiver) = futures_channel::oneshot::channel();
++        slice.map_async(wgpu::MapMode::Read, move |result| {
++            let _ = sender.send(result);
++        });
++        receiver.await.map_err(js_err)?.map_err(js_err)?;
++        let mapped = slice.get_mapped_range().map_err(js_err)?;
++        let mut data = Vec::with_capacity(bytes as usize);
++        let mut cursor = 0;
++        for (handle, encoding) in sources {
++            let end = cursor + pair_bytes(handle) as usize;
++            encoding.encode(&mapped[cursor..end], &mut data);
++            cursor = end;
++        }
++        drop(mapped);
++        buffer.unmap();
++        Ok(data)
++    }
++
 +    /// Install coupled chart metadata in one renderer transaction.
 +    pub fn set_host_state(&mut self, config: &str, series: &str) -> Result<(), JsValue> {
 +        let mut config: renderer::Config = serde_json::from_str(config).map_err(js_err)?;
@@ -289,10 +352,10 @@ index 918964b..4001af2 100644
      /// dirty. A clean rAF tick returns before touching the pool or surface.
      pub fn frame(&mut self) -> Result<(), JsValue> {
 diff --git a/crates/web/src/web/chart/state.rs b/crates/web/src/web/chart/state.rs
-index 3933073..693bfc8 100644
+index 77569392..7eec326f 100644
 --- a/crates/web/src/web/chart/state.rs
 +++ b/crates/web/src/web/chart/state.rs
-@@ -95,6 +95,12 @@ impl FiggyChart {
+@@ -111,6 +111,12 @@ impl FiggyChart {
          &mut self,
          mut series: Vec<SeriesConfig>,
      ) -> Result<(), JsValue> {
@@ -305,7 +368,7 @@ index 3933073..693bfc8 100644
          place_feynman_vertices(&mut series)?;
          match self.monotonic {
              Some(id) => self
-@@ -113,6 +119,10 @@ impl FiggyChart {
+@@ -129,6 +135,10 @@ impl FiggyChart {
          config: renderer::Config,
          mut series: Vec<SeriesConfig>,
      ) -> Result<(), JsValue> {

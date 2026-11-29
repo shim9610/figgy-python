@@ -155,24 +155,29 @@ ax.bar(['A','B'],[2,4])
 def test_non_cartesian_series_render_beside_cartesian_root_in_jupyter(tmp_path):
     source = """
 from io import BytesIO
+import json
+from zipfile import ZipFile
+import numpy as np
 import figgyplot as fg
 fig = fg.Figure(backend='webgpu', figsize=(10, 7),
-                grid=[['main', 'energy'], ['ternary', 'parallel']])
-fig.subplots['main'].axes.plot([0, 1], [0, 1], id='base')
+                grid=[['main', 'energy'], ['ternary', 'parallel'], ['mesh', 'rain']])
+fig.subplots['main'].axes.plot(np.array([-0.0, 1.125], dtype='float32'), [0, 1.0000001], id='base')
 fig.subplots['energy'].axes.energy_levels(
     [{'id': 'ground', 'column': 'S', 'energy': 0}], id='levels')
 fig.subplots['ternary'].axes.ternary([.2,.6], [.3,.2], [.5,.2], id='ternary')
 fig.subplots['parallel'].axes.parallel_coordinates([[1,2,3], [2,1,4]], id='parallel')
+fig.subplots['mesh'].axes.tripcolor([0,1,0], [0,0,1], [2,4,3], triangles=[[0,1,2]], id='mesh')
+fig.subplots['rain'].axes.raincloud([[1,2,3], [3,4,5,6]], labels=['A','B'], id='rain')
 project = BytesIO()
 fig.save_project(project)
 fig.close()
-fig = fg.load_project(project, backend='webgpu')
+fig = fg.load_project(project, backend='webgpu', retain_notebook_data=False)
 display(fig.widget())
 """
     with notebook(tmp_path, source) as (page, execute):
         state = page.evaluate(ROOT + '.snapshot()')
         assert state['config']['bottom_x'].get('categories') is None
-        assert [p['series'] for p in state['config']['subplots']] == [
+        assert [p['series'] for p in state['config']['subplots']][:3] == [
             ['levels'], ['ternary'], ['parallel']
         ]
         click_button(page, '[data-properties]')
@@ -187,11 +192,41 @@ display(fig.widget())
         width.fill('6')
         width.press('Tab')
         execute("""
+assert fig.info['transfer_snapshot_bytes'] == 0
 updated = BytesIO()
 await fig.save_project_async(updated)
 with fg.load_project(updated, backend='webgpu') as reopened:
     assert reopened.get_settings() == fig.get_settings()
     assert reopened.get_settings()['series'][3]['render_type']['Parallel']['line']['line_width'] == 6
+
+def archived_sources(file):
+    with ZipFile(file) as archive:
+        manifest = json.loads(archive.read('project.json'))['sources']
+        return {
+            spec['id']: (spec, archive.read(f'data/{i}.bin')) for i, spec in enumerate(manifest)
+        }
+
+before, after = archived_sources(project), archived_sources(updated)
+assert before.keys() == after.keys()
+assert {spec['kind'] for spec, _ in after.values() if 'kind' in spec} == {'record', 'ragged', 'triangles'}
+for name, (spec, data) in after.items():
+    original_spec, original_data = before[name]
+    if spec.get('kind') == 'ragged' and spec['field'] == 'offsets':
+        assert spec['dtype'] == 'uint32'
+    else:
+        assert spec['dtype'] == original_spec['dtype']
+    if spec['dtype'] == 'float32':
+        assert data == original_data
+    else:
+        original = np.frombuffer(original_data, dtype=np.dtype(original_spec['dtype']).newbyteorder('<'))
+        values = np.frombuffer(data, dtype=np.dtype(spec['dtype']).newbyteorder('<'))
+        np.testing.assert_allclose(values, original, rtol=1e-12, atol=0)
+
+namespace = {}
+exec(await fig.to_code_async('restored', mode='standalone'), namespace)
+with namespace['restored'] as restored:
+    assert restored.get_settings() == fig.get_settings()
+assert fig.info['transfer_snapshot_bytes'] == 0
 """)
         execute("assert (await fig.export_async('png')).startswith(b'\\x89PNG')")
         assert not page.locator('.figgy-error').inner_text()

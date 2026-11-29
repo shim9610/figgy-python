@@ -30,7 +30,7 @@ HOST_PATCH_FILES = {
     "crates/web/src/web/chart/state.rs",
     "crates/web/src/radial.rs",
 }
-SHARED_HOST_SOURCES = ("src/view_gesture.rs", "src/tick_policy.rs")
+SHARED_HOST_SOURCES = ("src/view_gesture.rs", "src/tick_policy.rs", "src/project_readback.rs")
 
 
 def host_patch_record(root):

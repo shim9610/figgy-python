@@ -84,8 +84,13 @@ def test_notebook_project_matches_retained_transferred_bytes_and_includes_no_dat
     with fg.Figure(backend='webgpu') as fig:
         fig.axes[0].plot([1, 2], [3, 4])
         fig._native.acknowledged()
+        fig._native.acknowledged()
         with pytest.raises(RuntimeError, match='retain_notebook_data=True'):
             fig.save_project(BytesIO())
+        file = BytesIO(b'previous content')
+        with pytest.raises(RuntimeError, match='Keep the Jupyter widget displayed'):
+            asyncio.run(fig.save_project_async(file))
+        assert file.getvalue() == b'previous content'
     with fg.Figure(backend='webgpu') as fig:
         fig.axes[0].energy_levels([{'id': 'a', 'column': 'S', 'energy': 0}])
         fig._native.acknowledged()

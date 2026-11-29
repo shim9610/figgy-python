@@ -231,8 +231,16 @@ single-precision columns and integer indices. The file also preserves inline
 diagram and hierarchy data. GPU-seeded details such as raincloud jitter can
 vary when a new renderer instance draws the same data.
 
-In Jupyter, save before display, or build with `retain_notebook_data=True`
-and use `await fig.save_project_async("figure.figgy")` to include widget edits.
+In Jupyter, save with the widget still displayed so Figgy can include browser
+edits and read the plotted data from WebGPU on demand.
+
+```python
+await fig.save_project_async("figure.figgy")
+code = await fig.to_code_async(mode="standalone")
+```
+
+Use `retain_notebook_data=True` if you need to save after closing the widget
+or if you prefer to keep the original transfer buffers for later use.
 Figures loaded from projects retain their notebook data by default.
 
 ## Themes, layout and axes

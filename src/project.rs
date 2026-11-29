@@ -2,54 +2,12 @@
 use super::*;
 use renderer::ColumnHandle;
 
-enum Encoding {
-    Float32,
-    Float64,
-    Index,
-}
-
-impl Encoding {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Float32 => "float32",
-            Self::Float64 => "float64",
-            Self::Index => "uint32",
-        }
-    }
-
-    fn encode(&self, pairs: &[u8]) -> Vec<u8> {
-        if matches!(self, Self::Float64) {
-            return pairs
-                .chunks_exact(8)
-                .flat_map(|pair| {
-                    let hi = f32::from_le_bytes(pair[..4].try_into().unwrap());
-                    let lo = f32::from_le_bytes(pair[4..].try_into().unwrap());
-                    let value = if lo == 0.0 {
-                        hi as f64
-                    } else {
-                        hi as f64 + lo as f64
-                    };
-                    value.to_le_bytes()
-                })
-                .collect();
-        }
-        pairs
-            .chunks_exact(8)
-            .flat_map(|p| p[..4].iter().copied())
-            .collect()
-    }
-}
+use super::project_readback::{Encoding, copy_sources, pair_bytes};
 
 struct Source {
     handle: ColumnHandle,
     encoding: Encoding,
     descriptor: Value,
-}
-
-impl Source {
-    fn size(&self) -> u64 {
-        self.handle.len_values as u64 * 8
-    }
 }
 
 impl FigureAccess<'_> {
@@ -114,13 +72,13 @@ impl FigureAccess<'_> {
 
         let settings = self.settings_json()?;
         let mut cursor = 0;
-        let size = sources.iter().map(Source::size).sum::<u64>();
         let mut manifest = Vec::with_capacity(sources.len());
         let mut buffers = Vec::with_capacity(sources.len());
         let mut collect = |mapped: &[u8]| {
             for source in &sources {
-                let end = cursor + source.size() as usize;
-                let data = source.encoding.encode(&mapped[cursor..end]);
+                let end = cursor + pair_bytes(source.handle) as usize;
+                let mut data = Vec::new();
+                source.encoding.encode(&mapped[cursor..end], &mut data);
                 let mut descriptor = source.descriptor.clone();
                 descriptor["dtype"] = json!(source.encoding.name());
                 descriptor["bytes"] = json!(data.len());
@@ -129,32 +87,9 @@ impl FigureAccess<'_> {
                 cursor = end;
             }
         };
-        if size == 0 {
-            collect(&[]);
-        } else {
-            let device = self.renderer.device();
-            let readback = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("figgy project sources"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let mut encoder = device.create_command_encoder(&Default::default());
-            let mut offset = 0;
-            for source in &sources {
-                let size = source.size();
-                if size != 0 {
-                    encoder.copy_buffer_to_buffer(
-                        pool.buffer(),
-                        source.handle.offset,
-                        &readback,
-                        offset,
-                        size,
-                    );
-                    offset += size;
-                }
-            }
-            self.renderer.queue().submit([encoder.finish()]);
+        if let Some(readback) =
+            copy_sources(self.renderer, sources.iter().map(|source| source.handle))
+        {
             let slice = readback.slice(..);
             let (tx, rx) = std::sync::mpsc::channel();
             slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -166,6 +101,8 @@ impl FigureAccess<'_> {
             collect(&mapped);
             drop(mapped);
             readback.unmap();
+        } else {
+            collect(&[]);
         }
         Ok((
             settings,

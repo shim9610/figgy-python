@@ -2135,6 +2135,7 @@ mod interaction;
 mod navigation;
 mod notebook;
 mod project;
+mod project_readback;
 mod property_catalog;
 mod radial_compat;
 mod target_chooser;
