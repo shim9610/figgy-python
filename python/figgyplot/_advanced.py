@@ -2,6 +2,7 @@
 
 import copy
 from contextlib import contextmanager
+from datetime import timedelta
 import json
 import math
 import numpy as np
@@ -146,6 +147,43 @@ def _range_connector(color, linewidth, dpi):
     from ._validation import number
 
     return dict(color=_color(color), width=number(linewidth, "connector width") * dpi / 72)
+
+
+def _range_width(width, default, dates):
+    from ._validation import number
+
+    if width is None:
+        spacing = 1
+        if dates is not None:
+            gaps = np.diff(np.unique(dates))
+            spacing = gaps.min() if gaps.size else 86400
+        width = default * spacing
+    elif dates is not None and isinstance(width, timedelta):
+        width = width.total_seconds()
+    elif dates is not None and isinstance(width, np.timedelta64):
+        if np.datetime_data(width.dtype)[0] in ("Y", "M"):
+            raise ValueError("bar width needs a fixed duration")
+        width = float(width / np.timedelta64(1, "s"))
+    return number(width, "bar width", positive=True)
+
+
+def _range_direction_colors(body, up, down):
+    from .figure import _color
+
+    direction = body.get("color_by", {})
+    direction = direction.get("Direction", {}) if isinstance(direction, dict) else {}
+    body["color_by"] = {"Direction": {
+        **direction,
+        "up": direction.get("up", body["color"]) if up is None else _color(up),
+        "down": direction.get("down", body["color"]) if down is None else _color(down),
+    }}
+
+
+def _range_series_label(series, cfg, label, dpi):
+    from .figure import _segments
+
+    series["label"] = copy.deepcopy(cfg["legend"]["content"])
+    series["label"]["segments"] = _segments(label, dpi=dpi)
 
 
 class AdvancedMethods:
@@ -495,9 +533,12 @@ class AdvancedMethods:
         end,
         *,
         labels=None,
+        label=None,
         orientation=None,
         color=None,
         width=None,
+        align="center",
+        calendar=False,
         progress=None,
         remaining_opacity=0.4,
         timeline=False,
@@ -508,27 +549,35 @@ class AdvancedMethods:
     ):
         """Plot numeric or calendar intervals, optionally with a Gantt preset.
 
-        For calendar data, pass dates, datetimes, NumPy datetime64, or ISO-8601
-        strings as both endpoints. The value axis defaults to UTC calendar ticks.
-        Numeric coordinates and selections are in Unix seconds.
+        Dates, datetimes, NumPy datetime64, and ISO-8601 strings are supported
+        as positions or as both endpoints. Each date axis uses UTC calendar
+        ticks. For date positions, width accepts a timedelta or seconds.
+        Use calendar=True if positions are already Unix seconds.
         """
         from .figure import _array, _color, _diff, _merge
-        from .ticker import TimestampFormatter, _calendar_seconds
+        from .ticker import _calendar_axis, _calendar_seconds
 
+        position_dates = _calendar_seconds(positions)
+        if calendar and position_dates is None:
+            position_dates = _array(positions).astype(np.float64, copy=False)
         start_dates, end_dates = _calendar_seconds(start), _calendar_seconds(end)
         if (start_dates is None) != (end_dates is None):
             raise ValueError("start and end must both be dates or both be numeric")
-        calendar = start_dates is not None
-        positions = _array(positions)
-        start, end = (start_dates, end_dates) if calendar else (_array(start), _array(end))
+        positions = _array(positions) if position_dates is None else position_dates
+        start, end = (start_dates, end_dates) if start_dates is not None else (_array(start), _array(end))
         if not positions.size or not positions.size == start.size == end.size:
             raise ValueError("positions/start/end must be nonempty and aligned")
         if orientation is None:
             orientation = "horizontal" if timeline else "vertical"
         if timeline and orientation != "horizontal":
             raise ValueError("timeline bars require horizontal orientation")
-        if width is None:
-            width = 0.6 if timeline else 0.8
+        if labels is not None and position_dates is not None:
+            raise ValueError("calendar positions use date ticks instead of category labels")
+        if align not in ("center", "edge") or (align == "edge" and labels is not None):
+            raise ValueError("range bars require center alignment for categories, or center/edge for numeric positions")
+        width = _range_width(width, 0.6 if timeline else 0.8, position_dates)
+        if align == "edge":
+            positions = positions + width / 2
         sid = self._sid(id)
         s = template("timeline_bars" if timeline else "range_bars")
         s.update(series_id=sid, x_column=sid + "/x", y_column=sid + "/end")
@@ -545,6 +594,8 @@ class AdvancedMethods:
                 connector_width, self.figure.dpi,
             )
         cfg = copy.deepcopy(self._config(self.figure.get_settings()))
+        if label is not None:
+            _range_series_label(s, cfg, label, self.figure.dpi)
         if timeline:
             defaults = json.loads(coordinate_defaults_json("cartesian"))
             preset = json.loads(coordinate_defaults_json("timeline"))
@@ -553,15 +604,10 @@ class AdvancedMethods:
             cfg["bar_groups"] = dict(
                 direction=orientation.title(), mode="Grouped", group_width=0.8, bar_gap=2.0
             )
-        if calendar:
-            axis = cfg["bottom_x" if orientation == "horizontal" else "left_y"]
-            label = axis["label_style"]
-            current = label["format"]
-            timestamp = current.get("Timestamp") if isinstance(current, dict) else None
-            if timestamp is None:
-                label["format"] = TimestampFormatter(unit="s")._format()
-            elif timestamp["unit"] != "Seconds":
-                raise ValueError("calendar endpoints require a seconds-based TimestampFormatter")
+        if start_dates is not None:
+            _calendar_axis(cfg["bottom_x" if orientation == "horizontal" else "left_y"])
+        if position_dates is not None:
+            _calendar_axis(cfg["left_y" if orientation == "horizontal" else "bottom_x"])
         if labels is not None:
             cfg["bar_groups"]["group_width"] = float(width)
             if len(labels) != len(positions):
@@ -657,11 +703,19 @@ class AdvancedMethods:
         )
 
     def candlestick(
-        self, x, open, high, low, close, *, width=0.7, color="black", id=None
+        self, x, open, high, low, close, *, width=None, color="black",
+        up_color=None, down_color=None, label=None, id=None,
     ):
-        # Range bodies plus the renderer's own whisker columns.
-        from .figure import _array, _color
+        """Draw OHLC candles, with optional rise and fall colors on one series.
 
+        Numeric x uses numeric axis units. Date-like x uses UTC calendar ticks
+        and takes a width in seconds or as a timedelta. The default is 0.7
+        numeric units or 70% of the shortest interval between dates.
+        """
+        from .figure import _array, _color
+        from .ticker import _calendar_axis, _calendar_seconds
+
+        dates = _calendar_seconds(x)
         sid = self._sid(id)
         s = template("range_bars")
         s.update(series_id=sid, x_column=sid + "/x", y_column=sid + "/close")
@@ -669,20 +723,29 @@ class AdvancedMethods:
         b.update(
             start=sid + "/open",
             color=_color(color),
-            slot_width=float(width),
+            slot_width=_range_width(width, 0.7, dates),
             whiskers=dict(
                 low=sid + "/low", high=sid + "/high", width=self.figure.dpi / 72
             ),
         )
-        arrays = [_array(v) for v in (x, open, high, low, close)]
+        if up_color is not None or down_color is not None:
+            _range_direction_colors(b, up_color, down_color)
+        arrays = [_array(x) if dates is None else dates, *map(_array, (open, high, low, close))]
         if len({len(a) for a in arrays}) != 1:
             raise ValueError("OHLC columns must be aligned")
+        cfg = self._config(self.figure.get_settings())
+        if label is not None:
+            _range_series_label(s, cfg, label, self.figure.dpi)
+        if dates is not None:
+            cfg = copy.deepcopy(cfg)
+            _calendar_axis(cfg["bottom_x"])
         return self._install_series(
             [s],
             [
                 (sid + "/" + name, a)
                 for name, a in zip(("x", "open", "high", "low", "close"), arrays)
             ],
+            config=cfg if dates is not None else None,
         )
 
     def ternary(self, a, b, c, *, color="black", label=None, id=None):
@@ -1132,7 +1195,7 @@ class AdvancedMethods:
         self,
         x,
         height,
-        width=0.8,
+        width=None,
         bottom=None,
         *,
         align="center",
@@ -1142,6 +1205,7 @@ class AdvancedMethods:
         mode="grouped",
         orientation="vertical",
         label_format=None,
+        calendar=False,
         **properties,
     ):
         """Draw category bars, aligning added series to the category axis.
@@ -1150,10 +1214,31 @@ class AdvancedMethods:
         height or a height of None leaves its category cell empty.
         New percent-stacked series label bars with their share of each category.
         Use label_format to choose value, percent, value_percent or category_value.
+        Pass calendar=True for bars positioned on a continuous date axis.
         """
         with self.figure._lock:
+            if calendar:
+                from .figure import _numeric_array
+                from .ticker import _calendar_seconds
+
+                dates = _calendar_seconds(x)
+                if dates is None:
+                    raise ValueError("calendar bars require date-like positions")
+                if mode != "grouped" or label_format is not None or colors is not None:
+                    raise ValueError("calendar bars use a single color and grouped mode")
+                height = _numeric_array(height)
+                if height.dtype.kind == "O":
+                    height = height.astype(float)
+                height = np.broadcast_to(height, dates.shape)
+                base = np.zeros_like(height) if bottom is None else _numeric_array(bottom)
+                start = np.broadcast_to(base, dates.shape)
+                return self.range_bars(
+                    dates, start, start + height, width=width, align=align,
+                    label=label, color=color, orientation=orientation,
+                    calendar=True, **properties,
+                )
             return self._category_bars(
-                x, height, width, bottom, align=align, label=label, colors=colors,
+                x, height, 0.8 if width is None else width, bottom, align=align, label=label, colors=colors,
                 color=color, mode=mode, orientation=orientation, label_format=label_format,
                 properties=properties,
             )
@@ -2044,6 +2129,12 @@ class AdvancedMethods:
         if text:
             kwargs.setdefault("visible", True)
         return self.figure.update("axis_title_right", _axes=self, text=text, **kwargs)
+
+    def get_zlabel(self):
+        """Read the height-axis or third ternary component label."""
+        from .figure import _text
+
+        return _text(self._config(self.figure.get_settings())["right_y"]["title_option"]["text"])
 
     def _axis_node(self, state, axis):
         return self._axis_nodes(state, axis)[0]

@@ -1252,12 +1252,9 @@ class ArtistMethods:
         return self._colorbar_owner(state)._config(state)["colorbar"]
 
     def _colorbar_owner(self, state):
-        body = self._body(state)
-        if not (
-            "matrix" in body
-            or body.get("scatter", {}).get("point_color_map")
-            or body.get("style", {}).get("color_map")
-        ):
+        from ._color_scale import has_scalar_mapping
+
+        if not has_scalar_mapping(self._spec(state)["render_type"]):
             raise AttributeError("artist is not scalar-mapped")
         return self._panel_axes(state)
 

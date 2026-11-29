@@ -185,6 +185,10 @@ class Artist(ArtistMethods):
         """Set range-bar progress from fractions or a resident column; None hides it."""
         return self.set(progress=values, remaining_opacity=remaining_opacity)
 
+    def set_direction_colors(self, up=None, down=None):
+        """Set range-bar colors for increasing and decreasing values."""
+        return self.set(up_color=up, down_color=down)
+
     def set_connector(self, visible=True, *, color=None, linewidth=None):
         """Connect adjacent range bars. Line width uses points."""
         from ._advanced import _range_connector
@@ -799,8 +803,11 @@ class Figure(FigureMethods):
             cfg = state["config"] if _axes is None else _axes._config(state)
             series = next((s for s in state["series"] if s["series_id"] == target), None)
             if series is not None:
+                from ._color_scale import has_scalar_mapping, update_color_scale
+
                 style = next(iter(series["render_type"].values()))
                 scale_changes = {}
+                direction_colors = {}
                 for key, value in properties.items():
                     if key == "color":
                         matched = False
@@ -808,6 +815,9 @@ class Figure(FigureMethods):
                             if kind in style:
                                 style[kind][field] = _color(value)
                                 matched = True
+                        if style.get("stem") is not None:
+                            style["stem"]["color"] = _color(value)
+                            matched = True
                         if 'color' in style:
                             style['color'] = _color(value)
                             if 'RangeBars' in series['render_type']:
@@ -820,6 +830,8 @@ class Figure(FigureMethods):
                             raise ValueError("use cmap/vmin/vmax for field colors")
                     elif key == "linewidth" and "line" in style:
                         style["line"]["line_width"] = float(value) * self.dpi / 72
+                    elif key == "linewidth" and style.get("stem") is not None:
+                        style["stem"]["width"] = float(value) * self.dpi / 72
                     elif key == 'linewidth' and any(kind in series['render_type'] for kind in ('CategoryBars', 'BoxPlot')):
                         style['style']['outline_width'] = float(value)*self.dpi/72
                     elif key == 'linewidth' and 'Radar' in series['render_type']:
@@ -833,6 +845,8 @@ class Figure(FigureMethods):
                         style['style']['width_px'] = float(value)*self.dpi/72
                     elif key == 'linewidth' and 'bar' in style:
                         style['bar']['border_width'] = float(value)*self.dpi/72
+                    elif key in ("up_color", "down_color") and "RangeBars" in series["render_type"]:
+                        direction_colors[key] = value
                     elif key == "markersize" and "scatter" in style:
                         style["scatter"]["point_size"] = float(value) * self.dpi / 144
                     elif key == "linestyle" and "line" in style:
@@ -841,13 +855,15 @@ class Figure(FigureMethods):
                         label = copy.deepcopy(cfg["legend"]["content"])
                         label["segments"] = _segments(value, dpi=self.dpi)
                         series["label"] = label
-                    elif key in ("cmap", "vmin", "vmax") and ('matrix' in style or style.get('scatter', {}).get('point_color_map') or style.get('style', {}).get('color_map')):
+                    elif key in ("cmap", "vmin", "vmax") and has_scalar_mapping(series["render_type"]):
                         scale_changes[key] = value
                     else:
                         raise ValueError(f"unsupported series property: {key}")
                 if scale_changes:
-                    from ._color_scale import update_color_scale
                     update_color_scale(cfg, **scale_changes)
+                if any(value is not None for value in direction_colors.values()):
+                    from ._advanced import _range_direction_colors
+                    _range_direction_colors(style, direction_colors.get("up_color"), direction_colors.get("down_color"))
             else:
                 axis_target = target.startswith(("axis_", "tick_labels_")) and not target.startswith("axis_title_")
                 if axis_target:
@@ -971,10 +987,12 @@ class Figure(FigureMethods):
         elif isinstance(data,str):Path(filename).write_text(data,encoding='utf-8')
         else:Path(filename).write_bytes(data)
 
-    def set_theme(self, name='gallery'):
+    def set_theme(self, name='gallery', *, preserve_series=False):
+        """Apply a theme. Keep series styles and color scales with preserve_series=True."""
         from ._native import transform_settings_json
         with self._lock:
-            state=transform_settings_json(json.dumps(self.get_settings()),'theme',str(name))
+            operation = 'theme_chrome' if preserve_series else 'theme'
+            state=transform_settings_json(json.dumps(self.get_settings()),operation,str(name))
             self.apply_settings(json.loads(state))
         return self
 
@@ -1303,6 +1321,20 @@ class Figure(FigureMethods):
             if self._selection is None or any(s["series_id"] == self._selection for s in self.get_settings()["series"]):
                 return None
             return json.loads(self._native.bounds_json(self._selection))
+
+    def selection_details(self):
+        """Read the selected data row or cell as a dictionary, or None."""
+        if self.backend != "native":
+            raise RuntimeError("use await fig.selection_details_async() with WebGPU")
+        with self._lock:
+            self._require_open()
+            return json.loads(self._native.selection_details_json())
+
+    async def selection_details_async(self, *, timeout=30):
+        """Read the selected data row or cell from a mounted Jupyter widget."""
+        if self.backend == "native":
+            return self.selection_details()
+        return await self.widget().request("selection_details", timeout=_timeout(timeout))
 
     def drag(self, target, dx, dy, *, handle=None):
         with self._lock:

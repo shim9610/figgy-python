@@ -2091,14 +2091,7 @@ impl FigureAccess<'_> {
         Ok(())
     }
     fn selection_details_json(&mut self, py: Python<'_>) -> PyResult<String> {
-        let reference = self
-            .data
-            .chart
-            .config()
-            .picked_data
-            .as_ref()
-            .and_then(|s| s.refs.first())
-            .cloned();
+        let reference = self.selected_data().cloned();
         let details = reference
             .map(|r| py.detach(|| self.selection_details(&r)))
             .transpose()?;

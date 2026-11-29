@@ -1,8 +1,35 @@
 #![allow(deprecated)]
 //! Public model helpers shared by Python, native editing and notebook editing.
 use super::*;
+use renderer::LayerRef;
 use renderer::data_config::MatrixRef;
-use renderer::theme::{Theme, ThemeScope};
+use renderer::theme::{Theme, ThemeFamily, ThemeScope};
+
+fn theme_chrome(name: &str, config: &mut Config, series: &[SeriesConfig]) -> PyResult<()> {
+    for (layer, scope) in std::iter::once((LayerRef::Base, None))
+        .chain((0..config.subplots.len()).map(|i| (LayerRef::Subplot(i), Some([i]))))
+    {
+        let mut theme = Theme::for_chart(name, config, series, layer).map_err(invalid)?;
+        let panel = match layer {
+            LayerRef::Subplot(i) => &config.subplots[i].config,
+            _ => &*config,
+        };
+        if let Some(bar) = &panel.colorbar {
+            theme.series.fields.colormap = bar.colormap.clone();
+            theme.series.fields.nan_color = bar.nan_color;
+        }
+        theme
+            .apply_chrome(
+                config,
+                series,
+                scope
+                    .as_ref()
+                    .map_or(ThemeScope::Base, |indices| ThemeScope::Subplots(indices)),
+            )
+            .map_err(invalid)?;
+    }
+    Ok(())
+}
 
 #[pyfunction]
 pub(crate) fn place_feynman_vertices_json(diagram: &str) -> PyResult<String> {
@@ -178,8 +205,15 @@ pub fn transform_settings_json(
         return serde_json::to_string(&state).map_err(runtime);
     }
     if let Some(radial) = state.radial.as_mut() {
-        if operation == "theme" {
-            radial.apply_theme(argument).map_err(invalid)?;
+        if matches!(operation, "theme" | "theme_chrome") {
+            if operation == "theme_chrome" {
+                let mut theme = ThemeFamily::parse(argument).map_err(invalid)?.radial();
+                theme.palette.clear();
+                theme.child_tint = None;
+                theme.apply(radial);
+            } else {
+                radial.apply_theme(argument).map_err(invalid)?;
+            }
             state.background = Some(radial.background);
         } else if operation == "layout" {
             radial.decorations.data_area = None;
@@ -187,17 +221,21 @@ pub fn transform_settings_json(
             return Err(invalid("unknown document operation"));
         }
     } else {
-        let previous = (operation == "theme").then(|| state.config.clone());
+        let previous = matches!(operation, "theme" | "theme_chrome").then(|| state.config.clone());
         let mut chart = Chart::new(state.config);
         match operation {
-            "theme" => {
-                Theme::apply_named(
-                    argument,
-                    chart.config_mut(),
-                    &mut state.series,
-                    ThemeScope::All,
-                )
-                .map_err(invalid)?;
+            "theme" | "theme_chrome" => {
+                if operation == "theme_chrome" {
+                    theme_chrome(argument, chart.config_mut(), &state.series)?;
+                } else {
+                    Theme::apply_named(
+                        argument,
+                        chart.config_mut(),
+                        &mut state.series,
+                        ThemeScope::All,
+                    )
+                    .map_err(invalid)?;
+                }
                 chart.fit_layout();
                 let previous = previous.as_ref().unwrap();
                 let themed = chart.config_mut();

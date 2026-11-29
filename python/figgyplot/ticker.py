@@ -34,6 +34,18 @@ def _calendar_seconds(values):
     return data.astype("datetime64[us]").astype(np.int64) / 1_000_000
 
 
+def _calendar_axis(axis):
+    if axis.get("categories") is not None:
+        raise ValueError("calendar data requires a continuous axis")
+    label = axis["label_style"]
+    current = label["format"]
+    timestamp = current.get("Timestamp") if isinstance(current, dict) else None
+    if timestamp is None:
+        label["format"] = TimestampFormatter(unit="s")._format()
+    elif timestamp["unit"] != "Seconds":
+        raise ValueError("calendar data requires a seconds-based TimestampFormatter")
+
+
 class MultipleLocator:
     def __init__(self, base=1.0, offset=0.0):
         self.base = float(base)

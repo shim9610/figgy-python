@@ -40,6 +40,9 @@ with fg.Figure(backend="native") as fig:
     fig.savefig("observations.pdf", scale=2)
 ```
 
+Use `fig.set_theme("warm-paper", preserve_series=True)` to change the frame,
+text, and grid while keeping the series styles and color maps you assigned.
+
 `streamplot(x, y, u, v)` integrates a rectilinear vector field on the Python host.
 `streamlines(x, y)` accepts precomputed paths with NaN separators. Violin density
 estimation, hexagonal bin aggregation and box statistics are also host operations;
@@ -126,12 +129,41 @@ lines, or change their appearance with `connector_color` and `connector_width`.
 `bars.set_connector(color="navy", linewidth=1.5)` styles an existing connection
 in points. The series properties expose the same controls under **Connector**.
 
+### Candles and volume on a calendar axis
+
+```python
+dates = ["2025-01-02", "2025-01-03", "2025-01-06"]
+with fg.subplots(2, 1, sharex=True, backend="native")[0] as fig:
+    price, volume = fig.axes
+    candles = price.candlestick(
+        dates, [20, 22, 20], [23, 23, 24], [19, 19, 20], [22, 20, 23],
+        up_color="teal", down_color="red", label="Price",
+    )
+    volume.bar(dates, [100, 180, 130], calendar=True, color="gray")
+    candles.set_direction_colors(down="maroon")
+    fig.set_theme("warm-paper", preserve_series=True)
+    fig.tight_layout()
+    fig.savefig("price-and-volume.svg")
+```
+
+Date inputs use Unix seconds internally and show UTC calendar ticks.
+Pass a `datetime.timedelta`, a fixed-unit NumPy `timedelta64`, or seconds
+as the slot width. By default the width follows the shortest interval in
+the data, or one day for a single distinct timestamp. Numeric candle
+positions retain the width in their own data units.
+
 ### Meshes and scientific diagrams
 
 Mesh calls require explicit integer `triangles` of shape `(N, 3)`. `tripcolor`
 uses one value per vertex with `shading="gouraud"`, or one value per triangle with
 `shading="flat"`. Surface calls accept rectilinear X/Y grids; use `plot_trisurf`
 for a mesh with arbitrary vertex positions.
+
+Use `fig.colorbar(mesh, label="Elevation")`, `mesh.set_cmap(...)`, and
+`mesh.set_clim(...)` on a filled mesh. For selected data, such as a hexbin
+cell, use `fig.selection_details()` in native Python or
+`await fig.selection_details_async()` in Jupyter. The returned dictionary
+includes the selected cell's coordinates, indices, and aggregate value.
 
 `sunburst` accepts nested dictionaries containing `label`, `value` and `children`,
 or parallel labels, parents and values. `energy_levels` and `feynman` accept row

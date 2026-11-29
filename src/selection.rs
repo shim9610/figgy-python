@@ -3,6 +3,15 @@ use super::*;
 use renderer::config::PickedDataRef;
 
 impl FigureAccess<'_> {
+    pub(super) fn selected_data(&self) -> Option<&PickedDataRef> {
+        self.data
+            .chart
+            .config()
+            .picked_data
+            .as_ref()
+            .and_then(|selection| selection.refs.first())
+    }
+
     pub(super) fn read_samples(&mut self, samples: &[(String, usize)]) -> PyResult<Vec<f64>> {
         let scoped = samples
             .iter()

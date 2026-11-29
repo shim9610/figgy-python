@@ -1214,14 +1214,7 @@ impl SurfaceWindow {
             .map_err(runtime)?;
         let input = self.input.take_egui_input(&self.window);
         let ctx = self.ctx.clone();
-        let current_pick = c
-            .data
-            .chart
-            .config()
-            .picked_data
-            .as_ref()
-            .and_then(|p| p.refs.first())
-            .cloned();
+        let current_pick = c.selected_data().cloned();
         if current_pick != self.last_pick {
             self.editor.picked = match current_pick
                 .as_ref()

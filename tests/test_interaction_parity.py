@@ -24,6 +24,83 @@ CASES = {
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_calendar_candles_and_volume_keep_one_centered_series(backend):
+    from datetime import date, timedelta
+    with figgy.subplots(2, 1, sharex=True, backend=backend)[0] as fig:
+        price, volume = fig.axes
+        dates = ['2016-01-04', '2016-01-05']
+        candle = price.candlestick(
+            dates, [2, 4], [5, 5], [1, 1], [4, 2], id='ohlc',
+            up_color='red', down_color='blue', width=timedelta(days=.7), label='Price',
+        )
+        volume.bar(np.array(dates, dtype='datetime64[D]'), [4, 7],
+                   calendar=True, label='Volume', id='volume')
+        candle.set_direction_colors(down='green')
+        price.set_xlim(date(2016, 1, 4), date(2016, 1, 6))
+        assert price.get_xlim() == volume.get_xlim() == (1451865600, 1452038400)
+        state = fig.get_settings()
+        assert [s['series_id'] for s in state['series']] == ['ohlc', 'volume']
+        price_bar, volume_bar = [s['render_type']['RangeBars'] for s in state['series']]
+        assert price_bar['slot_width'] == 60480 and volume_bar['slot_width'] == 69120
+        assert price_bar['color_by']['Direction']['up']['r'] == 1
+        assert price_bar['color_by']['Direction']['down']['g'] == pytest.approx(128 / 255)
+        for cfg in (state['config'], state['config']['subplots'][0]['config']):
+            assert cfg['bottom_x']['label_style']['format']['Timestamp']['unit'] == 'Seconds'
+        if backend == 'native':
+            assert fig.to_png().startswith(b'\x89PNG')
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_trisurf_colorbar_and_theme_keep_series_mapping(backend):
+    with figgy.subplots(1, 2, backend=backend)[0] as fig:
+        symbols, field = fig.axes
+        line = symbols.stem([2, 4, 3], id='series').set_color('red').set_linewidth(2)
+        mesh = field.plot_trisurf([0, 1, 0], [0, 0, 1], [1, 2, 3],
+                                  triangles=[[0, 1, 2]], id='mesh')
+        fig.colorbar(mesh, label='Elevation')
+        mesh.set_cmap('magma').set_clim(1, 4)
+        field.set_zlabel('Height')
+        assert field.get_zlabel() == 'Height'
+        before = fig.get_settings()
+        fig.set_theme('cool-slate', preserve_series=True)
+        assert mesh.get_cmap() == 'Magma' and mesh.get_clim() == (1, 4)
+        after = fig.get_settings()
+        assert after.get('background') != before.get('background')
+        assert after['series'] == before['series']
+        stem = line._spec(after)['render_type']['Scatter']['stem']
+        assert stem['width'] == pytest.approx(2 * fig.dpi / 72) and stem['color']['r'] == 1
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_hexbin_selection_details_public_api(backend, tmp_path):
+    source = """
+import json
+import figgyplot as fg
+fig, ax = fg.subplots(backend={backend!r})
+ax.hexbin([0, 0, 1], [0, 0, 1], gridsize=(3, 3), extent=(0, 1, 0, 1), id='counts')
+state = fig.get_settings()
+state['config']['picked_data'] = {{'refs': [
+    {{'kind': 'matrix_cell', 'series_id': 'counts', 'x_index': 0, 'y_index': 0}},
+]}}
+fig.apply_settings(state)
+""".format(backend=backend)
+    if backend == 'native':
+        namespace = {}
+        exec(source, namespace)
+        with namespace['fig'] as fig:
+            detail = fig.selection_details()
+    else:
+        if os.environ.get('FIGGY_TEST_JUPYTER') != '1':
+            pytest.skip('requires real Jupyter WebGPU')
+        with notebook(tmp_path, source + 'display(fig.widget())') as (page, execute):
+            detail = json.loads(execute('print(json.dumps(await fig.selection_details_async()))'))
+            execute("state=fig.get_settings();state['config'].pop('picked_data');fig.apply_settings(state)")
+            assert json.loads(execute('print(json.dumps(await fig.selection_details_async()))')) is None
+    assert detail['series_id'] == 'counts'
+    assert detail['value'] == 2 and detail['x_index'] == detail['y_index'] == 0
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_legacy_settings_and_heatmap_legend_preserve_shared_host_model(backend):
     """The migration keeps saved edits, current stamps and colormap symbols aligned."""
     with figgy.Figure(backend=backend) as figure:

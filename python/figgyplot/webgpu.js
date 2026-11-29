@@ -626,6 +626,14 @@ export function render({model,el}) {
   async function selectionDetails(){
     return JSON.parse(await chart.selection_details());
   }
+  async function acceptedSelectionDetails(){
+    if(kind)return null;
+    if(!previewOriginal)return selectionDetails();
+    const preview=JSON.parse(chart.get_config()).picked_data??null;
+    chart.set_picked_data(JSON.stringify(previewOriginal.picked_data??null));
+    try{return await selectionDetails();}
+    finally{chart.set_picked_data(JSON.stringify(preview));}
+  }
   function valueLabelSignature(state){
     const configs=[state.config,...(state.config.subplots??[]).map(p=>p.config)];
     const categories=axis=>(axis?.categories??[]).map(c=>[c.id,c.label]);
@@ -1206,7 +1214,7 @@ export function render({model,el}) {
       if(message.error)fail(message.error);
       }catch(e){message.error=String(e);fail(e);}finally{const finish=controlFinish;controlFinish=null;finish?.(message);}
     });
-    else if(['barrier','export','prepare','project_sources'].includes(message.action)){
+    else if(['barrier','export','prepare','project_sources','selection_details'].includes(message.action)){
       const request={requestId:message.id,action:message.action};trace('request.received',request);
       // Do not block the serialized queue while waiting for an ack processed by it.
       (async()=>{const requestedAt=performance.now();try{if(message.action==='prepare')startInit();await initialized;trace('request.initialized',request);await flushControls();trace('request.queue_drained',request);await enqueue(formatPendingLabels,true);await flush();trace('request.edits_acknowledged',request);let result=null;
@@ -1239,6 +1247,7 @@ export function render({model,el}) {
         let data=null;
         if(message.action==='export')data=await exporting(message.scale,message.format??'png');
         if(message.action==='project_sources')data=await enqueue(()=>chart.read_project_sources(JSON.stringify(message.sources)),true);
+        if(message.action==='selection_details')result=await enqueue(acceptedSelectionDetails,true);
         trace('response.send_started',request);model.send({action:'stats',info:stats});model.send({action:'result',id:message.id,result},{},data?[data]:[]);trace('response.sent',{...request,elapsed_ms:performance.now()-requestedAt});}catch(e){trace('request.failed',{...request,error:String(e)});model.send({action:'result',id:message.id,error:String(e)});}})();
     }
   }

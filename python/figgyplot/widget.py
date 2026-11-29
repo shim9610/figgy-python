@@ -327,7 +327,7 @@ class FigureWidget(anywidget.AnyWidget):
             if not future.done():
                 if content.get("error"):
                     future.set_exception(RuntimeError(content["error"]))
-                elif expected_action == "prepare":
+                elif expected_action in ("prepare", "selection_details"):
                     future.set_result(content["result"])
                 elif expected_action == "export" and not buffers:
                     future.set_exception(RuntimeError("Browser export returned no binary buffer"))

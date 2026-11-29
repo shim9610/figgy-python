@@ -6,6 +6,16 @@ import math
 import numpy as np
 
 
+def has_scalar_mapping(render_type):
+    body = next(iter(render_type.values()))
+    return (
+        "matrix" in body
+        or ("TriMesh" in render_type and body.get("fill") is not None)
+        or bool(body.get("scatter", {}).get("point_color_map"))
+        or bool(body.get("style", {}).get("color_map"))
+    )
+
+
 def colorbar(config, values, cmap, vmin, vmax):
     finite = np.asarray(values)[np.isfinite(values)]
     if not finite.size:
