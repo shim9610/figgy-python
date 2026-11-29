@@ -200,7 +200,9 @@ impl FigureAccess<'_> {
         index: usize,
         request: GpuPickRequest,
     ) -> PyResult<Vec<DataHit>> {
-        self.renderer.enable_gpu_picking().map_err(runtime)?;
+        self.renderer
+            .enable_gpu_picking_blocking(renderer::PickingOptions::new())
+            .map_err(runtime)?;
         let original = self.data.chart.config().clone();
         let original_gpu = gpu::config(self.data.figure_id, &original);
         let offset_panel = panel(&original, index).line_offsets.is_some();
@@ -217,17 +219,19 @@ impl FigureAccess<'_> {
         let chart = Chart::new(displayed.clone());
         let mut view = self
             .renderer
-            .create_chart_view(&chart, displayed.chart_area.0)
+            .create_chart_view(&chart, displayed.chart_area.0, renderer::ViewOptions::new())
             .map_err(runtime)?;
-        let request = GpuPickRequest {
-            display_panel_px: displayed.document_area(),
-            display_scale: 1.,
-            ..request
-        };
+        let request = GpuPickRequest::new(
+            request.canvas_position_px,
+            displayed.document_area(),
+            1.,
+            request.max_distance_px,
+        );
 
         let result = (|| {
             self.renderer
-                .set_chart_config(self.data.chart_id, displayed.clone())
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut chart| chart.set_config(displayed.clone()))
                 .map_err(runtime)?;
             let mut hits = vec![];
             let mut excluded = std::collections::HashSet::new();
@@ -238,15 +242,20 @@ impl FigureAccess<'_> {
                 .rev()
             {
                 self.renderer
-                    .set_active_layer(
-                        self.data.chart_id,
-                        probe_layer(&displayed, layer, request.canvas_position_px),
-                    )
+                    .chart_mut(self.data.chart_id)
+                    .and_then(|mut chart| {
+                        chart.set_active_layer(probe_layer(
+                            &displayed,
+                            layer,
+                            request.canvas_position_px,
+                        ))
+                    })
                     .map_err(runtime)?;
                 loop {
                     let remaining = self
                         .renderer
-                        .chart_series(self.data.chart_id)
+                        .chart(self.data.chart_id)
+                        .map(|chart| chart.series())
                         .map_err(runtime)?;
                     if !remaining
                         .iter()
@@ -257,7 +266,8 @@ impl FigureAccess<'_> {
                     self.prepare_pick_view(&mut view)?;
                     let ticket = self
                         .renderer
-                        .pick_chart_data(self.data.chart_id, request)
+                        .chart_mut(self.data.chart_id)
+                        .and_then(|mut chart| chart.pick_data(request))
                         .map_err(runtime)?;
                     self.renderer.wait_idle().map_err(runtime)?;
                     let Some(pick) = pollster::block_on(ticket.resolve()).map_err(runtime)? else {
@@ -283,7 +293,8 @@ impl FigureAccess<'_> {
                         break;
                     }
                     self.renderer
-                        .set_chart_series(self.data.chart_id, picker_series(&series, &excluded))
+                        .chart_mut(self.data.chart_id)
+                        .and_then(|mut chart| chart.set_series(picker_series(&series, &excluded)))
                         .map_err(runtime)?;
                 }
                 if offset_panel && !hits.is_empty() {
@@ -296,11 +307,13 @@ impl FigureAccess<'_> {
         // Attempt both restorations even after a rejected probe.
         let restore_series = self
             .renderer
-            .set_chart_series(self.data.chart_id, series)
+            .chart_mut(self.data.chart_id)
+            .and_then(|mut chart| chart.set_series(series))
             .map_err(runtime);
         let restore_config = self
             .renderer
-            .set_chart_config(self.data.chart_id, original_gpu)
+            .chart_mut(self.data.chart_id)
+            .and_then(|mut chart| chart.set_config(original_gpu))
             .map_err(runtime);
         restore_series?;
         restore_config?;
@@ -374,22 +387,24 @@ impl FigureAccess<'_> {
             let gpu_id = gpu::column_id(self.data.figure_id, id);
             let moved = self
                 .renderer
-                .drag_feynman(self.data.chart_id, &gpu_id, hit, dx, dy)
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut chart| chart.drag_feynman(&gpu_id, hit, dx, dy))
                 .map_err(runtime)?;
             if moved == renderer::layout::NudgeResult::Moved {
                 let result = self
                     .renderer
-                    .chart_series(self.data.chart_id)
+                    .chart(self.data.chart_id)
+                    .map(|chart| chart.series())
                     .map_err(runtime)?
                     .iter()
                     .find(|s| s.series_id == gpu_id)
                     .map(|s| s.render_type.clone());
                 // Commit through the normal SSOT transaction and history below.
                 self.renderer
-                    .set_chart_series(
-                        self.data.chart_id,
-                        gpu::series(self.data.figure_id, &self.data.series),
-                    )
+                    .chart_mut(self.data.chart_id)
+                    .and_then(|mut chart| {
+                        chart.set_series(gpu::series(self.data.figure_id, &self.data.series))
+                    })
                     .map_err(runtime)?;
                 series.render_type = result.ok_or_else(|| runtime("dragged series disappeared"))?;
             }

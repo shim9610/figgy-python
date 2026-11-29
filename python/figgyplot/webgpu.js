@@ -87,7 +87,7 @@ export function render({model,el}) {
   const client=crypto.randomUUID();
   let chart,disposed=false,dirty=true,raf=0,selected=null,pointer=null,queue=Promise.resolve();
   let revision=model.get('state').revision,sequence=0,inflight=null,pending=null,pendingDraft=null,barriers=[],local=clone(model.get('state').settings);
-  let scheduledRadiusFit=null,radiusFitError=null;
+  let scheduledRendererFit=null,rendererFitError=null;
   let editHistory=model.get('state').edit_history??{},historyBusy=false;
   let propertyColumns=clone(model.get('state').property_columns??[]),propertyCatalog=clone(model.get('state').property_catalog??[]),controlQueue=Promise.resolve(),controlFinish=null;
   // Session metadata is separate from chart SSOT and ordinary inspector fields.
@@ -219,9 +219,9 @@ export function render({model,el}) {
     const index=kind?0:panelAt(point)??0;
     const owner=kind?snapshot()[kind]:snapshot().config;
     let annotation=null;
-    if(owner.annotations?.visible!==false&&owner.annotations?.items?.length){await annotationGeometry();annotation=chart.hit_annotation(...point);}
+    if(owner.annotations?.visible!==false&&owner.annotations?.items?.length){await annotationGeometry();annotation=annotationIndex(owner,chart.hitAnnotation(...point));}
     if(Number.isInteger(annotation))hits=[{layer:'Annotations',target:kind?`annotation_${annotation}`:`annotation:${owner.annotations.items[annotation].id}`}];
-    else if(kind){const target=chart.hit_decoration(...point,true);if(target)hits=[{layer:'Base',target}];if(!hits.length||hits.every(v=>v.target==='data_area')){const hit=JSON.parse(chart.pick(...point,false));if(hit)hits=[{layer:'Base',target:kind==='radial'?`slice_${hit.group}_${hit.index}`:hit.series_id}];}}
+    else if(kind){const target=await chart.hit_decoration(...point,true);if(target)hits=[{layer:'Base',target}];if(!hits.length||hits.every(v=>v.target==='data_area')){const hit=await chart.pick(...point,false);if(hit)hits=[{layer:'Base',target:kind==='radial'?`slice_${hit.group}_${hit.index}`:hit.series_id}];}}
     else{hits=decorationsAt(point,index);if(hits.every(v=>v.target.endsWith('data_area'))){const data=await pickPanelCandidates(point,index);if(data.length)hits=data.map(v=>({layer:v.layer,target:v.ref.series_id}));}}
     const objects=hits.map(hit=>allNodes().find(v=>v.node.target===hostTarget(hit.target)&&sameLayer(v.node.layer,hit.layer))?.node).filter(Boolean);
     openReviewMenu(objects,clientPoint);
@@ -304,7 +304,7 @@ export function render({model,el}) {
     root.querySelector('[data-hint]').textContent=(kind==='radar'||(!kind&&configOf(local).polar))?'Polar coordinates · Wheel zoom disabled · Set radial range in Properties':camera?'Drag plot: Rotate · Wheel: Zoom camera · Click: Edit':hasPanels()?(index===null?'Click a chart to select it, then click or drag inside to edit':`${name} selected · Click an axis or data to edit · Click another chart to switch · Esc: leave chart`):'Click an element to edit · Drag to move · Wheel to zoom · Esc: clear · Arrows: move selection';
   }
   function layersInPanel(index){const cfg=panelConfig(index);return [baseLayer(index),...(cfg.overlays??[]).map((_,i)=>index===0?{Overlay:i}:{SubplotOverlay:[index-1,i]})];}
-  function setPointerLayer(layer){chart.set_active_layer(JSON.stringify(layer));local.config.active_layer=clone(layer);}
+  function setPointerLayer(layer){chart.setActiveLayer(layer);local.config.active_layer=clone(layer);}
   // Base automatically routes into an overlapping subplot. The annotation
   // layer uses the root data axes without that implicit subplot routing.
   function probeLayer(layer, point) {
@@ -313,14 +313,14 @@ export function render({model,el}) {
     return overlapsSubplot ? 'Annotations' : layer;
   }
   function decorationsAt(point,index){
-    const original=JSON.parse(chart.active_layer()),hits=[];
+    const original=chart.activeLayer(),hits=[];
     try{for(const layer of layersInPanel(index).reverse()){
-      chart.set_active_layer(JSON.stringify(probeLayer(layer,point)));const target=chart.hit_test(...point);if(target===null||target===undefined)continue;
+      chart.setActiveLayer(probeLayer(layer,point));const target=chart.hitTest(...point);if(target===null||target===undefined)continue;
       if(!hits.some(h=>h.target===target))hits.push({layer:target.includes('overlay_')?layer:baseLayer(index),target});
-    }return hits.some(h=>!h.target.endsWith('data_area'))?hits.filter(h=>!h.target.endsWith('data_area')):hits;}finally{chart.set_active_layer(JSON.stringify(original));}
+    }return hits.some(h=>!h.target.endsWith('data_area'))?hits.filter(h=>!h.target.endsWith('data_area')):hits;}finally{chart.setActiveLayer(original);}
   }
   async function pickPanelCandidates(point,index){
-    const config=JSON.parse(chart.get_config()),series=JSON.parse(chart.get_series()),hits=[],excluded=new Set();
+    const config=JSON.parse(chart.getConfigJson()),series=JSON.parse(chart.getSeriesJson()),hits=[],excluded=new Set();
     const owner=id=>{for(let i=0;i<=(config.subplots?.length??0);i++){const cfg=i?config.subplots[i-1].config:config;if(i&&!(config.subplots[i-1].series??[]).includes(id))continue;if(!i&&(config.subplots??[]).some(p=>(p.series??[]).includes(id)))continue;const o=(cfg.overlays??[]).findIndex(o=>(o.series??[]).includes(id));return o<0?baseLayer(i):i?{SubplotOverlay:[i-1,o]}:{Overlay:o};}return 'Base';};
     const remaining=()=>series.filter(v=>!excluded.has(v.series_id)&&!excluded.has(v.render_type.RangeLinks?.bars)).map(v=>{
       const item=clone(v);
@@ -330,13 +330,13 @@ export function render({model,el}) {
       return item;
     });
     try{
-      chart.set_picked_data('null');
+      chart.setPickedData(null);
       for(const layer of layersInPanel(index).reverse()){
-        chart.set_active_layer(JSON.stringify(probeLayer(layer,point)));
+        chart.setActiveLayer(probeLayer(layer,point));
         while(series.some(v=>!excluded.has(v.series_id)&&sameLayer(owner(v.series_id),layer))){
           await chart.prepare_data_pick();
-          const value=await chart.pick_data(...point,6);if(!value)break;
-          const identity=JSON.parse(value),ref=Object.fromEntries(Object.entries(identity).filter(([k])=>!['distance_px','extent_px','label_id','vertex_index'].includes(k)));
+          const value=await chart.pickData(...point,6);if(!value)break;
+          const identity=value,ref=Object.fromEntries(Object.entries(identity).filter(([k])=>!['distance_px','extent_px','label_id','vertex_index'].includes(k)));
           // Pick answers use `index`; persistent Feynman selections use typed row keys.
           if(ref.kind==='feynman_vertex'){ref.vertex_index=ref.index;delete ref.index;}
           else if(ref.kind==='feynman_propagator'){ref.propagator_index=ref.index;delete ref.index;}
@@ -344,7 +344,7 @@ export function render({model,el}) {
           excluded.add(ref.series_id);hits.push({layer:owner(ref.series_id),ref,distance:identity.distance_px,extent:identity.extent_px});
           // Removing a member would move the other series to different offsets.
           if(panelConfig(index).line_offsets)break;
-          chart.set_series(JSON.stringify(remaining()));
+          chart.setSeriesJson(JSON.stringify(remaining()));
         }
         if(hits.length&&panelConfig(index).line_offsets)break;
       }
@@ -356,17 +356,17 @@ export function render({model,el}) {
   function panelChoice(index){return {key:`panel/${panelId(index)}`,label:text(panelConfig(index).chart_title?.text)||panelId(index),detail:`Chart · ${panelId(index)}`,layer:baseLayer(index),target:null,color:'#2663ad'};}
   function dataChoice(hit){const id=hit.ref.series_id,series=local.series.find(v=>v.series_id===id),style=Object.values(series?.render_type??{})[0]??{},c=style.line?.line_color??style.scatter?.point_color??style.bar?.fill_color;return {key:`series/${id}`,label:text(series?.label)||id,detail:`${ownerName(hit.layer)} · ${id}`,layer:hit.layer,target:id,ref:hit.ref,color:c?`rgb(${c.r*255} ${c.g*255} ${c.b*255})`:'#556982'};}
   function elementChoice(hit){return {key:`element/${hit.target}`,label:allNodes().find(v=>v.node.target===hostTarget(hit.target)&&sameLayer(v.node.layer,hit.layer))?.node.label??caption(hit.target.split(':').at(-1)),detail:ownerName(hit.layer),layer:hit.layer,target:hostTarget(hit.target),color:'#556982'};}
-  function restorePreview(){if(previewOriginal){chart.set_config(JSON.stringify(previewOriginal));previewOriginal=null;}choicePreview.replaceChildren();dirty=true;}
+  function restorePreview(){if(previewOriginal){chart.setConfigJson(JSON.stringify(previewOriginal));previewOriginal=null;}choicePreview.replaceChildren();dirty=true;}
   function cancelChooser(){if(!chooser)return;const restoreFocus=choiceBox.contains(document.activeElement);restorePreview();chooser=null;choiceBox.hidden=true;choiceBox.replaceChildren();stats.choice_candidates=null;stats.choice_preview=null;if(restoreFocus)canvas.focus({preventScroll:true});}
   function previewChoice(index){
     if(!chooser)return;restorePreview();chooser.active=index;const choice=chooser.choices[index];if(!choice)return;
-    previewOriginal=JSON.parse(chart.get_config());chart.set_active_layer(JSON.stringify(choice.layer));chart.set_picked_data(JSON.stringify(choice.ref?{refs:[choice.ref]}:null));
-    const rect=choice.target?JSON.parse(chart.decoration_bounds(rendererTarget(choice.target)))?.rect:panelRect(panelIndex(choice.layer));
+    previewOriginal=JSON.parse(chart.getConfigJson());chart.setActiveLayer(choice.layer);chart.setPickedData(choice.ref?{refs:[choice.ref]}:null);
+    const rect=choice.target?chart.decorationBounds(rendererTarget(choice.target))?.rect:panelRect(panelIndex(choice.layer));
     choicePreview.setAttribute('viewBox',`0 0 ${canvas.width} ${canvas.height}`);
     if(rect){const node=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v]of Object.entries({x:rect[0],y:rect[1],width:rect[2],height:rect[3],fill:'none',stroke:'#2663ad','stroke-width':2,'stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke'}))node.setAttribute(k,v);choicePreview.append(node);}
     choiceBox.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.choice===choice.key)));stats.choice_preview=choice.key;dirty=true;
   }
-  function chooseTarget(choice){cancelChooser();setPointerLayer(choice.layer);chart.set_picked_data(JSON.stringify(choice.ref?{refs:[choice.ref]}:null));selected=choice.target;local=snapshot();focusedPanel=panelId(panelIndex(choice.layer));observedLayer=clone(local.config.active_layer??'Base');if(selected)showProperties();dirty=true;commit();canvas.focus({preventScroll:true});}
+  function chooseTarget(choice){cancelChooser();setPointerLayer(choice.layer);chart.setPickedData(choice.ref?{refs:[choice.ref]}:null);selected=choice.target;local=snapshot();focusedPanel=panelId(panelIndex(choice.layer));observedLayer=clone(local.config.active_layer??'Base');if(selected)showProperties();dirty=true;commit();canvas.focus({preventScroll:true});}
   function renderChooser(){
     if(!chooser)return;const query=chooser.filter.toLowerCase(),visible=chooser.choices.map((c,i)=>({c,i})).filter(({c})=>`${c.label} ${c.detail}`.toLowerCase().includes(query));chooser.visible=visible.map(v=>v.i);
     const rows=choiceBox.querySelector('[data-choices]');rows.replaceChildren();
@@ -389,7 +389,7 @@ export function render({model,el}) {
   root.addEventListener('keydown',e=>{if(!chooser||!['Escape','ArrowDown','ArrowUp','Enter'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();enqueue(()=>{if(!chooser)return;if(e.key==='Escape'){cancelChooser();return;}if(e.key==='Enter'){const choice=chooser.choices[chooser.active];if(choice)chooseTarget(choice);return;}const list=chooser.visible,at=list.indexOf(chooser.active),next=(at+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;if(list.length){previewChoice(list[next]);choiceBox.querySelector(`[data-choice][aria-selected="true"]`)?.scrollIntoView({block:'nearest'});}});},true);
   function selectedHandleAt(point){
     if(!selected)return false;
-    const value=JSON.parse(chart.decoration_bounds(rendererTarget(selected)));
+    const value=chart.decorationBounds(rendererTarget(selected));
     return value?.handles?.some(rect=>inRect(point,rect))??false;
   }
   const textRanges=new Map();
@@ -426,7 +426,7 @@ export function render({model,el}) {
     else if(g.tool==='hspan'||g.tool==='vspan')node('rect',g.tool==='hspan'?{x:ax,y:Math.min(y,v),width:w,height:Math.abs(v-y),fill:'#2663ad33'}:{x:Math.min(x,u),y:ay,width:Math.abs(u-x),height:h,fill:'#2663ad33'});
     else {const a=g.tool==='hline'?[ax,v,ax+w,v]:g.tool==='vline'?[u,ay,u,ay+h]:[x,y,u,v];node('line',{x1:a[0],y1:a[1],x2:a[2],y2:a[3],stroke:'#2663ad','stroke-width':1.5});if(g.tool==='arrow'){const t=Math.atan2(v-y,u-x);node('polyline',{points:`${u-10*Math.cos(t-.45)},${v-10*Math.sin(t-.45)} ${u},${v} ${u-10*Math.cos(t+.45)},${v-10*Math.sin(t+.45)}`,stroke:'#2663ad',fill:'none'});}}
   }
-  function drawingArea(){return kind?JSON.parse(chart.decorations()).find(d=>d.id==='data_area')?.rect:bounds();}
+  function drawingArea(){return kind?chart.decorations().find(d=>d.id==='data_area')?.rect:bounds();}
   let inlineText=null;
   const inlineBox=document.createElement('div');inlineBox.className='figgy-inline-text';inlineBox.hidden=true;
   const inlineInput=document.createElement('textarea');inlineInput.rows=1;inlineInput.dataset.inlineText='';inlineInput.setAttribute('aria-label','Annotation text');inlineInput.placeholder='Type text';
@@ -455,7 +455,7 @@ export function render({model,el}) {
   }
   function beginInline(item,point,existing=false){
     if(!item?.kind.Text)return;
-    inlineText={item:clone(item),original:existing?clone(item):null,point,size:kind?[local.config.chart_area.width,local.config.chart_area.height]:[canvas.width,canvas.height]};
+    inlineText={item:clone(item),original:existing?clone(item):null,point,size:[canvas.width,canvas.height]};
     inlineInput.value=existing?text(item.kind.Text.text):'';inlineBox.hidden=false;positionInline();
     inlineInput.focus({preventScroll:true});inlineInput.select();
     const draft=inlineText;requestAnimationFrame(()=>{if(inlineText===draft)positionInline();});
@@ -475,7 +475,7 @@ export function render({model,el}) {
       const at=draft.original?index:items.length;if(draft.original)items[at]=draft.item;else items.push(draft.item);
       owner.annotations.visible=true;owner.active_layer='Annotations';
       if(kind)owner.decorations.selected={Annotation:at};else{owner.picked_data=null;delete owner.picked_points;}
-      install(state);selected=kind?`annotation_${at}`:`annotation:${draft.item.id}`;chart.select_annotation(at);commit();
+      install(state);selected=kind?`annotation_${at}`:`annotation:${draft.item.id}`;chart.selectAnnotation(draft.item.id);commit();
     });
   }
   inlineInput.addEventListener('input',positionInline);
@@ -490,19 +490,23 @@ export function render({model,el}) {
     // awaiting a display frame. Keep display work coalesced behind its fence.
     resizeSurface();
     if(dirty){
-      if(kind)chart.set_document(chart.get_document(),local.config.chart_area.width,local.config.chart_area.height);
+      if(kind)chart.setDocumentJson(chart.getDocumentJson(),local.config.chart_area.width,local.config.chart_area.height);
       else chart.prepare_interaction();
     }
   }
   async function annotationGeometry(){
     await geometryFrame();
-    return JSON.parse(chart.annotations());
+    return chart.annotations();
+  }
+  function annotationIndex(owner,id){
+    const index=id?owner.annotations.items.findIndex(item=>item.id===id):-1;
+    return index<0?null:index;
   }
   async function textAnnotationAt(point){
     const owner=kind?snapshot()[kind]:snapshot().config;if(owner.annotations?.visible===false||!owner.annotations?.items?.some(v=>v.kind.Text&&v.visible!==false))return null;
-    const entries=await annotationGeometry(),index=chart.hit_annotation(...point);
+    const entries=await annotationGeometry(),index=annotationIndex(owner,chart.hitAnnotation(...point));
     if(globalThis.__figgyTrace){stats.last_annotation_hit={point:[...point],index:index??null,layer:owner.active_layer??'Base',canvas:[canvas.width,canvas.height],entries};trace('annotation.hit',stats.last_annotation_hit);}
-    if(index===undefined||!owner.annotations?.items[index]?.kind.Text)return null;
+    if(index===null||!owner.annotations?.items[index]?.kind.Text)return null;
     const entry=entries.find(v=>v.index===index);
     return entry?{item:owner.annotations.items[index],entry}:null;
   }
@@ -513,17 +517,17 @@ export function render({model,el}) {
   function finishDrawing(g){
     if(g.cancelled||g!==drawingGesture)return;
     {const [x,y,w,h]=/^[hv]/.test(g.tool)?g.area:g.panel;g.end=[Math.max(x,Math.min(x+w,g.end[0])),Math.max(y,Math.min(y+h,g.end[1]))];}const [x,y]=g.start,[u,v]=g.end;if(['arrow','hspan','vspan'].includes(g.tool)&&Math.hypot(u-x,v-y)<3){cancelDrawing();return;}
-    const anchor=p=>JSON.parse(chart.pointer_to_anchor(...p,g.data?'Data':'Ratio'));
+    const anchor=p=>chart.pointerToAnchor(...p,g.data?'Data':'Ratio');
     const start=anchor(g.start),end=anchor(g.end);if(!start||!end)throw Error('This chart does not support these annotation coordinates.');
     const line={color:{r:.235,g:.235,b:.235,a:1},width:1.5,style:'Solid'},rich={segments:segments('Text'),color:{r:.137,g:.176,b:.235,a:1},font_size:16,font:''};let geometry;
     if(g.tool==='text')geometry={Text:{anchor:end,text:rich,box_style:null}};
     else if(g.tool==='arrow')geometry={Arrow:{from:start,to:end,style:{line,head_length:10,head_width:8},text:null}};
-    else {const axis=g.tool.startsWith('h')?'Y':'X',key=axis==='X'?'x':'y',a=JSON.parse(chart.pointer_to_anchor(x,y,'Data'))?.Data?.[key],b=JSON.parse(chart.pointer_to_anchor(u,v,'Data'))?.Data?.[key];if(!Number.isFinite(a)||!Number.isFinite(b))throw Error('This direction has no value axis.');
+    else {const axis=g.tool.startsWith('h')?'Y':'X',key=axis==='X'?'x':'y',a=chart.pointerToAnchor(x,y,'Data')?.Data?.[key],b=chart.pointerToAnchor(u,v,'Data')?.Data?.[key];if(!Number.isFinite(a)||!Number.isFinite(b))throw Error('This direction has no value axis.');
       if(g.tool.endsWith('line'))geometry={ReferenceLine:{axis,value:b,style:line,label:null}};else{if(a===b){cancelDrawing();return;}geometry={Span:{axis,from:Math.min(a,b),to:Math.max(a,b),fill:{r:.149,g:.388,b:.678,a:.176}}};}}
     const item={id:`annotation_${crypto.randomUUID()}`,kind:geometry};
     if(g.tool==='text'){cancelDrawing();beginInline(item,g.end);return;}
-    chart.add_annotation(JSON.stringify(item));chart.set_annotations_visible(true);chart.set_active_layer(JSON.stringify('Annotations'));
-    const state=snapshot(),index=(kind?state[kind]:state.config).annotations.items.length-1;chart.select_annotation(index);
+    chart.addAnnotation(item);chart.setAnnotationsVisible(true);chart.setActiveLayer('Annotations');
+    const state=snapshot(),index=(kind?state[kind]:state.config).annotations.items.length-1;chart.selectAnnotation(item.id);
     selected=kind?`annotation_${index}`:`annotation:${item.id}`;inspectorTarget=null;inspectorLayer=null;
     cancelDrawing();showProperties();dirty=true;commit();
   }
@@ -537,7 +541,7 @@ export function render({model,el}) {
   function hostTarget(target){if(kind)return target;const index=/^annotation_(\d+)$/.exec(target??'')?.[1],item=index===undefined?null:local.config.annotations?.items?.[Number(index)];return item?'annotation:'+item.id:target;}
 
   function showProperties(open=true){root.querySelector('.figgy-properties').hidden=!open;if(open)navigateTree(true);}
-  function layoutMode(enabled){if(!enabled&&kind&&chart&&selected==='data_area')enqueue(()=>{chart.clear_selection();selected=null;dirty=true;commit();});root.querySelector('[data-area]').checked=enabled;root.querySelector('[data-layout]').setAttribute('aria-pressed',String(enabled));root.querySelector('[data-select]').setAttribute('aria-pressed',String(!enabled));}
+  function layoutMode(enabled){if(!enabled&&kind&&chart&&selected==='data_area')enqueue(()=>{chart.clearSelection();selected=null;dirty=true;commit();});root.querySelector('[data-area]').checked=enabled;root.querySelector('[data-layout]').setAttribute('aria-pressed',String(enabled));root.querySelector('[data-select]').setAttribute('aria-pressed',String(!enabled));}
   let inputAt=null,busy=0,startInit,pendingFrame=null,frameError=null;
   let queuedOperations=0,operationSequence=0;
   // Optional CI diagnostics. Never read the WASM chart or wait on GPU work.
@@ -556,8 +560,8 @@ export function render({model,el}) {
     const operation=queue.then(async()=>{queuedOperations--;if(disposed)throw Error('Widget disposed');busy++;trace('queue.started',{operationId});try{return await fn();}finally{busy--;trace('queue.finished',{operationId});}});
     queue=operation.catch(fail);return propagate?operation:queue;
   };
-  function snapshot(){if(kind)return {...clone(local),renderer_version:rendererVersion,[kind]:JSON.parse(chart.get_document())};return {...clone(local),schema_version:local.schema_version,renderer_version:rendererVersion,config:clone(previewOriginal??JSON.parse(chart.get_config())),series:JSON.parse(chart.get_series()),...(background ? {background:clone(background)} : {})};}
-  function clearColor(color){const c=color ?? {r:1,g:1,b:1,a:1};chart.set_clear_color(c.r,c.g,c.b,c.a);background=clone(color ?? null);}
+  function snapshot(){if(kind)return {...clone(local),renderer_version:rendererVersion,[kind]:JSON.parse(chart.getDocumentJson())};return {...clone(local),schema_version:local.schema_version,renderer_version:rendererVersion,config:clone(previewOriginal??JSON.parse(chart.getConfigJson())),series:JSON.parse(chart.getSeriesJson()),...(background ? {background:clone(background)} : {})};}
+  function clearColor(color){const c=color ?? {r:1,g:1,b:1,a:1};chart.setClearColor(c);background=clone(color ?? null);}
   function checkNumbers(value,path='settings'){
     if(typeof value==='number' && !Number.isFinite(value))throw Error(`${path} must be finite`);
     if(value && typeof value==='object')for(const [key,item] of Object.entries(value)){
@@ -584,8 +588,8 @@ export function render({model,el}) {
       if(!supportedSettings(settings)||!settings[kind]||settings.series.length)throw Error('Unsupported chart settings');
       checkNumbers(settings);
       const old=snapshot();
-      try{chart.set_document(JSON.stringify(settings[kind]),settings.config.chart_area.width,settings.config.chart_area.height);checkNumericConversion(settings[kind],JSON.parse(chart.get_document()));}
-      catch(e){chart.set_document(JSON.stringify(old[kind]),old.config.chart_area.width,old.config.chart_area.height);throw e;}
+      try{chart.setDocumentJson(JSON.stringify(settings[kind]),settings.config.chart_area.width,settings.config.chart_area.height);checkNumericConversion(settings[kind],JSON.parse(chart.getDocumentJson()));}
+      catch(e){chart.setDocumentJson(JSON.stringify(old[kind]),old.config.chart_area.width,old.config.chart_area.height);throw e;}
       local=clone(settings);dirty=true;error.textContent='';return;
     }
     // Roll back both trees if either renderer validation rejects a local edit.
@@ -605,12 +609,12 @@ export function render({model,el}) {
           if(![min,max,max-min].every(v=>typeof v==='number' && Number.isFinite(Math.fround(v))))throw Error('Axis bounds/span exceed the f32 hi/lo representation range');
         }
       }
-      if(JSON.stringify(settings.series)===JSON.stringify(old.series)){chart.set_config(JSON.stringify(settings.config));}
-      else{chart.set_host_state(JSON.stringify(settings.config),JSON.stringify(settings.series));}clearColor(settings.background);checkNumericConversion(settings,{...clone(settings),config:JSON.parse(chart.get_config()),series:JSON.parse(chart.get_series())});
+      if(JSON.stringify(settings.series)===JSON.stringify(old.series)){chart.setConfigJson(JSON.stringify(settings.config));}
+      else{chart.set_host_state(JSON.stringify(settings.config),JSON.stringify(settings.series));}clearColor(settings.background);checkNumericConversion(settings,{...clone(settings),config:JSON.parse(chart.getConfigJson()),series:JSON.parse(chart.getSeriesJson())});
     }
     catch(e){chart.set_host_state(JSON.stringify(old.config),JSON.stringify(old.series));clearColor(old.background);local=old;throw e;}
     if(valueLabelSignature(settings)!==valueLabelSignature(old))pendingValueLabels=true;
-    local={...clone(settings),config:JSON.parse(chart.get_config()),series:JSON.parse(chart.get_series())};dirty=true;error.textContent='';
+    local={...clone(settings),config:JSON.parse(chart.getConfigJson()),series:JSON.parse(chart.getSeriesJson())};dirty=true;error.textContent='';
   }
   function post(){
     if(inflight||!pending)return;
@@ -618,7 +622,7 @@ export function render({model,el}) {
     pending=null;pendingDraft=null;
     historyControls();stats.kernel_edit_messages++;trace('edit.post',{sequence,revision});
     const message={action:'edit',client,sequence,revision,settings:inflight.settings};
-    if(inflight.draft?.radiusFit)message.radius_fit=inflight.draft.radiusFit;
+    if(inflight.draft?.rendererFit)message.renderer_fit=inflight.draft.rendererFit;
     model.send(message);
   }
   function commit(draft=null){local=snapshot();pending=clone(local);pendingDraft=draft;post();properties();}
@@ -630,15 +634,15 @@ export function render({model,el}) {
   root.querySelector('[data-advanced]').before(selectedData);
   let selectedDataKey=null;
   async function selectionDetails(){
-    return JSON.parse(await chart.selection_details());
+    return await chart.selectionDetails();
   }
   async function acceptedSelectionDetails(){
     if(kind)return null;
     if(!previewOriginal)return selectionDetails();
-    const preview=JSON.parse(chart.get_config()).picked_data??null;
-    chart.set_picked_data(JSON.stringify(previewOriginal.picked_data??null));
+    const preview=JSON.parse(chart.getConfigJson()).picked_data??null;
+    chart.setPickedData(previewOriginal.picked_data??null);
     try{return await selectionDetails();}
-    finally{chart.set_picked_data(JSON.stringify(preview));}
+    finally{chart.setPickedData(preview);}
   }
   function valueLabelSignature(state){
     const configs=[state.config,...(state.config.subplots??[]).map(p=>p.config)];
@@ -650,7 +654,7 @@ export function render({model,el}) {
   async function formatPendingLabels(){
     if(kind||!pendingValueLabels)return;
     pendingValueLabels=false;
-    const before=JSON.parse(chart.get_series());
+    const before=JSON.parse(chart.getSeriesJson());
     const after=JSON.parse(await chart.format_value_labels());
     if(!equalValue(before,after)){local=snapshot();commit();}
   }
@@ -758,9 +762,9 @@ export function render({model,el}) {
       }
       selected=target;
       if(!kind){local=snapshot();syncPanelFocus(true);}
-      if(kind){const dataTarget=/^slice_/.test(target??'')||local[kind].series?.some(v=>v.id===target);if(dataTarget){chart.clear_selection();}else if(target&&target!=='figure')chart.select_decoration(target);else chart.clear_selection();}
-      else if(target?.startsWith('annotation:')){chart.select_annotation(local.config.annotations.items.findIndex(v=>'annotation:'+v.id===target));}
-      else if(target!=='figure'&&!local.series.some(s=>s.series_id===target)){const bound=target?JSON.parse(chart.decoration_bounds(rendererTarget(target))):null;if(bound){chart.on_press(bound.rect[0]+bound.rect[2]/2,bound.rect[1]+bound.rect[3]/2);chart.on_release();}}
+      if(kind){const dataTarget=/^slice_/.test(target??'')||local[kind].series?.some(v=>v.id===target);if(dataTarget){chart.clearSelection();}else if(target&&target!=='figure')chart.selectDecoration(target);else chart.clearSelection();}
+      else if(target?.startsWith('annotation:')){chart.selectAnnotation(target.slice('annotation:'.length));}
+      else if(target!=='figure'&&!local.series.some(s=>s.series_id===target)){const bound=target?chart.decorationBounds(rendererTarget(target)):null;if(bound){chart.onPress(bound.rect[0]+bound.rect[2]/2,bound.rect[1]+bound.rect[3]/2);chart.onRelease();}}
       if(generation===inspectorGeneration){inspectorTarget=null;inspectorLayer=null;}
       dirty=true;commit();
     });
@@ -777,7 +781,7 @@ export function render({model,el}) {
     stats.inspector_rebuilds=(stats.inspector_rebuilds??0)+1;
     let restoreControl=null;
     try{
-    if(refresh){local=snapshot();if(kind)decorationIds=JSON.parse(chart.decorations()).map(d=>d.id).filter(id=>id!=='chart_title');}
+    if(refresh){local=snapshot();if(kind)decorationIds=chart.decorations().map(d=>d.id).filter(id=>id!=='chart_title');}
     if(sidebarPointer){formRefreshPending=true;return;}
     syncPanelFocus();drawingUI();navigateTree();selectionProperties();
     const nextTarget=inspectorTarget??selected??elementName('chart_title'),nextContext=JSON.stringify([layerOf(local),nextTarget]);
@@ -991,7 +995,7 @@ export function render({model,el}) {
       const shown=same?(kernel.texts?.[target] ?? text(rich)):text(rich);
       // Titles go through the renderer's title helpers: its super/subscript
       // mapping, and set_title's title-band fit.
-      const helper={chart_title:'set_title',axis_title_bottom:'set_x_title',axis_title_left:'set_y_title'}[target];
+      const helper={chart_title:'setTitle',axis_title_bottom:'setXTitle',axis_title_left:'setYTitle'}[target];
       if(target==='legend'){const heading=document.createElement('strong');heading.textContent='All legend entries';fields.append(heading);}
       field('font',rich.font,'text',(s,v)=>find(s).font=v);
       field('font_size',rich.font_size,'number',(s,v)=>find(s).font_size=v);color('color',rich.color,s=>find(s).color);
@@ -1002,7 +1006,7 @@ export function render({model,el}) {
       }
       if(target!=='legend'){const textInput=field('text',shown,'text',(s,v)=>{
         if(!helper||local.config.subplots?.length||local.config.overlays?.length){find(s).segments=preserve(find(s).segments,segments(v));return;}
-        const old=clone(find(s).segments);chart[helper](v);const live=JSON.parse(chart.get_config());
+        const old=clone(find(s).segments);chart[helper](v);const live=JSON.parse(chart.getConfigJson());
         if(target==='chart_title')configOf(s).chart_title=live.chart_title;else find(s).segments=path.reduce((n,k)=>n[k],live).segments;find(s).segments=preserve(old,find(s).segments);
       });
       richControls(find,inspectedTarget,textInput);}
@@ -1052,7 +1056,7 @@ export function render({model,el}) {
       const heading=document.createElement('summary');heading.textContent=group;section.append(heading);
       for(const field of entries){
         if(field.kind==='rectangle'){
-          const current=field.value.length?field.value:(kind?JSON.parse(chart.decorations()).find(d=>d.id==='data_area')?.rect:null);
+          const current=field.value.length?field.value:(kind?chart.decorations().find(d=>d.id==='data_area')?.rect:null);
           if(!current)continue;
           const inputs=[];
           for(const [i,key]of ['x','y','width','height'].entries()){
@@ -1106,7 +1110,7 @@ export function render({model,el}) {
     await formatPendingLabels();
     if(disposed)throw Error('Widget disposed');
     resizeSurface();
-    do{trace('ready_frame.started');await chart.first_frame_ready();trace('ready_frame.completed');if(disposed)throw Error('Widget disposed');recordFrame();}while(resizeSurface());
+    do{trace('ready_frame.started');await chart.firstFrameReady();trace('ready_frame.completed');if(disposed)throw Error('Widget disposed');recordFrame();}while(resizeSurface());
   }
   const observer=new ResizeObserver(()=>{resize();positionInline();});
   let pixelRatio=devicePixelRatio||1;
@@ -1126,9 +1130,9 @@ export function render({model,el}) {
     const nextPixelRatio=devicePixelRatio||1;
     if(nextPixelRatio!==pixelRatio){pixelRatio=nextPixelRatio;resize();positionInline();}
     if(kind&&chart&&!busy&&!pendingFrame&&!frameError)enqueue(async()=>{const decoration=hoverPoint?await chart.hit_decoration(...hoverPoint,root.querySelector('[data-area]').checked):null;const p=decoration||pointer?null:hoverPoint;if(await chart.hover(p?.[0],p?.[1],Math.min((now-lastFrame)/1000,0.1)))dirty=true;lastFrame=now;});
-    if(chart&&!busy&&!pendingFrame&&!frameError&&(dirty||(!kind&&!chart.frame_complete())))enqueue(async()=>{
+    if(chart&&!busy&&!pendingFrame&&!frameError&&(dirty||(!kind&&!chart.frameComplete())))enqueue(async()=>{
       await formatPendingLabels();
-      if((!dirty&&(kind||chart.frame_complete()))||pendingFrame||frameError)return;
+      if((!dirty&&(kind||chart.frameComplete()))||pendingFrame||frameError)return;
       try{
         chart.frame();
         trace('display.submitted');
@@ -1168,14 +1172,14 @@ export function render({model,el}) {
     for(const page of doc.getPages())page.scale(factor,factor);
     return await doc.save({useObjectStreams:false,addDefaultPage:false});
   }
-  async function exporting(scale=1,format='png'){trace('export.flush_started',{scale});await flushControls();trace('export.flush_completed');return enqueue(async()=>{cancelChooser();await waitForFrame();stats.png_exports++;trace('export.render_started',{scale});const raw=format==='svg'?new TextEncoder().encode(await chart.export_svg(scale)):format==='pdf'?await chart.export_pdf(scale):await chart.export_png(scale);const data=await physicalExport(bytes(raw),format);trace('export.render_completed',{bytes:data.byteLength});return data;},true);}
+  async function exporting(scale=1,format='png'){trace('export.flush_started',{scale});await flushControls();trace('export.flush_completed');return enqueue(async()=>{cancelChooser();await waitForFrame();stats.png_exports++;trace('export.render_started',{scale});const raw=format==='svg'?new TextEncoder().encode(await chart.exportSvg(scale)):format==='pdf'?await chart.exportPdf(scale):await chart.exportPng(scale);const data=await physicalExport(bytes(raw),format);trace('export.render_completed',{bytes:data.byteLength});return data;},true);}
   const download=data=>{const url=URL.createObjectURL(new Blob([data],{type:'image/png'})),a=document.createElement('a');a.href=url;a.download='figure.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   function onState(){enqueue(()=>{const state=model.get('state');trace('state.received',{incoming_revision:state.revision});propertyColumns=clone(state.property_columns??propertyColumns);propertyCatalog=clone(state.property_catalog??propertyCatalog);editHistory=state.edit_history??{};historyControls();outlineNodes=clone(state.outline??outlineNodes);boundedView=clone(state.bounded_view??boundedView);exportedCode=state.code ?? exportedCode;if(state.revision>revision && !inflight){
     revision=state.revision;pending=null;pendingDraft=null;
     if(!chart){local=clone(state.settings);return;}
     try {install(state.settings);properties();}
     catch(e){fail(e);model.send({action:'rejected',revision,settings:snapshot(),error:String(e)});}
-  }});scheduleRadiusFit();}
+  }});scheduleRendererFit();}
   function onMessage(message){
     if(message.client && message.client!==client)return;
     if(message.action==='ack')enqueue(()=>{
@@ -1194,8 +1198,8 @@ export function render({model,el}) {
       }
       if(message.error){
         pending=null;pendingDraft=null;install(accepted.settings);
-        if(!draft?.radiusFit||!message.error.startsWith('stale edit:')){
-          if(draft?.radiusFit)radiusFitError={request:draft.radiusFit,error:message.error};
+        if(!draft?.rendererFit||!message.error.startsWith('stale edit:')){
+          if(draft?.rendererFit)rendererFitError={request:draft.rendererFit,error:message.error};
           fail(retryError??message.error);
         }
       }
@@ -1231,7 +1235,7 @@ export function render({model,el}) {
             await waitForFrame();
             if(!kind){
               try{
-                await chart.prewarm_all_with_progress(event=>{stages.push(event);trace('prepare.prewarm',{...request,event});});
+                await chart.prewarmAllWithProgress(event=>{stages.push(event);trace('prepare.prewarm',{...request,event});});
               }catch(e){
                 const reason=String(e);
                 // The pinned engine can lack a contract for an unused shader.
@@ -1258,7 +1262,7 @@ export function render({model,el}) {
     }
   }
   model.on('change:state',onState);model.on('msg:custom',onMessage);
-  model.on('change:radius_fit_request',scheduleRadiusFit);scheduleRadiusFit();
+  model.on('change:renderer_fit_request',scheduleRendererFit);scheduleRendererFit();
   // Present the chosen inspector immediately without borrowing the renderer.
   // Apply interaction selection in event order so older keys/picks keep their
   // original target and cannot overwrite a newer pending inspector choice.
@@ -1281,40 +1285,41 @@ export function render({model,el}) {
       controls=controlQueue;
       await controls;await queue;await flush();
     }while(controls!==controlQueue);
-    if(radiusFitError&&radiusFitError.request===model.get('radius_fit_request'))throw Error(radiusFitError.error);
+    if(rendererFitError&&rendererFitError.request===model.get('renderer_fit_request').id)throw Error(rendererFitError.error);
   }
-  function scheduleRadiusFit(){
-    const request=model.get('radius_fit_request'),base=model.get('state').revision;
-    const key=`${request}:${base}`;
-    if(!request||scheduledRadiusFit===key)return;
-    scheduledRadiusFit=key;
-    const stillCurrent=()=>request===model.get('radius_fit_request')&&base===model.get('state').revision;
+  function scheduleRendererFit(){
+    const request=model.get('renderer_fit_request'),base=model.get('state').revision;
+    const key=`${request.id}:${base}`;
+    if(!request.id||scheduledRendererFit===key)return;
+    const fitDiagrams=request.revision===base&&request.diagram_layers.length;
+    if(!fitDiagrams&&!request.radius_panels.length)return;
+    scheduledRendererFit=key;
+    const stillCurrent=()=>request.id===model.get('renderer_fit_request').id&&base===model.get('state').revision;
     const operation=controlQueue.then(async()=>{
       await initialized;await queue;await flush();
       await enqueue(async()=>{
         if(!stillCurrent()||revision!==base)return;
-        const owners=model.get('radius_fit_panels');
-        const cells=local.identity.panels.flatMap((panel,index)=>owners.includes(panel.id)?[index]:[]);
-        if(cells.length&&needsRadiusLabels()){
-          const before=chart.get_config();
-          await chart.fit_host_radial_labels(JSON.stringify(cells));
-          if(!stillCurrent()){chart.set_config(before);return;}
-          dirty=true;
-        }
-        // Acknowledge even if the data draws no wedges and the fit has no choice.
-        commit({radiusFit:request});
+        const before=chart.getConfigJson();
+        const cells=local.identity.panels.flatMap((panel,index)=>request.radius_panels.includes(panel.id)?[index]:[]);
+        try{
+          if(fitDiagrams)chart.fit_host_feynman(JSON.stringify(request.diagram_layers),request.diagram_padding);
+          if(cells.length&&needsRadiusLabels())await chart.fit_host_radial_labels(JSON.stringify(cells));
+        }catch(error){chart.setConfigJson(before);throw error;}
+        if(!stillCurrent()){chart.setConfigJson(before);return;}
+        dirty=true;
+        commit({rendererFit:request.id});
       },true);
       await flush();
     });
-    controlQueue=operation.catch(error=>{radiusFitError={request,error:String(error)};fail(error);});
+    controlQueue=operation.catch(error=>{rendererFitError={request:request.id,error:String(error)};fail(error);});
   }
   root.querySelector('[data-fit]').addEventListener('click',()=>{
     if(!kind&&(local.config.subplots?.length||local.config.overlays?.length||local.series.some(s=>s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
       replayEdit('fit');return;
     }
     enqueue(async()=>{if(kind){const s=snapshot();s[kind].decorations.data_area=null;if(kind==='boxplot'||kind==='radar')s[kind].value_range=null;install(s);}
-      else if(needsRadiusLabels()){chart.set_config(chart.fit_config(chart.get_config(),0.05));await chart.fit_host_radial_labels();}
-      else if(local.series.some(s=>s.render_type.BoxPlot||s.render_type.CategoryBars||s.render_type.RangeBars||s.render_type.Radar))chart.fit_ranges();else await chart.auto_fit_all(local.series.length&&local.series.every(s=>s.render_type.Heatmap||s.render_type.Contour||s.render_type.HeatmapContour)?0:0.05);
+      else if(needsRadiusLabels()){chart.setConfigJson(JSON.stringify(chart.fitConfig(JSON.parse(chart.getConfigJson()),0.05)));await chart.fit_host_radial_labels();}
+      else if(local.series.some(s=>s.render_type.BoxPlot||s.render_type.CategoryBars||s.render_type.RangeBars||s.render_type.Radar))chart.fitRanges();else await chart.autoFitAll(local.series.length&&local.series.every(s=>s.render_type.Heatmap||s.render_type.Contour||s.render_type.HeatmapContour)?0:0.05);
       dirty=true;commit();});
   });
   root.querySelector('[data-apply]').addEventListener('click',()=>{
@@ -1341,9 +1346,9 @@ export function render({model,el}) {
     if(!text(node.text).trim())node.text.segments=segments(labels[target]);
     if(target==='chart_title'){
       // Use the renderer's title-band helper, but preserve all existing rich segments.
-      const previous=chart.get_config();
-      try{chart.set_config(JSON.stringify(state.config));chart.set_title(text(node.text));node.top_margin=Math.max(node.top_margin,JSON.parse(chart.get_config()).chart_title.top_margin);}
-      finally{chart.set_config(previous);}
+      const previous=chart.getConfigJson();
+      try{chart.setConfigJson(JSON.stringify(state.config));chart.setTitle(text(node.text));node.top_margin=Math.max(node.top_margin,JSON.parse(chart.getConfigJson()).chart_title.top_margin);}
+      finally{chart.setConfigJson(previous);}
     }else{
       const axis=state.config[side[target.slice(11)]];
       axis.out_margin=Math.max(axis.out_margin,node.text.font_size*2);
@@ -1375,14 +1380,14 @@ export function render({model,el}) {
   const autoLayout=document.createElement('button');autoLayout.dataset.autoLayout='';autoLayout.textContent='Auto layout';toolbar.append(autoLayout);
   autoLayout.addEventListener('click',()=>{
     if(!kind&&local.series.some(s=>s.render_type.RangeLinks)){replayEdit('layout');return;}
-    enqueue(async()=>{if(kind){const doc=JSON.parse(chart.get_document());doc.decorations.data_area=null;chart.set_document(JSON.stringify(doc),local.config.chart_area.width,local.config.chart_area.height);}else{chart.fit_layout();if(needsRadiusLabels())await chart.fit_host_radial_labels();}dirty=true;commit();});
+    enqueue(async()=>{if(kind){const doc=JSON.parse(chart.getDocumentJson());doc.decorations.data_area=null;chart.setDocumentJson(JSON.stringify(doc),local.config.chart_area.width,local.config.chart_area.height);}else{chart.fitLayout();if(needsRadiusLabels())await chart.fit_host_radial_labels();}dirty=true;commit();});
   });
   const exportFormat=document.createElement('select');exportFormat.dataset.exportFormat='';exportFormat.setAttribute('aria-label','Export format');exportFormat.innerHTML=['png','svg','pdf'].map(n=>`<option value="${n}">${n.toUpperCase()}</option>`).join('');toolbar.append(exportFormat);
-  const localPoint=e=>{const [x,y]=position(e);return kind?[x*local.config.chart_area.width/canvas.width,y*local.config.chart_area.height/canvas.height]:[x,y];};
-  function bounds(){const value=JSON.parse(chart.decoration_bounds(elementName('data_area')));return value?.rect??[0,0,canvas.width,canvas.height];}
+  const localPoint=position;
+  function bounds(){const value=chart.decorationBounds(elementName('data_area'));return value?.rect??[0,0,canvas.width,canvas.height];}
   function selectPanelAt(point){
     const panels=panelsAt(point);if(focusIndex()===null&&panels.length>1){openChooser(panels.map(panelChoice),point);return;}
-    const at=panelAt(point);selected=null;chart.on_press(-100,-100);chart.on_release();chart.set_picked_data('null');
+    const at=panelAt(point);selected=null;chart.onPress(-100,-100);chart.onRelease();chart.setPickedData(null);
     if(at!==null)setPointerLayer(baseLayer(at));
     local=snapshot();focusedPanel=at===null?null:panelId(at);observedLayer=clone(local.config.active_layer??'Base');wheelArea=null;if(at!==null&&root.querySelector('[data-area]').checked){selected=elementName('data_area');inspectorTarget=selected;showProperties();}dirty=true;commit();
   }
@@ -1390,88 +1395,88 @@ export function render({model,el}) {
     if(drawingTool!=='select'){
       if(hasPanels()&&(focusIndex()===null||panelAt(point)!==focusIndex())){enqueue(()=>{cancelDrawing();selectPanelAt(point);});return;}
       const g={tool:drawingTool,start:point,end:point,data:root.querySelector('[data-anchor-data]').checked,area:[0,0,canvas.width,canvas.height]};drawingGesture=g;
-      enqueue(()=>{if(g!==drawingGesture)return;g.panel=kind?[0,0,local.config.chart_area.width,local.config.chart_area.height]:panelRect(0);if(!inRect(g.start,g.panel)){cancelDrawing();return;}g.area=drawingArea()??g.area;const [x,y,w,h]=g.area;if(/^[hv]/.test(g.tool)&&(g.start[0]<x||g.start[0]>x+w||g.start[1]<y||g.start[1]>y+h)){cancelDrawing();return;}previewDrawing();});return;
+      enqueue(()=>{if(g!==drawingGesture)return;g.panel=panelRect(0);if(!inRect(g.start,g.panel)){cancelDrawing();return;}g.area=drawingArea()??g.area;const [x,y,w,h]=g.area;if(/^[hv]/.test(g.tool)&&(g.start[0]<x||g.start[0]>x+w||g.start[1]<y||g.start[1]>y+h)){cancelDrawing();return;}previewDrawing();});return;
     }
     pointer={point,origin:point,moved:false,pan:false,target:null,handle:null};const gesture=pointer;inputAt=performance.now();enqueue(async()=>{
     await geometryFrame();
-    if(!kind){chart.set_snap_modifier(e.altKey);point[0]*=canvas.width/pointSize[0];point[1]*=canvas.height/pointSize[1];gesture.size=[canvas.width,canvas.height];}
+    if(!kind)chart.setSnapModifier(e.altKey);point[0]*=canvas.width/pointSize[0];point[1]*=canvas.height/pointSize[1];gesture.size=[canvas.width,canvas.height];
     const [x,y]=point;
     if(hasPanels()&&(panelAt(point)!==focusIndex()||focusIndex()===null)){
       gesture.focusOnly=true;selectPanelAt(point);return;
     }
     if(kind){
-      if(await textAnnotationAt(point))chart.set_active_layer(JSON.stringify('Annotations'));
-      gesture.handle=selected?chart.resize_handle(selected,x,y):null;
+      if(await textAnnotationAt(point))chart.setActiveLayer('Annotations');
+      gesture.handle=selected?chart.resizeHandle(selected,x,y):null;
       gesture.target=gesture.handle?selected:await chart.hit_decoration(x,y,root.querySelector('[data-area]').checked);
       selected=gesture.target;
-      if(selected)chart.select_decoration(selected);else{const hit=JSON.parse(await chart.pick(x,y,true));selected=hit?(kind==='radial'?`slice_${hit.group}_${hit.index}`:hit.series_id):null;}
+      if(selected)chart.selectDecoration(selected);else{const hit=await chart.pick(x,y,true);selected=hit?(kind==='radial'?`slice_${hit.group}_${hit.index}`:hit.series_id):null;}
     }else{
       // Keep existing resize handles before probing other axis owners.
-      if(selectedHandleAt(point)){chart.on_press(x,y);dirty=true;return;}
+      if(selectedHandleAt(point)){chart.onPress(x,y);dirty=true;return;}
       const index=panelIndex(local.config.active_layer);
       const annotations=local.config.annotations;
       let annotation=null;
-      if(annotations?.visible!==false&&annotations?.items?.length){await annotationGeometry();const at=chart.hit_annotation(x,y);if(at!==undefined&&at!==null)annotation=at;}
+      if(annotations?.visible!==false&&annotations?.items?.length){await annotationGeometry();annotation=annotationIndex(snapshot().config,chart.hitAnnotation(x,y));}
       const hits=annotation===null?decorationsAt(point,index):[{layer:'Annotations',target:`annotation_${annotation}`}];
       const probeState=snapshot();probeState.config.active_layer=baseLayer(index);
-      const original=JSON.parse(chart.active_layer());chart.set_active_layer(JSON.stringify(baseLayer(index)));
-      const area=JSON.parse(chart.decoration_bounds(elementName('data_area',probeState)))?.rect??panelRect(index);chart.set_active_layer(JSON.stringify(original));
+      const original=chart.activeLayer();chart.setActiveLayer(baseLayer(index));
+      const area=chart.decorationBounds(elementName('data_area',probeState))?.rect??panelRect(index);chart.setActiveLayer(original);
       const inside=inRect(point,area);
       gesture.pan=annotation===null&&hits.every(h=>h.target.endsWith('data_area'))&&inside&&!root.querySelector('[data-area]').checked;
       stats.last_pointer_hit=hits[0]?.target??null;stats.last_pointer_pan=gesture.pan;
       if(gesture.pan){
-        const previousPick=JSON.parse(chart.get_config()).picked_data?.refs?.[0];
-        chart.on_press(-100,-100);chart.on_release();const picks=await pickPanelCandidates(point,index);
+        const previousPick=JSON.parse(chart.getConfigJson()).picked_data?.refs?.[0];
+        chart.onPress(-100,-100);chart.onRelease();const picks=await pickPanelCandidates(point,index);
         if(picks.length>1){gesture.choices=picks.map(dataChoice);return;}
         const picked=picks[0],old=previousPick;
         const rangeLink=picked?.ref.kind==='histogram_bin'&&local.series.some(s=>s.series_id===picked.ref.series_id&&s.render_type.RangeLinks);
         const same=picked&&!rangeLink&&!picked.ref.kind.startsWith('feynman_')&&picked.ref.kind!=='value_label'&&equalValue({...picked.ref,source_id:picked.ref.source_id??null},{...old,source_id:old?.source_id??null});
         if(picked)setPointerLayer(picked.layer);
         selected=same?null:picked?.ref.series_id??null;
-        chart.set_picked_data(JSON.stringify(!same&&picked?{refs:[picked.ref]}:null));
+        chart.setPickedData(!same&&picked?{refs:[picked.ref]}:null);
         if(picked?.ref.kind.startsWith('feynman_')){
           const ref=picked.ref;
-          gesture.diagram=chart.press_feynman(ref.series_id,ref.kind,ref.vertex_index??ref.propagator_index??ref.index,ref.part);
+          gesture.diagram=chart.pressFeynman(ref.series_id,ref.kind,ref.vertex_index??ref.propagator_index??ref.index,ref.part);
         }else if(rangeLink){
-          gesture.diagram=chart.press_range_link(picked.ref.series_id,picked.ref.bin_index,picked.extent);
+          gesture.diagram=chart.pressRangeLink(picked.ref.series_id,picked.ref.bin_index,picked.extent);
         }else if(picked?.ref.kind==='value_label'){
           const ref=picked.ref;
-          gesture.diagram=ref.part?chart.press_energy_label(ref.series_id,ref.part,ref.category_index):chart.press_value_label(`series:${ref.series_id}:label:${ref.category_index}`);
+          gesture.diagram=ref.part?chart.pressEnergyLabel(ref.series_id,ref.part,ref.category_index):chart.pressValueLabel(`series:${ref.series_id}:label:${ref.category_index}`);
         }
       }else if(hits.length>1){gesture.choices=hits.map(elementChoice);return;}
       else{
-        const hit=hits[0];chart.set_picked_data('null');if(hit)setPointerLayer(hit.layer);
-        selected=hostTarget(hit?.target??null);chart.on_press(x,y);
+        const hit=hits[0];chart.setPickedData(null);if(hit)setPointerLayer(hit.layer);
+        selected=hostTarget(hit?.target??null);chart.onPress(x,y);
       }
     }
     dirty=true;properties();
   });});
   canvas.addEventListener('pointermove',e=>{if(!chart)return;const next=localPoint(e);hoverPoint=next;if(drawingGesture){const g=drawingGesture,r=/^[hv]/.test(g.tool)?g.area:g.panel;g.end=r?[Math.max(r[0],Math.min(r[0]+r[2],next[0])),Math.max(r[1],Math.min(r[1]+r[3],next[1]))]:next;previewDrawing();return;}if(!pointer)return;const gesture=pointer,nextSize=[canvas.width,canvas.height];inputAt=performance.now();enqueue(()=>{
     if(gesture.focusOnly)return;
-    if(!kind){next[0]*=canvas.width/nextSize[0];next[1]*=canvas.height/nextSize[1];const oldSize=gesture.size??nextSize;gesture.point=gesture.point.map((v,i)=>v*(i?canvas.height:canvas.width)/oldSize[i]);gesture.origin=gesture.origin.map((v,i)=>v*(i?canvas.height:canvas.width)/oldSize[i]);gesture.size=[canvas.width,canvas.height];}
+    {next[0]*=canvas.width/nextSize[0];next[1]*=canvas.height/nextSize[1];const oldSize=gesture.size??nextSize;gesture.point=gesture.point.map((v,i)=>v*(i?canvas.height:canvas.width)/oldSize[i]);gesture.origin=gesture.origin.map((v,i)=>v*(i?canvas.height:canvas.width)/oldSize[i]);gesture.size=[canvas.width,canvas.height];}
     const distance=Math.hypot(next[0]-gesture.origin[0],next[1]-gesture.origin[1]);if(distance>=3)gesture.moved=true;
     const old=gesture.point;if(gesture.moved||(!kind&&!gesture.pan))gesture.point=next;
-    if(kind){if(gesture.target&&gesture.moved&&(next[0]!==old[0]||next[1]!==old[1]))chart.drag(gesture.target,next[0]-old[0],next[1]-old[1],gesture.handle??undefined);}
-    else if(gesture.diagram){if(gesture.moved)chart.on_move(next[0]-old[0],next[1]-old[1]);}
+    if(kind){if(gesture.target&&gesture.moved&&(next[0]!==old[0]||next[1]!==old[1]))chart.dragDecoration(gesture.target,next[0]-old[0],next[1]-old[1],gesture.handle??undefined);}
+    else if(gesture.diagram){if(gesture.moved)chart.onMove(next[0]-old[0],next[1]-old[1]);}
     else if(gesture.pan){
       if(gesture.moved){
         const dx=next[0]-old[0],dy=next[1]-old[1],r=bounds();
         selected=null;
         if(!activePanel(local).view_3d)stats.pan_updates=(stats.pan_updates??0)+1;
         if(!gesture.panningStarted){
-          chart.set_picked_data('null');
+          chart.setPickedData(null);
           gesture.panningStarted=true;
         }
         chart.pan_host_view(JSON.stringify(local.identity??null),dx,dy,r[2],r[3]);
       }
     }
-    else if(!gesture.choices){chart.set_snap_modifier(e.altKey);chart.on_move(next[0]-old[0],next[1]-old[1]);}dirty=true;
+    else if(!gesture.choices){chart.setSnapModifier(e.altKey);chart.onMove(next[0]-old[0],next[1]-old[1]);}dirty=true;
   });});
-  function release(e){if(drawingGesture){const g=drawingGesture;if(e.type==='pointercancel'){cancelDrawing();return;}g.end=localPoint(e);g.released=true;enqueue(()=>finishDrawing(g));return;}if(!pointer)return;const gesture=pointer;pointer=null;enqueue(()=>{if(gesture.focusOnly)return;if(!kind){chart.on_release();dirty=true;}if(gesture.choices&&!gesture.moved&&e.type!=='pointercancel'){openChooser(gesture.choices,gesture.origin);return;}if(selected&&!gesture.moved&&!selectedAnnotation()?.kind.Text)showProperties();commit();});}
+  function release(e){if(drawingGesture){const g=drawingGesture;if(e.type==='pointercancel'){cancelDrawing();return;}g.end=localPoint(e);g.released=true;enqueue(()=>finishDrawing(g));return;}if(!pointer)return;const gesture=pointer;pointer=null;enqueue(()=>{if(gesture.focusOnly)return;if(!kind){chart.onRelease();dirty=true;}if(gesture.choices&&!gesture.moved&&e.type!=='pointercancel'){openChooser(gesture.choices,gesture.origin);return;}if(selected&&!gesture.moved&&!selectedAnnotation()?.kind.Text)showProperties();commit();});}
   root.querySelector('.figgy-stage').addEventListener('pointerdown',e=>{if(e.target===e.currentTarget&&hasPanels())enqueue(()=>selectPanelAt([-100,-100]));});
   canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);canvas.addEventListener('pointerleave',()=>{hoverPoint=null;});
   function snapModifier(e){
-    if(chart&&!kind&&pointer&&e.key==='Alt')enqueue(()=>{chart.set_snap_modifier(e.altKey);dirty=true;});
+    if(chart&&!kind&&pointer&&e.key==='Alt')enqueue(()=>{chart.setSnapModifier(e.altKey);dirty=true;});
   }
   canvas.addEventListener('keydown',snapModifier);
   canvas.addEventListener('keyup',snapModifier);
@@ -1483,7 +1488,7 @@ export function render({model,el}) {
       const horizontal=boundedView.axis==='x';if(horizontal?e.shiftKey&&!e.ctrlKey:e.ctrlKey&&!e.shiftKey)return;
       e.preventDefault();const point=localPoint(e),delta=e.deltaY||e.deltaX;
       enqueue(()=>{
-        const area=JSON.parse(chart.decorations()).find(d=>d.id==='data_area')?.rect;if(!area)return;
+        const area=chart.decorations().find(d=>d.id==='data_area')?.rect;if(!area)return;
         const [x,y,w,h]=area;if(point[0]<x||point[0]>x+w||point[1]<y||point[1]>y+h)return;
         const state=snapshot(),range=state[kind].value_range??boundedView.range;
         const anchor=boundedView.axis==='radius'?0:horizontal?(point[0]-x)/w:1-(point[1]-y)/h,pivot=range[0]+(range[1]-range[0])*anchor;
@@ -1500,10 +1505,10 @@ export function render({model,el}) {
     }
   });},{passive:false});
   canvas.addEventListener('keydown',e=>{if(!chart)return;if(e.key==='F11'){e.preventDefault();fullscreen().catch(fail);return;}if(drawingTool!=='select')return;if((e.key==='Delete'||e.key==='Backspace')&&selected&&(selected.startsWith('annotation:')||/^annotation_\d+$/.test(selected))){e.preventDefault();enqueue(()=>{const s=snapshot(),owner=kind?s[kind]:s.config,index=kind?Number(selected.slice(11)):owner.annotations.items.findIndex(v=>'annotation:'+v.id===selected);if(index>=0)owner.annotations.items.splice(index,1);if(kind)owner.decorations.selected=null;selected=null;install(s);commit();});return;}if(e.key!=='Escape'&&!e.key.startsWith('Arrow'))return;e.preventDefault();const step=e.shiftKey?10:1;enqueue(()=>{
-    if(e.key==='Escape'){selected=null;focusedPanel=null;observedLayer=clone(local.config.active_layer??'Base');wheelArea=null;if(kind)chart.clear_selection();else{chart.set_picked_data('null');chart.on_press(-100,-100);chart.on_release();}}
+    if(e.key==='Escape'){selected=null;focusedPanel=null;observedLayer=clone(local.config.active_layer??'Base');wheelArea=null;if(kind)chart.clearSelection();else{chart.setPickedData(null);chart.onPress(-100,-100);chart.onRelease();}}
     else{const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,dy=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
-      if(kind){if(selected&&!selected.startsWith('slice_')&&!local[kind].series?.some(s=>s.id===selected))chart.drag(selected,dx,dy,undefined);else if(dx!==0)chart.step_selection(dx<0);}
-      else{const cfg=JSON.parse(chart.get_config()),scale=panelRect(0)[2]/local.config.chart_area.width;if(cfg.picked_data)chart.step_selection(cfg.picked_data.refs[0]?.kind==='matrix_cell'&&cfg.bottom_x.inverted?-dx:dx,cfg.picked_data.refs[0]?.kind==='matrix_cell'&&cfg.left_y.inverted?dy:-dy);else if(selected?.startsWith('annotation:')){const index=local.config.annotations.items.findIndex(v=>'annotation:'+v.id===selected);if(index>=0)chart.drag_annotation(index,dx*scale,dy*scale,undefined);}else if(selected){const b=JSON.parse(chart.decoration_bounds(rendererTarget(selected)));if(b){chart.set_snap_modifier(true);try{chart.on_press(b.rect[0]+b.rect[2]/2,b.rect[1]+b.rect[3]/2);chart.on_move(dx*scale,dy*scale);chart.on_release();}finally{chart.set_snap_modifier(false);}}}}
+      if(kind){if(selected&&!selected.startsWith('slice_')&&!local[kind].series?.some(s=>s.id===selected))chart.dragDecoration(selected,dx,dy,undefined);else if(dx!==0)chart.stepSelection(dx,0);}
+      else{const cfg=JSON.parse(chart.getConfigJson()),scale=panelRect(0)[2]/local.config.chart_area.width;if(cfg.picked_data)chart.stepSelection(cfg.picked_data.refs[0]?.kind==='matrix_cell'&&cfg.bottom_x.inverted?-dx:dx,cfg.picked_data.refs[0]?.kind==='matrix_cell'&&cfg.left_y.inverted?dy:-dy);else if(selected?.startsWith('annotation:')){chart.dragAnnotation(selected.slice('annotation:'.length),dx*scale,dy*scale,undefined);}else if(selected){const b=chart.decorationBounds(rendererTarget(selected));if(b){chart.setSnapModifier(true);try{chart.onPress(b.rect[0]+b.rect[2]/2,b.rect[1]+b.rect[3]/2);chart.onMove(dx*scale,dy*scale);chart.onRelease();}finally{chart.setSnapModifier(false);}}}}
     }dirty=true;commit();
   });});
   layoutMode(false);
@@ -1520,11 +1525,11 @@ export function render({model,el}) {
     root.style.setProperty('--figgy-document-width',`${documentWidth}px`);
     canvas.width=documentWidth;canvas.height=documentHeight;
     canvas.style.aspectRatio=`${canvas.width}/${canvas.height}`;
-    chart=kind?await module.FiggyBoundedChart.create(canvas,kind,JSON.stringify(local[kind]),local.config.chart_area.width,local.config.chart_area.height):await module.FiggyChart.create(canvas);if(!kind)chart.set_pool_auto_growth(true);
+    chart=kind?await module.FiggyBoundedChart.create(canvas,kind,local[kind],local.config.chart_area.width,local.config.chart_area.height):await module.FiggyChart.create(canvas);if(!kind)chart.setPoolAutoGrowth(true);
     if(!kind){
-      const getConfig=chart.get_config.bind(chart),setConfig=chart.set_config.bind(chart),setState=chart.set_host_state.bind(chart);
-      chart.get_config=()=>calendarOriginWire(getConfig(),true);
-      chart.set_config=config=>setConfig(calendarOriginWire(config,false));
+      const getConfig=chart.getConfigJson.bind(chart),setConfig=chart.setConfigJson.bind(chart),setState=chart.set_host_state.bind(chart);
+      chart.getConfigJson=()=>calendarOriginWire(getConfig(),true);
+      chart.setConfigJson=config=>setConfig(calendarOriginWire(config,false));
       chart.set_host_state=(config,series)=>setState(calendarOriginWire(config,false),series);
     }
     if(disposed)return;
@@ -1538,11 +1543,11 @@ export function render({model,el}) {
       const values=spec.dtype==='float32'?new Float32Array(aligned.buffer,aligned.byteOffset,aligned.byteLength/4):spec.dtype==='float64'?new Float64Array(aligned.buffer,aligned.byteOffset,aligned.byteLength/8):spec.dtype==='uint32'?new Uint32Array(aligned.buffer,aligned.byteOffset,aligned.byteLength/4):null;
       if(!values)throw Error(`Unsupported binary dtype: ${spec.dtype}`);
       if(spec.resource){let entry=composites.get(spec.resource);if(!entry){entry={kind:spec.kind,fields:{}};composites.set(spec.resource,entry);}entry.fields[spec.field]=values;}
-      else if(spec.dtype==='float32')chart.register_column_f32(spec.id,values);
-      else chart.register_column_f64(spec.id,values);
+      else if(spec.dtype==='float32')chart.registerColumnF32(spec.id,values);
+      else chart.registerColumnF64(spec.id,values);
       stats.column_uploads++;stats.binary_upload_bytes+=data.byteLength;
     }
-    for(const [id,entry]of composites){if(entry.kind==='record')chart.register_record(id,entry.fields);else if(entry.kind==='ragged')chart.register_ragged(id,entry.fields.values,entry.fields.offsets);else if(entry.kind==='triangles')chart.register_triangles(id,entry.fields.indices);}
+    for(const [id,entry]of composites){if(entry.kind==='record')chart.registerRecord(id,entry.fields);else if(entry.kind==='ragged')chart.registerRagged(id,entry.fields.values,entry.fields.offsets);else if(entry.kind==='triangles')chart.registerTriangles(id,entry.fields.indices);}
     if(!kind){
       chart.set_host_state(JSON.stringify(local.config),JSON.stringify(local.series));
       clearColor(local.background);
@@ -1554,10 +1559,23 @@ export function render({model,el}) {
     observer.observe(canvas);status.textContent='Ready';
     if(disposed)return;
     controls.forEach(control=>control.disabled=false);historyControls();drawingUI();
-    root.figgy={stats,diagnostics,details:()=>enqueue(async()=>kind?null:await selectionDetails(),true),annotations:()=>enqueue(annotationGeometry,true),snapshot:()=>clone(local),flush:async()=>{await controlQueue;await queue;await flush();},resize,pick:(x,y,distance)=>enqueue(()=>kind?chart.pick(x,y,false):chart.pick_data(x,y,distance),true),decorations:()=>enqueue(async()=>{await geometryFrame();if(kind)return JSON.parse(chart.decorations());return Object.fromEntries(ids.map(name=>{const id=elementName(name);return [id,JSON.parse(chart.decoration_bounds(id))];}));},true)};
+    // Keep bounded diagnostics in the document coordinates used by their
+    // callers. The renderer now takes and returns physical canvas pixels.
+    const radialScale=()=>Math.min(canvas.width/local.config.chart_area.width,canvas.height/local.config.chart_area.height);
+    const logicalGeometry=entries=>{
+      const scale=radialScale(),logical=rect=>rect.map(v=>v/scale);
+      return entries.map(entry=>({...entry,rect:logical(entry.rect),handles:entry.handles.map(logical)}));
+    };
+    root.figgy={stats,diagnostics,
+      details:()=>enqueue(async()=>kind?null:await selectionDetails(),true),
+      annotations:()=>enqueue(async()=>{const entries=await annotationGeometry();return kind?logicalGeometry(entries):entries;},true),
+      snapshot:()=>clone(local),flush:async()=>{await controlQueue;await queue;await flush();},resize,
+      pick:(x,y,distance)=>enqueue(()=>kind?chart.pick(x*radialScale(),y*radialScale(),false):chart.pickData(x,y,distance),true),
+      decorations:()=>enqueue(async()=>{await geometryFrame();if(kind)return logicalGeometry(chart.decorations());return Object.fromEntries(ids.map(name=>{const id=elementName(name);return [id,chart.decorationBounds(id)];}));},true),
+    };
     model.send({action:'ready',client,info:stats});initializedResolve();raf=requestAnimationFrame(frame);
     },true);
   }catch(e){initializedReject(e);if(!disposed){fail(e);status.textContent='WebGPU failed';model.send({action:'failed',client,error:String(e)});}}})();
-  return ()=>{window.removeEventListener('pointerup',releaseSidebar,true);window.removeEventListener('pointercancel',releaseSidebar,true);window.removeEventListener('blur',blurDrawing);disposed=true;controlFinish?.();controlFinish=null;startInit();initializedReject(Error('Widget disposed'));cancelAnimationFrame(raf);observer.disconnect();model.off('change:state',onState);model.off('change:radius_fit_request',scheduleRadiusFit);model.off('msg:custom',onMessage);model.off('change:review',reviewState);model.off('change:status',reviewState);model.off('msg:custom',reviewMessage);if(reviewDialog.open)reviewDialog.close();disposeReviewImages();queue.finally(async()=>{try{await pendingFrame;}catch{}chart?.free();chart=null;}).catch(()=>{});model.send({action:'unmounted',client});root.remove();};
+  return ()=>{window.removeEventListener('pointerup',releaseSidebar,true);window.removeEventListener('pointercancel',releaseSidebar,true);window.removeEventListener('blur',blurDrawing);disposed=true;controlFinish?.();controlFinish=null;startInit();initializedReject(Error('Widget disposed'));cancelAnimationFrame(raf);observer.disconnect();model.off('change:state',onState);model.off('change:renderer_fit_request',scheduleRendererFit);model.off('msg:custom',onMessage);model.off('change:review',reviewState);model.off('change:status',reviewState);model.off('msg:custom',reviewMessage);if(reviewDialog.open)reviewDialog.close();disposeReviewImages();queue.finally(async()=>{try{await pendingFrame;}catch{}chart?.free();chart=null;}).catch(()=>{});model.send({action:'unmounted',client});root.remove();};
 }
 export default {render};

@@ -788,3 +788,15 @@ def test_common_chart_family_keeps_the_cartesian_root_when_used_in_a_subplot(
         assert state["series"][0] == base
         assert state["config"]["bottom_x"].get("categories") is None
         assert state["config"]["subplots"][0]["series"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_flat_stem_and_trisurf_use_their_own_panel_projection(backend):
+    fig, (surface, flat) = fg.subplots(1, 2, backend=backend)
+    with fig:
+        surface.plot_trisurf([0, 1, 0], [0, 0, 1], [1, 2, 3], triangles=[[0, 1, 2]])
+        flat.stem([1, 3, 2])
+        assert fig.get_settings()["config"]["view_3d"]
+        assert not fig.get_settings()["config"]["subplots"][0]["config"].get("view_3d")
+        if backend == "native":
+            assert fig.to_png().startswith(b"\x89PNG")

@@ -500,7 +500,11 @@ impl FigureAccess<'_> {
         let chart = Chart::new(gpu::config(self.data.figure_id, self.data.chart.config()));
         let result = self
             .renderer
-            .create_chart_view(&chart, chart.config().chart_area.0)
+            .create_chart_view(
+                &chart,
+                chart.config().chart_area.0,
+                renderer::ViewOptions::new(),
+            )
             .map_err(runtime);
         self.data.host_work.finish("annotation_view", started);
         result

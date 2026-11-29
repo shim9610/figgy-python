@@ -1,6 +1,6 @@
 //! Fit each coordinate owner, unioning linked domains before choosing ranges.
 use super::*;
-use renderer::chart::FitExtent;
+use renderer::FitExtent;
 
 pub(super) fn energy_extent(spec: &SeriesConfig, series: &[SeriesConfig]) -> FitExtent {
     let Some(diagram) = spec.render_type.energy_levels() else {

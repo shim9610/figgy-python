@@ -318,8 +318,8 @@ class Figure(FigureMethods):
         self._default_config = copy.deepcopy(self.get_settings()["config"])
         self._widgets = weakref.WeakSet()
         self._windows = []
-        self._radius_fit_serial = 0
-        self._radius_fit_request = None
+        self._renderer_fit_serial = 0
+        self._renderer_fit_request = None
         self._edit_baseline_marked = False
         self._selection = None
         self._next_series = 0
@@ -612,8 +612,8 @@ class Figure(FigureMethods):
             if expected_revision is not None and expected_revision != self.revision:
                 raise ValueError('stale edit: the Figure changed; refresh and retry')
             getattr(self._native, action)()
-            if self._radius_fit_request is not None:
-                self._set_radius_fit_request(None)
+            if self._renderer_fit_request is not None:
+                self._set_renderer_fit_request(None)
             self._selection = None
             accepted = self.get_settings()
             self.axes = [self._axes_for(p['id'], overlay) for p in accepted['identity']['panels']
@@ -1028,37 +1028,54 @@ class Figure(FigureMethods):
                 state = json.loads(self._native.finish_layout_json(json.dumps(state, allow_nan=False)))
             self.apply_settings(state)
             if self.backend == 'webgpu':
-                self._queue_radius_label_fit(state, base_revision)
+                self._queue_renderer_fit(state, base_revision)
         return self
 
     constrained_layout = tight_layout
 
-    def _set_radius_fit_request(self, request):
-        self._radius_fit_request = request
+    def _set_renderer_fit_request(self, request):
+        self._renderer_fit_request = request
         for widget in list(self._widgets):
-            widget._set_radius_fit_request(request)
+            widget._set_renderer_fit_request(request)
 
-    def _queue_radius_label_fit(self, state, base_revision, panel_id=None):
+    def _queue_renderer_fit(self, state, base_revision, panel_id=None, *, diagram_padding=None):
         panels = _document.panel_configs(state)
-        requested = set()
-        for spec in state['series']:
-            if 'CategoryBars' not in spec['render_type']:
-                continue
-            owner = _document.series_panel_id(state, spec['series_id'])
+        radius_panels = set()
+        diagram_layers = []
+        for spec in state["series"]:
+            owner = _document.series_panel_id(state, spec["series_id"])
             if panel_id is not None and owner != panel_id:
                 continue
-            polar = panels[owner].get('polar')
-            if polar is not None and (
-                polar.get('radial_label_angle_degrees') is None
-                or polar.get('radius_labels_skipped') is None
+            polar = panels[owner].get("polar")
+            if "CategoryBars" in spec["render_type"] and polar is not None and (
+                polar.get("radial_label_angle_degrees") is None
+                or polar.get("radius_labels_skipped") is None
             ):
-                requested.add(owner)
-        if requested:
-            if self._radius_fit_request is not None:
-                requested.update(self._radius_fit_request[3])
-            self._radius_fit_serial += 1
-            self._set_radius_fit_request((self._radius_fit_serial, base_revision, self.revision,
-                                          [owner for owner in panels if owner in requested]))
+                radius_panels.add(owner)
+            if diagram_padding is not None and "Feynman" in spec["render_type"]:
+                panel = _document.panel_index(state, owner)
+                overlays = state["identity"]["panels"][panel]["overlays"]
+                overlay = next(
+                    (overlays[i] for i, value in enumerate(panels[owner].get("overlays", []))
+                     if spec["series_id"] in value.get("series", [])),
+                    None,
+                )
+                layer = _document.target_layer(state, owner, overlay)
+                if (panel_id is None or layer == state["config"].get("active_layer", "Base")) and layer not in diagram_layers:
+                    diagram_layers.append(layer)
+        if radius_panels or diagram_layers:
+            pending = self._renderer_fit_request
+            if pending is not None:
+                radius_panels.update(pending["radius_panels"])
+            self._renderer_fit_serial += 1
+            self._set_renderer_fit_request({
+                "id": self._renderer_fit_serial,
+                "base_revision": base_revision,
+                "revision": self.revision,
+                "radius_panels": [owner for owner in panels if owner in radius_panels],
+                "diagram_layers": diagram_layers,
+                "diagram_padding": diagram_padding,
+            })
 
     def configure(self, *, config=None, series=None, identity=None, reset=False):
         """Apply advanced layout/style patches to existing plotted data.
@@ -1352,7 +1369,7 @@ class Figure(FigureMethods):
         Figures containing only heatmaps, contours, or filled contours default
         to zero padding. Other Cartesian figures use 5%. Pass an explicit
         padding fraction to override either default.
-        For WebGPU, await `sync()` after display to read the fitted rose labels.
+        For WebGPU, await `sync()` after display to complete rose and Feynman label fitting.
         """
         self._require_data_edit()
         with self._lock:
@@ -1373,7 +1390,7 @@ class Figure(FigureMethods):
             self._native.fit(float(padding))
             self._changed()
             if self.backend == 'webgpu':
-                self._queue_radius_label_fit(self.get_settings(), base_revision)
+                self._queue_renderer_fit(self.get_settings(), base_revision, diagram_padding=float(padding))
         return self
 
     def widget(self, *, backend=None, auto_prepare=True):
@@ -1741,9 +1758,10 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 base_revision = self.figure.revision
                 self.figure._native.fit_active(float(padding))
                 self.figure._changed()
-                if self.figure.backend == 'webgpu' and self.overlay_id is None:
-                    self.figure._queue_radius_label_fit(
-                        self.figure.get_settings(), base_revision, self.subplot_id
+                if self.figure.backend == 'webgpu':
+                    self.figure._queue_renderer_fit(
+                        self.figure.get_settings(), base_revision, self.subplot_id,
+                        diagram_padding=float(padding),
                     )
         return self
 

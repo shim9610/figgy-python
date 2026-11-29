@@ -230,7 +230,7 @@ fn add_inset(
     config.subplots.clear();
     config.overlays.clear();
     config.annotations = Default::default();
-    config.active_layer = renderer::LayerRef::Base;
+    config.set_active_layer(renderer::LayerRef::Base);
     let mut subplot = renderer::Subplot {
         config,
         anchor: Some(renderer::InsetAnchor {

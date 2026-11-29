@@ -1,7 +1,10 @@
 #![allow(deprecated)]
 //! Bounded chart hosts delegate geometry, picking and drag policy to figgy-renderer.
 use super::*;
-use renderer::{DecorationLayout, boxplot::*, categorical::*, radar::*, radial::*};
+use model::legacy::RadarTarget;
+use renderer::{
+    DecorationLayout, RadarChart, RadialChart, RadialTarget, boxplot::*, categorical::*,
+};
 
 #[derive(Clone, PartialEq)]
 pub(super) enum DocumentChart {
@@ -267,70 +270,88 @@ impl BoundedDocument {
     }
 }
 pub(super) enum DocumentRenderer {
-    Radial(RadialRenderer),
+    Radial {
+        renderer: Renderer,
+        id: renderer::RadialChartId,
+    },
 }
 pub(super) enum DocumentFrame {
     Radial(Arc<crate::radial_compat::Frame>),
 }
 impl DocumentRenderer {
     pub fn new(gpu: RendererDevice, chart: &DocumentChart) -> PyResult<Self> {
-        match chart {
-            DocumentChart::Radial(_) => Ok(Self::Radial(
-                RadialRenderer::try_new(gpu, wgpu::TextureFormat::Rgba8Unorm).map_err(runtime)?,
-            )),
-            _ => Err(invalid(
+        let DocumentChart::Radial(chart) = chart else {
+            return Err(invalid(
                 "legacy charts must migrate to column-backed series",
-            )),
-        }
+            ));
+        };
+        let mut renderer =
+            Renderer::try_new(gpu, wgpu::TextureFormat::Rgba8Unorm, 64 * 1024).map_err(runtime)?;
+        let id = renderer
+            .register_radial_chart(chart.clone())
+            .map_err(runtime)?;
+        Ok(Self::Radial { renderer, id })
     }
+
+    pub fn radial(&mut self, chart: &DocumentChart) -> PyResult<renderer::RadialChartMut<'_>> {
+        let (Self::Radial { renderer, id }, DocumentChart::Radial(chart)) = (self, chart) else {
+            return Err(invalid("legacy chart requires migration"));
+        };
+        let mut target = renderer.radial_chart(*id).map_err(runtime)?;
+        if target.chart().map_err(runtime)? != chart {
+            target.set_chart(chart.clone()).map_err(runtime)?;
+        }
+        Ok(target)
+    }
+
     pub fn prepare(
         &mut self,
         chart: &DocumentChart,
         size: (u32, u32),
         scale: f32,
     ) -> PyResult<DocumentFrame> {
-        let (Self::Radial(r), DocumentChart::Radial(c)) = (self, chart) else {
-            return Err(invalid("legacy chart requires migration"));
-        };
-        let inner = r.prepare(c, size, scale).map_err(runtime)?;
+        let mut target = self.radial(chart)?;
+        let inner = target.prepare(size, scale).map_err(runtime)?;
+        let resolved = target.chart().map_err(runtime)?.clone();
         Ok(DocumentFrame::Radial(Arc::new(
-            crate::radial_compat::Frame::new(inner, c.clone()),
+            crate::radial_compat::Frame::new(inner, resolved),
         )))
     }
+
     pub fn prepare_annotations(
         &mut self,
         chart: &DocumentChart,
         size: (u32, u32),
         scale: f32,
-    ) -> PyResult<Arc<renderer::annotation::BoundedAnnotationFrame>> {
-        let (Self::Radial(r), DocumentChart::Radial(c)) = (self, chart) else {
-            return Err(invalid("legacy chart requires migration"));
-        };
-        r.prepare_annotations(c, size, scale).map_err(runtime)
+    ) -> PyResult<Arc<renderer::BoundedAnnotationFrame>> {
+        self.radial(chart)?
+            .prepare_annotations(size, scale)
+            .map_err(runtime)
     }
+
     pub fn export(
         &mut self,
         chart: &DocumentChart,
         size: (u32, u32),
         scale: f32,
     ) -> PyResult<renderer::RasterImage> {
-        let (Self::Radial(r), DocumentChart::Radial(c)) = (self, chart) else {
-            return Err(invalid("legacy chart requires migration"));
-        };
-        r.export_rgba_blocking(c, size, renderer::ExportOptions::document(scale))
+        self.radial(chart)?
+            .export_rgba_blocking(size, renderer::ExportOptions::document(scale))
             .map_err(runtime)
     }
+
     pub fn gpu_bytes(&self) -> u64 {
-        let Self::Radial(r) = self;
-        r.gpu_memory_usage().total_bytes()
+        let Self::Radial { renderer, .. } = self;
+        renderer.gpu_memory_usage().total_bytes()
     }
-    pub fn end_frame(&self) {
-        let Self::Radial(r) = self;
-        r.end_frame();
+
+    pub fn end_frame(&mut self) {
+        let Self::Radial { renderer, .. } = self;
+        renderer.end_gpu_frame();
     }
 }
 impl DocumentFrame {
-    pub fn annotation_space(&self) -> renderer::annotation::PixelSpace {
+    pub fn annotation_space(&self) -> model::annotation::PixelSpace {
         let Self::Radial(f) = self;
         f.annotation_space()
     }
@@ -433,7 +454,7 @@ impl FigureAccess<'_> {
     }
     pub(super) fn document_annotations(
         &mut self,
-    ) -> PyResult<Arc<renderer::annotation::BoundedAnnotationFrame>> {
+    ) -> PyResult<Arc<renderer::BoundedAnnotationFrame>> {
         let r = self.data.chart.config().chart_area.0;
         let d = self.document_renderer()?;
         d.renderer

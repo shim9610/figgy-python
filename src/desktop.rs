@@ -693,7 +693,7 @@ impl SurfaceWindow {
                     button: MouseButton::Left,
                     ..
                 } => {
-                    let space = renderer::annotation::pixel_space_for_config(&display);
+                    let space = renderer::pixel_space_for_config(&display);
                     self.editor
                         .drawing
                         .begin(space, [self.cursor.0, self.cursor.1]);
@@ -711,10 +711,7 @@ impl SurfaceWindow {
                     self.dragging = false;
                     if let Some(item) = self.editor.drawing.finish() {
                         let target = format!("annotation:{}", item.id);
-                        if matches!(
-                            &item.kind,
-                            renderer::annotation::AnnotationKind::Text { .. }
-                        ) {
+                        if matches!(&item.kind, model::annotation::AnnotationKind::Text { .. }) {
                             self.editor.begin_inline_text(item, false);
                             self.window.request_redraw();
                             return Ok(());
@@ -806,7 +803,8 @@ impl SurfaceWindow {
                     self.annotation_snap.set_enabled(snap);
                     let stamp = c
                         .renderer
-                        .chart_render_stamp(c.data.chart_id)
+                        .chart(c.data.chart_id)
+                        .map(|chart| chart.render_stamp())
                         .map_err(runtime)?;
                     let map = self.view.as_ref().map(|view| view.annotation_map());
                     let reusable = target.starts_with("annotation:")
@@ -890,7 +888,7 @@ impl SurfaceWindow {
                             .items
                             .iter()
                             .find(|item| item.id == rendered.id)?;
-                        matches!(item.kind, renderer::annotation::AnnotationKind::Text { .. })
+                        matches!(item.kind, model::annotation::AnnotationKind::Text { .. })
                             .then(|| item.clone())
                     })
                     .flatten();
@@ -986,12 +984,7 @@ impl SurfaceWindow {
                         self.panning = true;
                         let picked = c.pick_panel_candidates(
                             index,
-                            GpuPickRequest {
-                                canvas_position_px: [x, y],
-                                display_panel_px: panel,
-                                display_scale: scale,
-                                max_distance_px: 6.,
-                            },
+                            GpuPickRequest::new([x, y], panel, scale, 6.),
                         )?;
                         if picked.len() > 1 {
                             self.pending_choices = Some((
@@ -1125,7 +1118,7 @@ impl SurfaceWindow {
                         .is_some_and(|i| {
                             matches!(
                                 c.data.chart.config().annotations.items[i].kind,
-                                renderer::annotation::AnnotationKind::Text { .. }
+                                model::annotation::AnnotationKind::Text { .. }
                             )
                         })
                     && self.chart_contains_cursor()
@@ -1314,12 +1307,7 @@ impl SurfaceWindow {
                     if targets.iter().all(|(_, v)| v.ends_with("data_area")) {
                         if let Ok(hits) = c.pick_panel_candidates(
                             index,
-                            GpuPickRequest {
-                                canvas_position_px: [self.cursor.0, self.cursor.1],
-                                display_panel_px: panel,
-                                display_scale: scale,
-                                max_distance_px: 6.,
-                            },
+                            GpuPickRequest::new([self.cursor.0, self.cursor.1], panel, scale, 6.),
                         ) {
                             if !hits.is_empty() {
                                 targets = hits
@@ -1401,7 +1389,7 @@ impl SurfaceWindow {
                         None => {}
                     }
                 }
-                let space = renderer::annotation::pixel_space_for_config(&display);
+                let space = renderer::pixel_space_for_config(&display);
                 if let Some(target) = self.editor.inline_text_ui(
                     root,
                     &mut c,
@@ -1524,7 +1512,8 @@ impl SurfaceWindow {
         }
         let current_stamp = c
             .renderer
-            .chart_render_stamp(c.data.chart_id)
+            .chart(c.data.chart_id)
+            .map(|chart| chart.render_stamp())
             .map_err(runtime)?;
         let specs = c.gpu_series(&c.data.series);
         let view_changed = scale != self.last_scale || self.last_panel != Some(panel);
@@ -1561,10 +1550,14 @@ impl SurfaceWindow {
             let chart = self.presented_chart.as_mut().unwrap();
             chart.select(preview.or(self.selected.as_deref()));
             chart.set_snap_guides(snap_guides);
-            if self.view.is_none() {
+            if self.view.is_none() || scale != self.last_scale {
                 self.view = Some(
                     c.renderer
-                        .create_chart_view(chart, display.chart_area.0)
+                        .create_chart_view(
+                            chart,
+                            display.chart_area.0,
+                            renderer::ViewOptions::new().with_display_scale(scale),
+                        )
                         .map_err(runtime)?,
                 );
             }
@@ -1603,12 +1596,11 @@ impl SurfaceWindow {
             if refresh_axis {
                 let raster_started = c.data.host_work.start();
                 c.renderer
-                    .refresh_axis_with_selection_at(
+                    .refresh_axis(
                         self.view.as_mut().unwrap(),
                         chart,
                         display.chart_area.0,
-                        chart.selected(),
-                        scale,
+                        renderer::AxisRefresh::new().with_selected(chart.selected()),
                     )
                     .map_err(runtime)?;
                 c.data
@@ -1625,12 +1617,13 @@ impl SurfaceWindow {
             {
                 let annotation_started = c.data.host_work.start();
                 c.renderer
-                    .refresh_annotations_with_guides(
+                    .refresh_annotations(
                         self.view.as_mut().unwrap(),
                         chart,
                         display.chart_area.0,
-                        annotation_selected,
-                        self.annotation_drag_guides,
+                        renderer::AnnotationRefresh::new()
+                            .with_selected(annotation_selected)
+                            .with_guides(self.annotation_drag_guides),
                     )
                     .map_err(runtime)?;
                 c.data
@@ -1646,7 +1639,10 @@ impl SurfaceWindow {
                         let mut style_spec = s.clone();
                         style_spec.series_id = local.series_id.clone();
                         c.renderer
-                            .create_style_for_series_scaled(&style_spec, scale)
+                            .create_style_for_series(
+                                &style_spec,
+                                renderer::StyleOptions::new().with_display_scale(scale),
+                            )
                             .map_err(runtime)
                     })
                     .collect::<PyResult<Vec<_>>>()?;

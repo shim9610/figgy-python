@@ -1,47 +1,77 @@
 diff --git a/crates/web/src/radial.rs b/crates/web/src/radial.rs
-index c816cd4a..194af40c 100644
+index 17bcaee1..81c2d197 100644
 --- a/crates/web/src/radial.rs
 +++ b/crates/web/src/radial.rs
-@@ -359,6 +359,16 @@ impl FiggyRadialChart {
-             .map_err(js_err)
-     }
- 
-+    /// Host fence: keep edits serialized independently of GPU completion.
-+    pub fn gpu_ready(&self) -> js_sys::Promise {
-+        let (sender, receiver) = futures_channel::oneshot::channel();
-+        self.gpu.queue().on_submitted_work_done(move || { let _ = sender.send(()); });
-+        wasm_bindgen_futures::future_to_promise(async move {
-+            receiver.await.map_err(|_| js_err("GPU completion callback was dropped"))?;
-+            Ok(JsValue::UNDEFINED)
+@@ -1374,3 +1374,46 @@ fn surface_scale(config: &wgpu::SurfaceConfiguration, size: (u32, u32)) -> f32 {
+         .min(config.height as f32 / size.1.max(1) as f32)
+         .clamp(0.5, 4.)
+ }
++
++#[wasm_bindgen(js_class = FiggyBoundedChart)]
++impl FiggyRadialChart {
++    /// Let the host's layout mode target the plot area over plotted data.
++    pub async fn hit_decoration(
++        &self,
++        x: f32,
++        y: f32,
++        edit_area: bool,
++    ) -> Result<Option<String>, JsValue> {
++        let point = self.document_point(x, y);
++        if !edit_area {
++            return self.decoration_at(point).await;
++        }
++        let (frame, chart) = (&self.frame, self.chart()?);
++        let hit = self
++            .annotations
++            .route_active_layer(chart.active_layer(), point, || {
++                frame.decoration_at(chart, point)
++            });
++        Ok(match hit {
++            Some(LayerHit::Annotation { index, .. }) => {
++                Some(DecorationId::Annotation(index).element_id())
++            }
++            Some(LayerHit::Element(id)) => frame.decoration_id(chart, id).map(|id| id.element_id()),
++            None => None,
 +        })
 +    }
 +
-     pub async fn export_png(&mut self, scale: f32) -> Result<js_sys::Uint8Array, JsValue> {
-         self.export_png_with_background(scale, "document").await
-     }
++    /// Fence display work independently of the host's serialized edits.
++    pub fn gpu_ready(&self) -> js_sys::Promise {
++        let (sender, receiver) = futures_channel::oneshot::channel();
++        self.gpu.queue().on_submitted_work_done(move || {
++            let _ = sender.send(());
++        });
++        wasm_bindgen_futures::future_to_promise(async move {
++            receiver
++                .await
++                .map_err(|_| web_error("gpu_wait", "GPU completion callback was dropped"))?;
++            Ok(JsValue::UNDEFINED)
++        })
++    }
++}
 diff --git a/crates/web/src/web/chart/frame.rs b/crates/web/src/web/chart/frame.rs
-index d2694ee8..e1847d7c 100644
+index 92405c27..f471ac88 100644
 --- a/crates/web/src/web/chart/frame.rs
 +++ b/crates/web/src/web/chart/frame.rs
 @@ -2,6 +2,11 @@
  
  use super::*;
  
-+#[path = "view_gesture.rs"]
-+mod view_gesture;
 +#[path = "project_readback.rs"]
 +mod project_readback;
++#[path = "view_gesture.rs"]
++mod view_gesture;
 +
+ #[cfg(feature = "debug-api")]
  #[wasm_bindgen]
  impl FiggyChart {
-     // ---- frame / resize / export ----
-@@ -189,6 +194,315 @@ impl FiggyChart {
+@@ -203,6 +208,474 @@ impl FiggyChart {
          Ok(())
      }
  
 +    /// Read registered project sources as packed little-endian values.
 +    pub async fn read_project_sources(&self, manifest: &str) -> Result<Vec<u8>, JsValue> {
-+        use project_readback::{Encoding, copy_sources, pair_bytes};
++        use project_readback::{Encoding, source_reads};
 +
 +        let manifest: Vec<serde_json::Value> = serde_json::from_str(manifest).map_err(js_err)?;
 +        let pool = self.renderer.pool();
@@ -51,52 +81,58 @@ index d2694ee8..e1847d7c 100644
 +            let handle = match (source["kind"].as_str(), source["field"].as_str()) {
 +                (None, None) => source["id"].as_str().and_then(|id| pool.handle_for(id)),
 +                (Some(kind), Some(field)) => {
-+                    let id = source["resource"].as_str().ok_or_else(|| js_err("Missing project resource id"))?;
++                    let id = source["resource"].as_str().ok_or_else(|| {
++                        web_error("invalid_argument", "Missing project resource id")
++                    })?;
 +                    match (kind, field) {
 +                        ("record", field) => pool.record(id).and_then(|record| record.field(field)),
 +                        ("ragged", "values") => pool.ragged(id).and_then(|ragged| ragged.values()),
-+                        ("ragged", "offsets") => pool.ragged(id).and_then(|ragged| ragged.offsets()),
-+                        ("triangles", "indices") => pool.triangles(id).and_then(|mesh| mesh.indices()),
++                        ("ragged", "offsets") => {
++                            pool.ragged(id).and_then(|ragged| ragged.offsets())
++                        }
++                        ("triangles", "indices") => {
++                            pool.triangles(id).and_then(|mesh| mesh.indices())
++                        }
 +                        _ => None,
 +                    }
 +                }
 +                _ => None,
 +            }
-+            .ok_or_else(|| js_err(format!("Missing project source: {}", source["id"])))?;
++            .ok_or_else(|| {
++                web_error(
++                    "not_found",
++                    format!("Missing project source: {}", source["id"]),
++                )
++            })?;
 +            let is_index = matches!(source["kind"].as_str(), Some("triangles"))
 +                || source["kind"] == "ragged" && source["field"] == "offsets";
 +            let (encoding, itemsize) = match (source["dtype"].as_str(), is_index) {
 +                (Some("float32"), false) => (Encoding::Float32, 4),
 +                (Some("float64"), false) => (Encoding::Float64, 8),
 +                (Some("uint32"), true) => (Encoding::Index, 4),
-+                _ => return Err(js_err("Invalid project source type")),
++                _ => return Err(web_error("invalid_argument", "Invalid project source type")),
 +            };
-+            let size = handle.len_values as u64 * itemsize;
++            let size = handle.len_values() as u64 * itemsize;
 +            if source["bytes"].as_u64() != Some(size) {
-+                return Err(js_err("Invalid project source size"));
++                return Err(web_error("invalid_argument", "Invalid project source size"));
 +            }
 +            bytes += size;
 +            sources.push((handle, encoding));
 +        }
-+        let Some(buffer) = copy_sources(&self.renderer, sources.iter().map(|(handle, _)| *handle)) else {
-+            return Ok(Vec::new());
-+        };
-+        let slice = buffer.slice(..);
-+        let (sender, receiver) = futures_channel::oneshot::channel();
-+        slice.map_async(wgpu::MapMode::Read, move |result| {
-+            let _ = sender.send(result);
-+        });
-+        receiver.await.map_err(js_err)?.map_err(js_err)?;
-+        let mapped = slice.get_mapped_range().map_err(js_err)?;
 +        let mut data = Vec::with_capacity(bytes as usize);
-+        let mut cursor = 0;
++        let mut reads = Vec::new();
 +        for (handle, encoding) in sources {
-+            let end = cursor + pair_bytes(handle) as usize;
-+            encoding.encode(&mapped[cursor..end], &mut data);
-+            cursor = end;
++            for range in source_reads(handle) {
++                reads.clear();
++                reads.extend(range.map(|i| (handle, i)));
++                let words = self
++                    .renderer
++                    .read_column_words(&reads)
++                    .await
++                    .map_err(js_err)?;
++                encoding.encode(&words, &mut data);
++            }
 +        }
-+        drop(mapped);
-+        buffer.unmap();
 +        Ok(data)
 +    }
 +
@@ -107,7 +143,9 @@ index d2694ee8..e1847d7c 100644
 +        for item in &series {
 +            self.ensure_columns_exist(item)?;
 +        }
-+        self.renderer.preflight_chart_styles(&series).map_err(js_err)?;
++        self.renderer
++            .preflight_chart_styles(&series)
++            .map_err(js_err)?;
 +        let managed = self.follow_config_legend(&mut config, &series)?;
 +        let config = Chart::new(config).config().clone();
 +        let len = series.len();
@@ -120,21 +158,50 @@ index d2694ee8..e1847d7c 100644
 +    }
 +
 +    /// Apply a canvas drag to the active panel.
-+    pub fn pan_host_view(&mut self, identity: &str, dx: f32, dy: f32, width: f32, height: f32) -> Result<bool, JsValue> {
++    pub fn pan_host_view(
++        &mut self,
++        identity: &str,
++        dx: f32,
++        dy: f32,
++        width: f32,
++        height: f32,
++    ) -> Result<bool, JsValue> {
 +        let (x, y) = self.display_delta_to_document(dx, dy)?;
-+        self.apply_view_gesture(identity, view_gesture::Gesture::Pan {
-+            pixels: [dx, dy], logical: [x, y], area: [width, height],
-+        })
++        self.apply_view_gesture(
++            identity,
++            view_gesture::Gesture::Pan {
++                pixels: [dx, dy],
++                logical: [x, y],
++                area: [width, height],
++            },
++        )
 +    }
 +
 +    /// Apply a wheel zoom to the active panel.
-+    pub fn zoom_host_view(&mut self, identity: &str, factor: f64, x: f64, y: f64, zoom_x: bool, zoom_y: bool) -> Result<bool, JsValue> {
-+        self.apply_view_gesture(identity, view_gesture::Gesture::Zoom {
-+            factor, anchor: [x, y], axes: [zoom_x, zoom_y],
-+        })
++    pub fn zoom_host_view(
++        &mut self,
++        identity: &str,
++        factor: f64,
++        x: f64,
++        y: f64,
++        zoom_x: bool,
++        zoom_y: bool,
++    ) -> Result<bool, JsValue> {
++        self.apply_view_gesture(
++            identity,
++            view_gesture::Gesture::Zoom {
++                factor,
++                anchor: [x, y],
++                axes: [zoom_x, zoom_y],
++            },
++        )
 +    }
 +
-+    fn apply_view_gesture(&mut self, identity: &str, gesture: view_gesture::Gesture) -> Result<bool, JsValue> {
++    fn apply_view_gesture(
++        &mut self,
++        identity: &str,
++        gesture: view_gesture::Gesture,
++    ) -> Result<bool, JsValue> {
 +        let identity = serde_json::from_str(identity).map_err(js_err)?;
 +        let mut config = self.chart_config()?.clone();
 +        if !view_gesture::apply(&mut config, Some(&identity), gesture) {
@@ -158,7 +225,10 @@ index d2694ee8..e1847d7c 100644
 +                return Ok(());
 +            }
 +            if !self.renderer.compiles_pending() {
-+                return Err(js_err("pick mask is waiting for a missing draw pipeline"));
++                return Err(web_error(
++                    "gpu_pick_unavailable",
++                    "pick mask is waiting for a missing draw pipeline",
++                ));
 +            }
 +            self.renderer.compile_progress().await;
 +        }
@@ -188,12 +258,14 @@ index d2694ee8..e1847d7c 100644
 +                    _ => config,
 +                };
 +                let overlay = match layer {
-+                    renderer::LayerRef::Overlay(i) | renderer::LayerRef::SubplotOverlay(_, i) => Some(i),
++                    renderer::LayerRef::Overlay(i) | renderer::LayerRef::SubplotOverlay(_, i) => {
++                        Some(i)
++                    }
 +                    _ => None,
 +                };
 +                let (x, y) = panel.scaling_axes(overlay);
-+                let horizontal =
-+                    config.bar_groups_of(layer).direction == renderer::CategoryBarDirection::Horizontal;
++                let horizontal = config.bar_groups_of(layer).direction
++                    == renderer::CategoryBarDirection::Horizontal;
 +                for kind in 0..3 {
 +                    let indices = series
 +                        .iter()
@@ -245,8 +317,9 @@ index d2694ee8..e1847d7c 100644
 +                    } else {
 +                        Vec::new()
 +                    };
-+                    let value =
-+                        |k: usize, i: usize| values.get(k).and_then(|v| v.get(i)).copied().flatten();
++                    let value = |k: usize, i: usize| {
++                        values.get(k).and_then(|v| v.get(i)).copied().flatten()
++                    };
 +                    match kind {
 +                        0 => renderer::data_config::format_labels(&mut members, categories, value),
 +                        1 => renderer::data_config::format_box_plot_labels(
@@ -267,7 +340,11 @@ index d2694ee8..e1847d7c 100644
 +                                })
 +                            },
 +                        ),
-+                        _ => renderer::data_config::format_radar_labels(&mut members, categories, value),
++                        _ => renderer::data_config::format_radar_labels(
++                            &mut members,
++                            categories,
++                            value,
++                        ),
 +                    }
 +                    for (index, member) in indices.into_iter().zip(members) {
 +                        series[index] = member;
@@ -281,69 +358,181 @@ index d2694ee8..e1847d7c 100644
 +        let original = self.chart_series()?.to_vec();
 +        let mut series = original.clone();
 +        let mut plan = Vec::new();
-+        format_host_labels(&config, &mut series.clone(), |id,field,count| {
-+            plan.push((id.to_string(),field.map(str::to_string),count));
++        format_host_labels(&config, &mut series.clone(), |id, field, count| {
++            plan.push((id.to_string(), field.map(str::to_string), count));
 +            Ok(Vec::new())
 +        })?;
 +        let mut samples = Vec::new();
 +        let mut spans = Vec::new();
 +        for key in plan {
-+            let (id,field,count) = &key;
-+            let member = if let Some(field) = field {
-+                self.renderer.pool().record(id).and_then(|record| renderer::BOX_PLOT_RECORD.iter().position(|(name,_)|*name==field).and_then(|i|record.slot().fields[i].clone()))
-+            } else {Some(id.clone())};
-+            let start=samples.len();
-+            if let Some(id)=member {
-+                if let Some(handle)=self.renderer.pool().handle_for(&id) {
-+                    samples.extend((0..(*count).min(handle.len_values)).map(|i|(id.clone(),i)));
-+                }
++            let (id, field, count) = &key;
++            let handle = if let Some(field) = field {
++                self.renderer.record_field_handle(id, field)
++            } else {
++                self.renderer.pool().handle_for(id)
++            };
++            let start = samples.len();
++            if let Some(handle) = handle {
++                samples.extend((0..(*count).min(handle.len_values())).map(|i| (handle, i)));
 +            }
-+            spans.push((key,start..samples.len()));
++            spans.push((key, start..samples.len()));
 +        }
-+        let values=self.read_selection_samples(&samples).await?;
-+        let columns=spans.into_iter().map(|(key,span)|(key,values[span].iter().map(|v|v.is_finite().then_some(*v)).collect::<Vec<_>>())).collect::<std::collections::HashMap<_,_>>();
-+        format_host_labels(&config,&mut series,|id,field,count|Ok(columns.get(&(id.to_string(),field.map(str::to_string),count)).cloned().unwrap_or_default()))?;
-+        if series!=original {self.set_series(&serde_json::to_string(&series).map_err(js_err)?)?;}
-+        self.get_series()
++        let values = self
++            .renderer
++            .read_column_words(&samples)
++            .await
++            .map_err(js_err)?
++            .into_iter()
++            .map(|word| {
++                f32::from_le_bytes(word[..4].try_into().unwrap()) as f64
++                    + f32::from_le_bytes(word[4..].try_into().unwrap()) as f64
++            })
++            .collect::<Vec<_>>();
++        let columns = spans
++            .into_iter()
++            .map(|(key, span)| {
++                (
++                    key,
++                    values[span]
++                        .iter()
++                        .map(|v| v.is_finite().then_some(*v))
++                        .collect::<Vec<_>>(),
++                )
++            })
++            .collect::<std::collections::HashMap<_, _>>();
++        format_host_labels(&config, &mut series, |id, field, count| {
++            Ok(columns
++                .get(&(id.to_string(), field.map(str::to_string), count))
++                .cloned()
++                .unwrap_or_default())
++        })?;
++        if series != original {
++            self.replace_chart_series(series)?;
++        }
++        self.get_series_json()
 +    }
 +
 +    /// Resolve the renderer's radial-label fit before the host commits the edit.
-+    pub async fn fit_host_radial_labels(&mut self, cells_json: Option<String>) -> Result<(), JsValue> {
++    pub async fn fit_host_radial_labels(
++        &mut self,
++        cells_json: Option<String>,
++    ) -> Result<(), JsValue> {
 +        let mut config = self.chart_config()?.clone();
-+        let scoped_series = cells_json.map(|encoded| {
-+            let cells: Vec<usize> = serde_json::from_str(&encoded).map_err(js_err)?;
-+            Ok::<_, JsValue>(self.chart_series()?.iter().filter(|spec| {
-+                let cell = match config.layer_of_series(&spec.series_id) {
-+                    renderer::LayerRef::Subplot(i) | renderer::LayerRef::SubplotOverlay(i, _) => i + 1,
-+                    _ => 0,
-+                };
-+                cells.contains(&cell)
-+            }).cloned().collect::<Vec<_>>())
-+        }).transpose()?;
++        let scoped_series = cells_json
++            .map(|encoded| {
++                let cells: Vec<usize> = serde_json::from_str(&encoded).map_err(js_err)?;
++                Ok::<_, JsValue>(
++                    self.chart_series()?
++                        .iter()
++                        .filter(|spec| {
++                            let cell = match config.layer_of_series(&spec.series_id) {
++                                renderer::LayerRef::Subplot(i)
++                                | renderer::LayerRef::SubplotOverlay(i, _) => i + 1,
++                                _ => 0,
++                            };
++                            cells.contains(&cell)
++                        })
++                        .cloned()
++                        .collect::<Vec<_>>(),
++                )
++            })
++            .transpose()?;
 +        let mut cell = 0;
 +        let mut changed = false;
 +        while let Some(ticket) = self
 +            .renderer
-+            .begin_radial_label_fit(&config, scoped_series.as_deref().unwrap_or(self.chart_series()?), cell)
++            .begin_radial_label_fit(
++                &config,
++                scoped_series.as_deref().unwrap_or(self.chart_series()?),
++                cell,
++            )
 +            .map_err(js_err)?
 +        {
 +            cell = ticket.cell() + 1;
-+            changed |= ticket.resolve().await.map_err(js_err)?.write(&mut config).map_err(js_err)?;
++            changed |= ticket
++                .resolve()
++                .await
++                .map_err(js_err)?
++                .write(&mut config)
++                .map_err(js_err)?;
 +        }
 +        if changed {
-+            self.set_config(&serde_json::to_string(&config).map_err(js_err)?)?;
++            self.replace_chart_config(config)?;
 +        }
 +        Ok(())
 +    }
 +
++    /// Complete the diagram label fit against the resident renderer.
++    /// Keep the document's fitted data range when other geometry already
++    /// extended it beyond the renderer's cached column statistics.
++    pub fn fit_host_feynman(&mut self, layers: &str, padding: f64) -> Result<(), JsValue> {
++        fn axes(
++            config: &renderer::Config,
++            layer: renderer::LayerRef,
++        ) -> (
++            &renderer::config::AxisOptions,
++            &renderer::config::AxisOptions,
++        ) {
++            let panel = match layer {
++                renderer::LayerRef::Subplot(index)
++                | renderer::LayerRef::SubplotOverlay(index, _) => &config.subplots[index].config,
++                _ => config,
++            };
++            let overlay = match layer {
++                renderer::LayerRef::Overlay(index)
++                | renderer::LayerRef::SubplotOverlay(_, index) => Some(index),
++                _ => None,
++            };
++            panel.scaling_axes(overlay)
++        }
++
++        let layers: Vec<renderer::LayerRef> = serde_json::from_str(layers).map_err(js_err)?;
++        let mut chart = Chart::as_given(self.chart_config()?.clone());
++        let mut dimensions = renderer::FitAxes::ALL;
++        dimensions.z = false;
++        for layer in layers {
++            let scope = renderer::FitScope::new(layer).with_axes(dimensions);
++            let fitted = self
++                .renderer
++                .fit_config_scoped(chart.config(), self.chart_series()?, padding, &scope)
++                .map_err(js_err)?;
++            let (old_x, old_y) = axes(chart.config(), layer);
++            let (new_x, new_y) = axes(&fitted, layer);
++            let widen = |old: &renderer::config::AxisOptions,
++                         new: &renderer::config::AxisOptions| {
++                let (min, max) = (old.min.min(new.min), old.max.max(new.max));
++                if min == old.min && max == old.max {
++                    renderer::FitExtent::EMPTY
++                } else {
++                    renderer::FitExtent {
++                        min,
++                        max,
++                        min_positive: None,
++                    }
++                }
++            };
++            chart.auto_fit_layer_extent(layer, &widen(old_x, new_x), &widen(old_y, new_y), 0.0);
++        }
++        self.replace_chart_config(chart.config().clone())
++    }
++
 +    /// Host fence: does not borrow the chart while GPU work completes.
-+    pub fn gpu_ready(&self) -> js_sys::Promise { self.streaming_gpu_ready() }
++    pub fn gpu_ready(&self) -> js_sys::Promise {
++        self.streaming_gpu_ready()
++    }
 +
 +    /// Refresh renderer-owned annotation geometry without submitting a frame.
 +    pub fn prepare_interaction(&mut self) -> Result<(), JsValue> {
 +        let (config, panel_rect, _) = self.display_config()?;
 +        let chart = Chart::new(config.into_owned());
-+        self.renderer.refresh_annotations(&mut self.view, &chart, panel_rect, self.selected_annotation).map_err(js_err)?;
++        self.renderer
++            .refresh_annotations(
++                &mut self.view,
++                &chart,
++                panel_rect,
++                renderer::AnnotationRefresh::new().with_selected(self.selected_annotation),
++            )
++            .map_err(js_err)?;
 +        self.redraw_pending = true;
 +        Ok(())
 +    }
@@ -352,28 +541,32 @@ index d2694ee8..e1847d7c 100644
      /// dirty. A clean rAF tick returns before touching the pool or surface.
      pub fn frame(&mut self) -> Result<(), JsValue> {
 diff --git a/crates/web/src/web/chart/state.rs b/crates/web/src/web/chart/state.rs
-index 77569392..7eec326f 100644
+index 220675cb..f934d69c 100644
 --- a/crates/web/src/web/chart/state.rs
 +++ b/crates/web/src/web/chart/state.rs
-@@ -111,6 +111,12 @@ impl FiggyChart {
+@@ -134,6 +134,13 @@ impl FiggyChart {
          &mut self,
          mut series: Vec<SeriesConfig>,
      ) -> Result<(), JsValue> {
-+        // Keep authored automatic coordinates in the renderer document.
-+        // Geometry and hit tests resolve them when needed.
 +        if self.monotonic.is_none() {
-+            self.renderer.set_chart_series(self.chart_id, series).map_err(js_err)?;
++            self.renderer
++                .chart_mut(self.chart_id)
++                .and_then(|mut chart| chart.set_series(series))
++                .map_err(js_err)?;
 +            return self.sync_hitmap();
 +        }
          place_feynman_vertices(&mut series)?;
          match self.monotonic {
              Some(id) => self
-@@ -129,6 +135,10 @@ impl FiggyChart {
-         config: renderer::Config,
+@@ -156,6 +163,13 @@ impl FiggyChart {
          mut series: Vec<SeriesConfig>,
      ) -> Result<(), JsValue> {
+         crate::web::fill_annotation_ids(&mut config.annotations.items);
 +        if self.monotonic.is_none() {
-+            self.renderer.set_chart_state(self.chart_id, config, series).map_err(js_err)?;
++            self.renderer
++                .chart_mut(self.chart_id)
++                .and_then(|mut chart| chart.set_state(config, series))
++                .map_err(js_err)?;
 +            return self.sync_hitmap();
 +        }
          place_feynman_vertices(&mut series)?;

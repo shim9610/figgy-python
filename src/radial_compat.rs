@@ -99,22 +99,22 @@ impl Decorations {
     }
 }
 pub(super) fn hit_test_layer(
-    annotations: &renderer::annotation::BoundedAnnotationFrame,
+    annotations: &renderer::BoundedAnnotationFrame,
     layer: renderer::LayerRef,
     map: &Decorations,
     p: [f32; 2],
-) -> Option<renderer::annotation::LayerHit> {
+) -> Option<renderer::LayerHit> {
     if layer == renderer::LayerRef::Annotations {
         let a = annotations.annotations();
         if let Some(hit) = a.hit_test(p) {
-            return Some(renderer::annotation::LayerHit::Annotation {
+            return Some(renderer::LayerHit::Annotation {
                 index: a.element(hit)?.index,
                 id: hit,
             });
         }
     }
     map.hit_test(&map.chart.decorations, p)
-        .map(renderer::annotation::LayerHit::Element)
+        .map(renderer::LayerHit::Element)
 }
 
 /// Paths follow the renderer's ring order, including zero-valued nodes.

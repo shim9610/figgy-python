@@ -1,7 +1,7 @@
 //! GPU-free document model for a browser-owned resident renderer.
 use super::*;
 
-type AxisExtent = renderer::chart::FitExtent;
+type AxisExtent = renderer::FitExtent;
 type ExtentInput = (f64, f64, Option<f64>);
 struct PairedExtents {
     points: [AxisExtent; 2],
@@ -21,14 +21,14 @@ pub struct NotebookFigure {
     document: Option<bounded::DocumentChart>,
     chart: Chart,
     series: Vec<SeriesConfig>,
-    columns: HashMap<String, renderer::chart::FitExtent>,
+    columns: HashMap<String, renderer::FitExtent>,
     column_lengths: HashMap<String, usize>,
     range_endpoints: HashMap<String, (bool, Py<PyBytes>)>,
-    edge_samples: HashMap<String, renderer::chart::FitExtent>,
-    center_cells: HashMap<String, renderer::chart::FitExtent>,
+    edge_samples: HashMap<String, renderer::FitExtent>,
+    center_cells: HashMap<String, renderer::FitExtent>,
     revision: u64,
     history: edit_history::History,
-    fit_extents: HashMap<String, [renderer::chart::FitExtent; 2]>,
+    fit_extents: HashMap<String, [renderer::FitExtent; 2]>,
     paired_extents: HashMap<String, HashMap<String, PairedExtents>>,
     errorbar_extents: HashMap<String, ErrorbarExtents>,
 }
@@ -124,7 +124,7 @@ impl NotebookFigure {
         if self.columns.contains_key(id) {
             return Err(invalid("resource ID already exists"));
         }
-        let extent = renderer::chart::FitExtent {
+        let extent = renderer::FitExtent {
             min,
             max,
             min_positive: (min > 0.).then_some(min),
@@ -439,7 +439,7 @@ impl NotebookFigure {
         self.history.finish(state, self.revision);
         Ok(())
     }
-    fn join_radius_fit_edit(&mut self, base: u64, middle: u64) {
+    fn join_renderer_fit_edit(&mut self, base: u64, middle: u64) {
         self.history.join_adjacent(base, middle, self.revision);
     }
     fn undo(&mut self) -> PyResult<()> {
@@ -564,11 +564,11 @@ impl NotebookFigure {
                     self.columns
                         .get(&s.x_column)
                         .copied()
-                        .unwrap_or(renderer::chart::FitExtent::EMPTY),
+                        .unwrap_or(renderer::FitExtent::EMPTY),
                     self.columns
                         .get(&s.y_column)
                         .copied()
-                        .unwrap_or(renderer::chart::FitExtent::EMPTY),
+                        .unwrap_or(renderer::FitExtent::EMPTY),
                 ]
             });
             // Category/box fits follow the public chart.rs statistics policy.
@@ -579,19 +579,15 @@ impl NotebookFigure {
                 let layer = cfg.layer_of_series(&s.series_id);
                 let groups = cfg.bar_groups_of(layer);
                 let horizontal = groups.direction == CategoryBarDirection::Horizontal;
-                let zero = renderer::chart::FitExtent::point(0.);
+                let zero = renderer::FitExtent::point(0.);
                 let mut value = zero;
                 match groups.mode {
                     CategoryBarMode::PercentStacked => {
-                        value.union(&renderer::chart::FitExtent::point(100.));
+                        value.union(&renderer::FitExtent::point(100.));
                     }
                     CategoryBarMode::Grouped => {
                         let id = if horizontal { &s.x_column } else { &s.y_column };
-                        value.union(
-                            self.columns
-                                .get(id)
-                                .unwrap_or(&renderer::chart::FitExtent::EMPTY),
-                        );
+                        value.union(self.columns.get(id).unwrap_or(&renderer::FitExtent::EMPTY));
                     }
                     CategoryBarMode::Stacked => {
                         for member in self.series.iter().filter(|v| {
@@ -619,9 +615,9 @@ impl NotebookFigure {
                     }
                 }
                 [a, b] = if horizontal {
-                    [value, renderer::chart::FitExtent::EMPTY]
+                    [value, renderer::FitExtent::EMPTY]
                 } else {
-                    [renderer::chart::FitExtent::EMPTY, value]
+                    [renderer::FitExtent::EMPTY, value]
                 };
             } else if s.render_type.box_plot().is_some() {
                 let value = if a.min != 0. || a.max != 0. { a } else { b };
@@ -631,14 +627,14 @@ impl NotebookFigure {
                     .direction
                     == renderer::CategoryBarDirection::Horizontal;
                 [a, b] = if horizontal {
-                    [value, renderer::chart::FitExtent::EMPTY]
+                    [value, renderer::FitExtent::EMPTY]
                 } else {
-                    [renderer::chart::FitExtent::EMPTY, value]
+                    [renderer::FitExtent::EMPTY, value]
                 };
             }
             // Use the renderer's fit-domain classification for every matrix
             // family, including SSOT shading changes after transfer release.
-            use renderer::gpu_extent::{GpuFieldExtentMode, GpuSeriesFitMode};
+            use renderer::{GpuFieldExtentMode, GpuSeriesFitMode};
             if let Some(GpuSeriesFitMode::Field(mode)) =
                 GpuSeriesFitMode::from_render_type(&s.render_type)
             {
@@ -660,7 +656,7 @@ impl NotebookFigure {
                 bar,
             }) = &s.render_type
             {
-                let base = renderer::chart::FitExtent {
+                let base = renderer::FitExtent {
                     min: bar.baseline,
                     max: bar.baseline,
                     min_positive: (bar.baseline > 0.).then_some(bar.baseline),
@@ -676,13 +672,11 @@ impl NotebookFigure {
             }
             if let renderer::DataRenderType::Feynman(diagram) = &s.render_type {
                 for [x, y] in diagram.positions().map_err(invalid)? {
-                    a.union(&renderer::chart::FitExtent::point(x));
-                    b.union(&renderer::chart::FitExtent::point(y));
+                    a.union(&renderer::FitExtent::point(x));
+                    b.union(&renderer::FitExtent::point(y));
                 }
             }
-            if fit_exits {
-                b.union(&document_fit::energy_extent(s, &self.series));
-            }
+            b.union(&document_fit::energy_extent(s, &self.series));
             extents.push([a, b]);
         }
         let mut fitted = document_fit::fit(
@@ -726,8 +720,8 @@ impl NotebookFigure {
         json!({"backend":"webgpu","kernel_gpu":false,"columns":self.columns.len(),"allocation_mode":"resident","revision":self.revision,"rgba_readbacks":0,"png_encodes":0}).to_string()
     }
 }
-fn edge_sample_extent<T: Number>(a: &[T]) -> renderer::chart::FitExtent {
-    let mut ext = renderer::chart::FitExtent::EMPTY;
+fn edge_sample_extent<T: Number>(a: &[T]) -> renderer::FitExtent {
+    let mut ext = renderer::FitExtent::EMPTY;
     for pair in a.windows(2) {
         let value = (pair[0].f64() + pair[1].f64()) * 0.5;
         if value.is_finite() {
@@ -759,9 +753,9 @@ fn fit_extent(input: Option<ExtentInput>) -> PyResult<AxisExtent> {
     })
 }
 
-fn center_cell_extent<T: Number>(a: &[T]) -> renderer::chart::FitExtent {
+fn center_cell_extent<T: Number>(a: &[T]) -> renderer::FitExtent {
     if a.len() < 2 {
-        return renderer::chart::FitExtent::EMPTY;
+        return renderer::FitExtent::EMPTY;
     }
     let mut result = edge_sample_extent(a);
     let last = a.len() - 1;
@@ -780,8 +774,8 @@ fn center_cell_extent<T: Number>(a: &[T]) -> renderer::chart::FitExtent {
     result
 }
 
-fn extent<T: Number>(a: &[T], allow_missing: bool) -> PyResult<renderer::chart::FitExtent> {
-    let mut ext = renderer::chart::FitExtent::EMPTY;
+fn extent<T: Number>(a: &[T], allow_missing: bool) -> PyResult<renderer::FitExtent> {
+    let mut ext = renderer::FitExtent::EMPTY;
     for (index, n) in a.iter().enumerate() {
         let v = n.f64();
         if v.is_finite() {
@@ -851,7 +845,7 @@ impl NotebookFigure {
     }
 
     fn fit_extra_axes(&self, config: &mut Config, padding: f64, active_only: bool) {
-        use renderer::chart::FitExtent;
+        use renderer::FitExtent;
         use renderer::data_config::{VectorComponents, VectorScale};
         let original = config.clone();
         let axis_fit = |axis: &renderer::config::AxisOptions, extent: &FitExtent| {

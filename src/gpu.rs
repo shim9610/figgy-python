@@ -89,7 +89,10 @@ impl GpuContext {
         while let Some((chart, columns)) = jobs.next() {
             let removed = (|| {
                 if renderer.chart_order().contains(&chart) {
-                    renderer.remove_chart(chart).map_err(runtime)?;
+                    renderer
+                        .chart_mut(chart)
+                        .and_then(|chart| chart.remove())
+                        .map_err(runtime)?;
                 }
                 for id in &columns {
                     remove_resource(renderer, id).map_err(runtime)?;
@@ -172,6 +175,7 @@ fn selection_series(reference: &mut renderer::config::PickedDataRef) -> &mut Str
         | R::FeynmanVertex { series_id, .. }
         | R::FeynmanPropagator { series_id, .. }
         | R::FeynmanLabel { series_id, .. } => series_id,
+        _ => unreachable!("unknown pick kind"),
     }
 }
 

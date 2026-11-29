@@ -1,5 +1,5 @@
 //! Read the same typed source bytes from the native and browser column pools.
-use renderer::{ColumnHandle, Renderer};
+use renderer::ColumnHandle;
 
 pub(super) enum Encoding {
     Float32,
@@ -17,9 +17,9 @@ impl Encoding {
         }
     }
 
-    pub(super) fn encode(&self, pairs: &[u8], output: &mut Vec<u8>) {
+    pub(super) fn encode(&self, pairs: &[[u8; 8]], output: &mut Vec<u8>) {
         if matches!(self, Self::Float64) {
-            output.extend(pairs.chunks_exact(8).flat_map(|pair| {
+            output.extend(pairs.iter().flat_map(|pair| {
                 let hi = f32::from_le_bytes(pair[..4].try_into().unwrap());
                 let lo = f32::from_le_bytes(pair[4..].try_into().unwrap());
                 let value = if lo == 0.0 {
@@ -31,44 +31,14 @@ impl Encoding {
             }));
             return;
         }
-        output.extend(pairs.chunks_exact(8).flat_map(|p| p[..4].iter().copied()));
+        output.extend(pairs.iter().flat_map(|p| p[..4].iter().copied()));
     }
 }
 
-pub(super) fn pair_bytes(handle: ColumnHandle) -> u64 {
-    handle.len_values as u64 * 8
-}
-
-pub(super) fn copy_sources(
-    renderer: &Renderer,
-    handles: impl Iterator<Item = ColumnHandle> + Clone,
-) -> Option<wgpu::Buffer> {
-    let size = handles.clone().map(pair_bytes).sum();
-    if size == 0 {
-        return None;
-    }
-    let device = renderer.device();
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("figgy project sources"),
-        size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut offset = 0;
-    for handle in handles {
-        let size = pair_bytes(handle);
-        if size != 0 {
-            encoder.copy_buffer_to_buffer(
-                renderer.pool().buffer(),
-                handle.offset,
-                &readback,
-                offset,
-                size,
-            );
-            offset += size;
-        }
-    }
-    renderer.queue().submit([encoder.finish()]);
-    Some(readback)
+pub(super) fn source_reads(handle: ColumnHandle) -> impl Iterator<Item = std::ops::Range<usize>> {
+    const WORDS_PER_CHUNK: usize = 32 * 1024;
+    let len = handle.len_values();
+    (0..len)
+        .step_by(WORDS_PER_CHUNK)
+        .map(move |start| start..(start + WORDS_PER_CHUNK).min(len))
 }

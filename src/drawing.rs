@@ -1,6 +1,6 @@
 //! Transient drawing gestures; only a completed gesture enters the document.
 use super::*;
-use renderer::annotation::{
+use model::annotation::{
     AnchorKind, Annotation, AnnotationAxis, AnnotationKind, AnnotationSpace, ArrowStyle, PixelSpace,
 };
 

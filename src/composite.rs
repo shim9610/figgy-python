@@ -1,7 +1,7 @@
 //! Borrow NumPy buffers only for the duration of a composite GPU upload.
 use super::*;
 use pyo3::types::PyDict;
-use renderer::data::ColumnSource;
+use renderer::ColumnSource;
 enum Array<'py> {
     F32(PyReadonlyArray1<'py, f32>),
     F64(PyReadonlyArray1<'py, f64>),
@@ -158,13 +158,12 @@ impl FigureAccess<'_> {
         if self.data.document.is_some() {
             let area = self.data.chart.config().chart_area.0;
             let doc = self.document_renderer()?;
-            let (bounded::DocumentRenderer::Radial(r), bounded::DocumentChart::Radial(c)) =
-                (doc.renderer.as_mut().unwrap(), &doc.chart)
-            else {
-                return Err(invalid("legacy chart requires migration"));
-            };
-            let bytes = r
-                .export_bytes_blocking(c, (area.width, area.height), options, format)
+            let bytes = doc
+                .renderer
+                .as_mut()
+                .unwrap()
+                .radial(&doc.chart)?
+                .export_bytes_blocking((area.width, area.height), options, format)
                 .map_err(runtime)?;
             return self.physical_export(bytes, format);
         }

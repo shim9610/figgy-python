@@ -81,7 +81,7 @@ def preserve_data(source, destination):
                 body[key] = _records(
                     body.get(key, []),
                     old_body.get(key, []),
-                    visual=("label", "label_offset", "x_offset", "color") if key == "transitions"
+                    visual=("label", "label_offset", "x_offset", "color", "width_px") if key == "transitions"
                     else ("label", "label_offset", "x_offset"),
                     topology=("column", "lower", "upper", "first", "last"),
                 )

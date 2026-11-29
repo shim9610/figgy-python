@@ -24,10 +24,7 @@ impl FigureAccess<'_> {
         samples: &[(String, usize)],
         indices: bool,
     ) -> PyResult<Vec<f64>> {
-        if samples.is_empty() {
-            return Ok(Vec::new());
-        }
-        let offsets = samples
+        let reads = samples
             .iter()
             .map(|(column, index)| {
                 let handle = self
@@ -35,55 +32,35 @@ impl FigureAccess<'_> {
                     .pool()
                     .handle_for(column)
                     .ok_or_else(|| invalid("selected column no longer exists"))?;
-                if *index >= handle.len_values {
-                    return Err(invalid("selected index is outside the column"));
-                }
-                Ok(handle.offset + *index as u64 * 8)
+                Ok((handle, *index))
             })
             .collect::<PyResult<Vec<_>>>()?;
-        let buffer = self
-            .renderer
-            .device()
-            .create_buffer(&wgpu::BufferDescriptor {
-                label: Some("figgy selected values"),
-                size: offsets.len() as u64 * 8,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-        let mut encoder = self
-            .renderer
-            .device()
-            .create_command_encoder(&Default::default());
-        for (index, offset) in offsets.iter().enumerate() {
-            encoder.copy_buffer_to_buffer(
-                self.renderer.pool().buffer(),
-                *offset,
-                &buffer,
-                index as u64 * 8,
-                8,
-            );
+        self.read_gpu_handles(&reads, indices)
+    }
+
+    pub(super) fn read_gpu_handles(
+        &mut self,
+        reads: &[(renderer::ColumnHandle, usize)],
+        indices: bool,
+    ) -> PyResult<Vec<f64>> {
+        if reads.is_empty() {
+            return Ok(Vec::new());
         }
-        self.renderer.queue().submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        self.renderer.wait_idle().map_err(runtime)?;
-        rx.recv().map_err(runtime)?.map_err(runtime)?;
-        let mapped = slice.get_mapped_range().map_err(runtime)?;
-        let values = mapped
-            .chunks_exact(8)
-            .map(|p| {
+        let words = self
+            .renderer
+            .read_column_words_blocking(reads)
+            .map_err(runtime)?;
+        let values = words
+            .iter()
+            .map(|word| {
                 if indices {
-                    return u32::from_le_bytes(p[..4].try_into().unwrap()) as f64;
+                    u32::from_le_bytes(word[..4].try_into().unwrap()) as f64
+                } else {
+                    f32::from_le_bytes(word[..4].try_into().unwrap()) as f64
+                        + f32::from_le_bytes(word[4..].try_into().unwrap()) as f64
                 }
-                f32::from_le_bytes(p[..4].try_into().unwrap()) as f64
-                    + f32::from_le_bytes(p[4..].try_into().unwrap()) as f64
             })
             .collect();
-        drop(mapped);
-        buffer.unmap();
         self.data.selection_value_readbacks += 1;
         Ok(values)
     }
@@ -272,13 +249,15 @@ impl FigureAccess<'_> {
         {
             let changed = self
                 .renderer
-                .step_chart_selection(self.data.chart_id, dx, dy)
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut chart| chart.step_selection(dx, dy))
                 .map_err(runtime)?;
             if changed {
                 let next = gpu::local_config(
                     self.data.figure_id,
                     self.renderer
-                        .chart_config(self.data.chart_id)
+                        .chart(self.data.chart_id)
+                        .map(|chart| chart.config())
                         .map_err(runtime)?,
                 );
                 self.commit_config(next)?;

@@ -4,8 +4,8 @@ This development integration awaits the official upstream 0.19 release and final
 package pinning. See the [migration validation](RENDERER_019_AUDIT.md).
 
 The native extension and bundled WebAssembly module use the same upstream
-[beta.3 release commit](https://github.com/shim9610/figgy/commit/8c955cd62fa4fec660c55033e058b4eb0dadaaf6)
-for renderer `0.19.0-beta.3` and model `0.13.0-beta.3`. Settings identify this
+[beta.4 merge commit](https://github.com/shim9610/figgy/commit/b1e0548c30b968647cfb2c8da82661bc9137364c)
+for renderer `0.19.0-beta.4` and model `0.13.0-beta.4`. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`
 when changing the pin.
 
@@ -208,13 +208,17 @@ renderer model units. `vertex.set_position(None)` and `propagator.set_bend(None)
 restore renderer placement and automatic bends. `set_momentum(None)` clears a
 propagator momentum arrow. `get_position()` returns the
 stored override or `None`; it does not calculate a provisional layout.
+Feynman diagrams use numeric X axes. Use separate subplots when placing
+one beside a Grotrian diagram, whose X axis contains categories.
+After changing a Feynman vertex, use `ax.fit()` to include the labels in
+the fitted limits. For WebGPU, await `fig.sync()` in the displayed notebook.
 
-Individual propagators support stroke overrides. Use
-`levels.transition("line-id").set_color("red")` for one energy transition and
+Individual propagators and transitions support stroke overrides. Use
+`levels.transition("line-id").set_style(color="red", linewidth=2)` for one energy transition and
 `levels.set_wavelength_colors("angstrom")` to use wavelength colors across
 the diagram. Pass the unit used by the source wavelengths. The editor can
-enable either color mode and change its settings. Transition line widths use
-the diagram's series style.
+enable either color mode and override a transition width.
+Pass `linewidth=None` to inherit the diagram's transition width again.
 
 Pass `wavelength_labels={"unit": "nm", "decimals": 1}` to `energy_levels`
 to display the stored wavelengths of transitions that have no explicit label.

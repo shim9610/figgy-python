@@ -444,7 +444,6 @@ pub(super) fn object_outline_json(settings: &str) -> PyResult<String> {
 /// Host range controls use the renderer's public tick planner. This contains no
 /// geometry/rendering and never constructs a GPU in a notebook kernel.
 pub(super) fn bounded_view(settings: &Settings) -> Option<Value> {
-    use renderer::config::{AxisOptions, AxisScale};
     let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
     let (explicit, axis, radar, spacing) = if let Some(chart) = &settings.boxplot {
         for v in chart.series.iter().flat_map(|s| s.values.iter().flatten()) {
@@ -460,7 +459,7 @@ pub(super) fn bounded_view(settings: &Settings) -> Option<Value> {
         }
         (
             chart.value_range,
-            if chart.direction == renderer::boxplot::BoxPlotDirection::Horizontal {
+            if chart.direction == model::legacy::BoxPlotDirection::Horizontal {
                 "x"
             } else {
                 "y"
@@ -494,7 +493,8 @@ pub(super) fn bounded_view(settings: &Settings) -> Option<Value> {
             if high <= low {
                 high = low + 1.;
             }
-            let plan = AxisOptions::compute_nice_ticks(AxisScale::Linear, low, high, 5).ok()?;
+            let mut plan = Config::default().left_y;
+            plan.auto_ticks(low, high, 5).ok()?;
             let spacing = spacing.unwrap_or(plan.major_spacing);
             let min = (low / spacing).floor() * spacing;
             let max = (high / spacing).ceil() * spacing;
@@ -516,8 +516,8 @@ pub(super) fn bounded_view(settings: &Settings) -> Option<Value> {
                 b += delta;
             }
             let pad = (b - a) * 0.1;
-            let plan =
-                AxisOptions::compute_nice_ticks(AxisScale::Linear, a - pad, b + pad, 5).ok()?;
+            let mut plan = Config::default().left_y;
+            plan.auto_ticks(a - pad, b + pad, 5).ok()?;
             [plan.min * unit, plan.max * unit]
         }
     };

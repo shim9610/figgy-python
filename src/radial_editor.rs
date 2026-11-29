@@ -1,7 +1,7 @@
 #![allow(deprecated)]
 //! Controls for upstream radial materials and global Cartesian draw styles.
 use super::*;
-use renderer::radial::*;
+use renderer::{RadialKind, RadialLabels};
 
 impl Editor {
     pub(super) fn draw_style_menu(&mut self, ui: &mut egui::Ui, c: &mut FigureAccess<'_>) {
@@ -23,14 +23,9 @@ impl Editor {
                         DrawStyle::Constellation(Default::default()),
                     ),
                 ] {
-                    let allowed = validate_draw_style(
-                        &Config {
-                            draw_style: mode,
-                            ..cfg.clone()
-                        },
-                        &c.data.series,
-                    )
-                    .is_ok();
+                    let mut candidate = cfg.clone();
+                    candidate.draw_style = mode;
+                    let allowed = validate_draw_style(&candidate, &c.data.series).is_ok();
                     let same =
                         std::mem::discriminant(&cfg.draw_style) == std::mem::discriminant(&mode);
                     let response = ui.add_enabled(allowed, egui::Button::new(name).selected(same));

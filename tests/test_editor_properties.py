@@ -697,7 +697,7 @@ def test_native_rose_fits_optional_radius_labels_and_preserves_explicit_format()
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
-def test_transition_color_and_wavelength_controls_start_disabled(backend):
+def test_transition_stroke_and_wavelength_controls_start_inherited(backend):
     with fg.Figure(backend=backend) as fig:
         diagram = fig.axes[0].energy_levels(
             [{'id': 'g', 'column': 'S', 'energy': 0}, {'id': 'e', 'column': 'P', 'energy': 3}],
@@ -705,10 +705,19 @@ def test_transition_color_and_wavelength_controls_start_disabled(backend):
             id='spectra',
         )
         transition = diagram.transition('t')
-        transition.set_color('red')
+        transition.set_style(color='red', linewidth=3)
         assert transition.get()['color']['r'] == 1
+        assert transition.get()['width_px'] == pytest.approx(3 * fig.dpi / 72)
         transition.reset_style()
-        assert 'color' not in transition.get()
+        assert {'color', 'width_px'}.isdisjoint(transition.get())
+        prefix = 'Appearance/transitions/0/width_px'
+        edit(fig, 'spectra', prefix + '/enabled', True)
+        width = transition.get()['width_px']
+        assert width == fig.get_settings()['series'][0]['render_type']['EnergyLevels']['style']['transition']['width']
+        edit(fig, 'spectra', prefix, 7.5)
+        assert transition.get()['width_px'] == 7.5
+        edit(fig, 'spectra', prefix + '/enabled', False)
+        assert 'width_px' not in transition.get()
         diagram.set_wavelength_colors('angstrom')
         body = fig.get_settings()['series'][0]['render_type']['EnergyLevels']
         assert body['style']['transition']['color_by_wavelength']['unit'] == 'Angstrom'

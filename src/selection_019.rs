@@ -136,17 +136,15 @@ impl FigureAccess<'_> {
                         .iter()
                         .enumerate()
                         .filter_map(|(i, (name, _))| {
-                            record.slot().fields[i]
-                                .as_ref()
-                                .map(|id| (*name, id.clone()))
+                            record.field_at(i).map(|handle| (*name, handle))
                         })
                         .collect::<Vec<_>>();
                     let samples = fields
                         .iter()
-                        .map(|(_, id)| (id.clone(), *bin_index))
+                        .map(|(_, handle)| (*handle, *bin_index))
                         .collect::<Vec<_>>();
                     for ((name, _), value) in
-                        fields.iter().zip(self.read_gpu_samples(&samples, false)?)
+                        fields.iter().zip(self.read_gpu_handles(&samples, false)?)
                     {
                         result[*name] = json!(value);
                     }
@@ -201,10 +199,10 @@ impl FigureAccess<'_> {
                 result["index"] = json!(category_index);
                 if let Some(part) = part {
                     let key = match part {
-                        renderer::energy_levels::LabelPart::Level => "levels",
-                        renderer::energy_levels::LabelPart::Transition => "transitions",
-                        renderer::energy_levels::LabelPart::Limit => "limits",
-                        renderer::energy_levels::LabelPart::Band => "bands",
+                        model::energy_levels::LabelPart::Level => "levels",
+                        model::energy_levels::LabelPart::Transition => "transitions",
+                        model::energy_levels::LabelPart::Limit => "limits",
+                        model::energy_levels::LabelPart::Band => "bands",
                     };
                     result["part"] = json!(part);
                     result["record"] = body[key][*category_index].clone();
@@ -266,20 +264,16 @@ impl FigureAccess<'_> {
                     .renderer
                     .pool()
                     .triangles(&gpu::column_id(self.data.figure_id, &mesh.triangles))
-                    .ok_or_else(|| invalid("selected triangles no longer exist"))?
-                    .slot()
-                    .indices
-                    .clone();
+                    .and_then(|mesh| mesh.indices())
+                    .ok_or_else(|| invalid("selected triangles no longer exist"))?;
                 let first = triangle_index
                     .checked_mul(3)
                     .ok_or_else(|| invalid("triangle index is out of range"))?;
                 first
                     .checked_add(2)
                     .ok_or_else(|| invalid("triangle index is out of range"))?;
-                let corners = self.read_gpu_samples(
-                    &(0..3)
-                        .map(|i| (member.clone(), first + i))
-                        .collect::<Vec<_>>(),
+                let corners = self.read_gpu_handles(
+                    &(0..3).map(|i| (member, first + i)).collect::<Vec<_>>(),
                     true,
                 )?;
                 result["index"] = json!(triangle_index);
@@ -301,7 +295,7 @@ impl FigureAccess<'_> {
                     }
                 }
                 result["at"] = json!(mesh.values.at);
-                if mesh.values.at == renderer::tri_mesh::MeshValueLocation::Faces {
+                if mesh.values.at == model::tri_mesh::MeshValueLocation::Faces {
                     result["value"] = json!(
                         self.read_samples(&[(mesh.values.column.clone(), *triangle_index)])?[0]
                     );

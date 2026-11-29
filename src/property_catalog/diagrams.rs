@@ -5,11 +5,11 @@ pub(super) fn expanded(kind: &str, body: &Value, rich: &Value) -> Value {
     let mut out = body.clone();
     let defaults = match kind {
         "EnergyLevels" => {
-            let d = renderer::energy_levels::EnergyLevelSeries::default();
+            let d = model::energy_levels::EnergyLevelSeries::default();
             json!({"style": d.style, "show": d.show})
         }
         "Feynman" => {
-            let d = renderer::feynman::FeynmanSeries::default();
+            let d = model::feynman::FeynmanSeries::default();
             json!({"style": d.style, "layout": d.layout})
         }
         _ => return out,
@@ -36,7 +36,7 @@ pub(super) fn expanded(kind: &str, body: &Value, rich: &Value) -> Value {
     if kind == "EnergyLevels" && out["style"].get("wavelength_labels").is_none() {
         out["style"]["wavelength_labels"] = Value::Null;
     }
-    let momentum: renderer::feynman::MomentumArrow =
+    let momentum: model::feynman::MomentumArrow =
         serde_json::from_value(json!({"label": rich})).unwrap();
     let momentum_defaults = json!({"side":momentum.side,"reversed":momentum.reversed,"label_offset":momentum.label_offset});
     for list in [
@@ -50,7 +50,7 @@ pub(super) fn expanded(kind: &str, body: &Value, rich: &Value) -> Value {
         if let Some(rows) = out.get_mut(list).and_then(Value::as_array_mut) {
             for row in rows {
                 if kind == "Feynman" && list == "vertices" {
-                    let vertex: renderer::feynman::FeynmanVertex =
+                    let vertex: model::feynman::FeynmanVertex =
                         serde_json::from_value(json!({"id":row["id"]})).unwrap();
                     if row.get("role").is_none() {
                         row["role"] = json!(vertex.role);
@@ -74,8 +74,12 @@ pub(super) fn expanded(kind: &str, body: &Value, rich: &Value) -> Value {
                         fill(&mut row["momentum"], &momentum_defaults);
                     }
                 }
-                if kind == "EnergyLevels" && list == "transitions" && row.get("color").is_none() {
-                    row["color"] = Value::Null;
+                if kind == "EnergyLevels" && list == "transitions" {
+                    for key in ["color", "width_px"] {
+                        if row.get(key).is_none() {
+                            row[key] = Value::Null;
+                        }
+                    }
                 }
                 if row.get("label").is_none_or(Value::is_null) {
                     let mut label = rich.clone();
@@ -210,6 +214,7 @@ pub(super) fn fields(
     }
     if energy_optional(path) {
         let spectral = path.ends_with("/color_by_wavelength");
+        let width = path.ends_with("/width_px");
         field(
             out,
             json!(!value.is_null()),
@@ -218,6 +223,8 @@ pub(super) fn fields(
             &format!("{relative}/enabled"),
             if spectral {
                 "Color arrows by wavelength"
+            } else if width {
+                "Override transition width"
             } else {
                 "Override transition color"
             },
@@ -250,7 +257,11 @@ pub(super) fn fields(
                     path,
                     group,
                     relative,
-                    "Transition color",
+                    if width {
+                        "Transition width (px)"
+                    } else {
+                        "Transition color"
+                    },
                 );
             }
         }
@@ -350,17 +361,20 @@ fn energy_optional(path: &str) -> bool {
     path.ends_with("/EnergyLevels/style/transition/color_by_wavelength")
         || path
             .split_once("/EnergyLevels/transitions/")
-            .is_some_and(|(_, tail)| tail.split_once('/').is_some_and(|(_, key)| key == "color"))
+            .is_some_and(|(_, tail)| {
+                tail.split_once('/')
+                    .is_some_and(|(_, key)| matches!(key, "color" | "width_px"))
+            })
 }
 
 #[pyfunction]
 pub(crate) fn spectral_colors_json() -> PyResult<String> {
-    serde_json::to_string(&renderer::energy_levels::SpectralColors::default()).map_err(runtime)
+    serde_json::to_string(&model::energy_levels::SpectralColors::default()).map_err(runtime)
 }
 
 #[pyfunction]
 pub(crate) fn wavelength_labels_json() -> PyResult<String> {
-    serde_json::to_string(&renderer::energy_levels::WavelengthLabels::default()).map_err(runtime)
+    serde_json::to_string(&model::energy_levels::WavelengthLabels::default()).map_err(runtime)
 }
 
 pub(super) fn apply(
@@ -386,7 +400,7 @@ pub(super) fn apply(
         owner[key] = if !enabled {
             Value::Null
         } else if key == "wavelength_labels" {
-            json!(renderer::energy_levels::WavelengthLabels::default())
+            json!(model::energy_levels::WavelengthLabels::default())
         } else {
             json!(2)
         };
@@ -401,20 +415,20 @@ pub(super) fn apply(
         {
             Value::Null
         } else if key == "color_by_wavelength" {
-            json!(renderer::energy_levels::SpectralColors::default())
+            json!(model::energy_levels::SpectralColors::default())
         } else {
             let (root, _) = field.path.split_once("/transitions/").unwrap();
+            let style = model::energy_levels::EnergyLevelSeries::default()
+                .style
+                .transition;
+            let (style_key, default) = match key {
+                "width_px" => ("width", json!(style.width)),
+                _ => ("color", json!(style.color)),
+            };
             state
-                .pointer(&format!("{root}/style/transition/color"))
+                .pointer(&format!("{root}/style/transition/{style_key}"))
                 .cloned()
-                .unwrap_or_else(|| {
-                    json!(
-                        renderer::energy_levels::EnergyLevelSeries::default()
-                            .style
-                            .transition
-                            .color
-                    )
-                })
+                .unwrap_or(default)
         };
         state
             .pointer_mut(parent)
@@ -430,7 +444,7 @@ pub(super) fn apply(
     if !marker && !enabled {
         return Ok(false);
     }
-    let style = renderer::feynman::FeynmanSeries::default().style;
+    let style = model::feynman::FeynmanSeries::default().style;
     let next = if marker {
         match value
             .as_str()
@@ -452,7 +466,7 @@ pub(super) fn apply(
             .clone();
         rich["segments"] = json!([]);
         serde_json::to_value(
-            serde_json::from_value::<renderer::feynman::MomentumArrow>(json!({"label":rich}))
+            serde_json::from_value::<model::feynman::MomentumArrow>(json!({"label":rich}))
                 .map_err(runtime)?,
         )
         .map_err(runtime)?

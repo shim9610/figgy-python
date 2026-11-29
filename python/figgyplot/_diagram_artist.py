@@ -502,8 +502,6 @@ class DiagramElement:
     def set_style(self, *, color=..., linewidth=...):
         if self.collection not in ("propagators", "transitions"):
             raise AttributeError("stroke overrides require a transition or propagator")
-        if self.collection == "transitions" and linewidth is not ...:
-            raise AttributeError("transition widths belong to diagram.set_style()")
 
         def edit(row, body, tag):
             if color is not ...:
@@ -526,7 +524,7 @@ class DiagramElement:
         return self.set_style(linewidth=linewidth)
 
     def reset_style(self):
-        return self.set_color(None) if self.collection == "transitions" else self.set_style(color=None, linewidth=None)
+        return self.set_style(color=None, linewidth=None)
 
     def select(self, *, label=False):
         with self.artist.figure._lock:

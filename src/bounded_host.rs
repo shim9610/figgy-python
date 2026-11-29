@@ -9,7 +9,7 @@ pub(super) struct BoundedSurface {
     id: egui::TextureId,
     size: (u32, u32),
     frame: DocumentFrame,
-    annotations: Arc<renderer::annotation::BoundedAnnotationFrame>,
+    annotations: Arc<renderer::BoundedAnnotationFrame>,
 }
 
 impl SurfaceWindow {
@@ -287,7 +287,7 @@ impl SurfaceWindow {
                         if let Some(item) = self.editor.drawing.finish() {
                             if matches!(
                                 &item.kind,
-                                renderer::annotation::AnnotationKind::Text { .. }
+                                model::annotation::AnnotationKind::Text { .. }
                             ) {
                                 self.editor.begin_inline_text(item, false);
                                 ctx.request_repaint();
@@ -320,7 +320,7 @@ impl SurfaceWindow {
                     let text = chart.annotations().visible.then(|| {
                         let map = surface.annotations.annotations();
                         let index = map.element(map.hit_test(point)?)?.index;
-                        matches!(chart.annotations().items[index].kind, renderer::annotation::AnnotationKind::Text { .. })
+                        matches!(chart.annotations().items[index].kind, model::annotation::AnnotationKind::Text { .. })
                             .then_some(renderer::DecorationId::Annotation(index))
                     }).flatten();
                     let key = if let Some(text) = text { text } else { match crate::radial_compat::hit_test_layer(&surface.annotations,
@@ -328,10 +328,10 @@ impl SurfaceWindow {
                         map,
                         point,
                     )? {
-                        renderer::annotation::LayerHit::Annotation { index, .. } => {
+                        renderer::LayerHit::Annotation { index, .. } => {
                             renderer::DecorationId::Annotation(index)
                         }
-                        renderer::annotation::LayerHit::Element(id) => map.element(id)?.id.clone(),
+                        renderer::LayerHit::Element(id) => map.element(id)?.id.clone(),
                     }};
                     if key == renderer::DecorationId::DataArea
                         && !self.editor.edit_area
@@ -346,7 +346,7 @@ impl SurfaceWindow {
                     && let Some(p) = response.interact_pointer_pos()
                     && let Some(id) = surface.annotations.annotations().hit_test(to_local(p))
                     && let Some(item) = surface.annotations.annotations().element(id)
-                    && matches!(chart.annotations().items[item.index].kind, renderer::annotation::AnnotationKind::Text { .. })
+                    && matches!(chart.annotations().items[item.index].kind, model::annotation::AnnotationKind::Text { .. })
                 {
                     self.editor.begin_inline_text(chart.annotations().items[item.index].clone(), true);
                     ctx.request_repaint();
@@ -478,7 +478,7 @@ impl SurfaceWindow {
                     if response.clicked() {
                         let chart = &c.data.document.as_ref().unwrap().chart;
                         let text = matches!(chart.decorations().selected,
-                            Some(renderer::DecorationId::Annotation(index)) if matches!(chart.annotations().items[index].kind, renderer::annotation::AnnotationKind::Text { .. }));
+                            Some(renderer::DecorationId::Annotation(index)) if matches!(chart.annotations().items[index].kind, model::annotation::AnnotationKind::Text { .. }));
                         self.editor.inspector_open |= !text && (!chart.selected_json().is_null()
                             || chart.decorations().selected.is_some());
                     }
@@ -548,7 +548,7 @@ impl SurfaceWindow {
             .renderer
             .device()
             .create_command_encoder(&Default::default());
-        let radial = self.bounded_surface.as_ref().unwrap();
+        let radial = self.bounded_surface.as_mut().unwrap();
         let radial_view = radial.texture.create_view(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

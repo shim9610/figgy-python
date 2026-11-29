@@ -8,11 +8,10 @@ use pyo3::{
     types::PyBytes,
 };
 use renderer::{
-    Chart, ChartId, Color, Config, CpuTextMeasure, GpuPickRequest, HitId, HitMap, Renderer,
-    RendererDevice, Selectable, SeriesConfig,
-    data::{ColumnPairWriter, HiLoColumnSource, split_f64_to_f32_pair},
-    data_render::create_instance,
-    default, encode_png,
+    Chart, ChartId, Color, ColumnPairWriter, Config, CpuTextMeasure, GpuPickRequest,
+    HiLoColumnSource, HitId, HitMap, Renderer, RendererDevice, Selectable, SeriesConfig, default,
+    encode_png,
+    gpu::create_instance,
     layout::{ChartArea, Rect, Side},
     resize::ResizeHandle,
     select::{
@@ -20,6 +19,7 @@ use renderer::{
         ColorBarElement, ColorBarLabelElement, ColorBarTitleElement, DataAreaElement,
         LegendElement,
     },
+    split_f64_to_f32_pair,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -77,6 +77,7 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
         if let Some(obj) = value.as_object() {
             if obj.contains_key("chart_area") && obj.contains_key("bottom_x") {
                 const KEYS: &[&str] = &[
+                    "version",
                     "chart_area",
                     "top_x",
                     "bottom_x",
@@ -157,7 +158,7 @@ struct Settings {
     config: Config,
     series: Vec<SeriesConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    radial: Option<renderer::radial::RadialChart>,
+    radial: Option<renderer::RadialChart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     background: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -165,7 +166,7 @@ struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     boxplot: Option<renderer::boxplot::BoxPlotChart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    radar: Option<renderer::radar::RadarChart>,
+    radar: Option<renderer::RadarChart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     identity: Option<Value>,
 }
@@ -378,7 +379,11 @@ impl FigureAccess<'_> {
                     Chart::as_given(gpu::config(self.data.figure_id, self.data.chart.config()));
                 let view = self
                     .renderer
-                    .create_chart_view(&chart, chart.config().chart_area.0)
+                    .create_chart_view(
+                        &chart,
+                        chart.config().chart_area.0,
+                        renderer::ViewOptions::new(),
+                    )
                     .map_err(runtime)?;
                 self.note_render_warnings(view.render_warnings().to_vec());
             }
@@ -449,7 +454,11 @@ impl FigureAccess<'_> {
             });
             let view = self
                 .renderer
-                .create_chart_view(&chart, chart.config().chart_area.0)
+                .create_chart_view(
+                    &chart,
+                    chart.config().chart_area.0,
+                    renderer::ViewOptions::new(),
+                )
                 .map_err(runtime)?;
             self.data.target = Some(RenderTarget {
                 width: rect.width,
@@ -475,14 +484,22 @@ impl FigureAccess<'_> {
                     // IDs own sketch/star patterns across independent Figures.
                     style_spec.series_id = local.series_id.clone();
                     self.renderer
-                        .create_style_for_series_scaled(&style_spec, scale)
+                        .create_style_for_series(
+                            &style_spec,
+                            renderer::StyleOptions::new().with_display_scale(scale),
+                        )
                         .map_err(runtime)
                 })
                 .collect::<PyResult<Vec<_>>>()?;
         }
         if target.revision != self.data.revision {
             self.renderer
-                .refresh_axis(&mut target.view, &chart, chart.config().chart_area.0)
+                .refresh_axis(
+                    &mut target.view,
+                    &chart,
+                    chart.config().chart_area.0,
+                    renderer::AxisRefresh::new(),
+                )
                 .map_err(runtime)?;
             target.revision = self.data.revision;
         }
@@ -691,15 +708,15 @@ impl FigureAccess<'_> {
 fn positive_data_bounds(
     axis: &str,
     series: &[SeriesConfig],
-    geometry: impl Fn(&SeriesConfig) -> Option<renderer::chart::FitExtent>,
-    mut column: impl FnMut(&str) -> PyResult<renderer::chart::FitExtent>,
+    geometry: impl Fn(&SeriesConfig) -> Option<renderer::FitExtent>,
+    mut column: impl FnMut(&str) -> PyResult<renderer::FitExtent>,
 ) -> PyResult<(f64, f64)> {
     if !matches!(axis, "x" | "y" | "z" | "height") {
         return Err(invalid(
             "log bounds axis must be x, y, z (color), or height",
         ));
     }
-    let mut extent = renderer::chart::FitExtent::EMPTY;
+    let mut extent = renderer::FitExtent::EMPTY;
     for s in series {
         if let Some(drawn) = geometry(s) {
             extent.union(&drawn);
@@ -717,16 +734,14 @@ fn positive_data_bounds(
                         .map(|v| v.energy)
                         .chain(levels.limits.iter().map(|v| v.energy))
                     {
-                        extent.union(&renderer::chart::FitExtent::point(energy));
+                        extent.union(&renderer::FitExtent::point(energy));
                     }
                 }
             }
             if let Some(diagram) = s.render_type.feynman() {
                 if matches!(axis, "x" | "y") {
                     for at in diagram.positions().map_err(invalid)? {
-                        extent.union(&renderer::chart::FitExtent::point(
-                            at[usize::from(axis == "y")],
-                        ));
+                        extent.union(&renderer::FitExtent::point(at[usize::from(axis == "y")]));
                     }
                 }
             }
@@ -773,7 +788,7 @@ fn positive_data_bounds(
                 renderer::data_config::BarOrientation::Horizontal => "x",
             };
             if axis == dimension {
-                extent.union(&renderer::chart::FitExtent {
+                extent.union(&renderer::FitExtent {
                     min: bar.baseline,
                     max: bar.baseline,
                     min_positive: (bar.baseline > 0.).then_some(bar.baseline),
@@ -902,6 +917,7 @@ fn draw_style_specs(
         DrawStyle::Sketch(_) => SketchOptions::PARAM_SPECS,
         DrawStyle::Milkyway(_) => MilkywayOptions::PARAM_SPECS,
         DrawStyle::Constellation(_) => ConstellationOptions::PARAM_SPECS,
+        _ => &[],
     }
 }
 
@@ -1146,7 +1162,7 @@ impl FigureAccess<'_> {
             let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
             let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let mut stages = Vec::new();
-            let prepared = pollster::block_on(self.renderer.prewarm_all_observed(&mut |event| {
+            let prepared = self.renderer.prewarm_all_blocking(renderer::PrewarmOptions::new().with_observer(&mut |event: renderer::InitEvent| {
                 stages.push(json!({"scope":event.scope,"stage":event.stage,"phase":format!("{:?}",event.phase)}));
             })).map_err(runtime);
             self.renderer.wait_idle().map_err(runtime)?;
@@ -1219,7 +1235,8 @@ impl FigureAccess<'_> {
         next.push(cfg);
         validate_draw_style(self.data.chart.config(), &next)?;
         self.renderer
-            .set_chart_series(self.data.chart_id, gpu::series(self.data.figure_id, &next))
+            .chart_mut(self.data.chart_id)
+            .and_then(|mut chart| chart.set_series(gpu::series(self.data.figure_id, &next)))
             .map_err(invalid)?;
         self.data.series = next;
         self.data.revision += 1;
@@ -1254,11 +1271,13 @@ impl FigureAccess<'_> {
         })();
         if let Err(error) = result {
             self.renderer
-                .set_chart_state(
-                    self.data.chart_id,
-                    gpu::config(self.data.figure_id, &old.config),
-                    gpu::series(self.data.figure_id, &old.series),
-                )
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut target| {
+                    target.set_state(
+                        gpu::config(self.data.figure_id, &old.config),
+                        gpu::series(self.data.figure_id, &old.series),
+                    )
+                })
                 .map_err(runtime)?;
             self.data.chart = Chart::as_given(old.config);
             self.data.series = old.series;
@@ -1306,11 +1325,13 @@ impl FigureAccess<'_> {
             validate_draw_style(&config, &series)?;
             let chart = Chart::new(config);
             self.renderer
-                .set_chart_state(
-                    self.data.chart_id,
-                    gpu::config(self.data.figure_id, chart.config()),
-                    gpu::series(self.data.figure_id, &series),
-                )
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut target| {
+                    target.set_state(
+                        gpu::config(self.data.figure_id, chart.config()),
+                        gpu::series(self.data.figure_id, &series),
+                    )
+                })
                 .map_err(invalid)?;
             self.data.chart = chart;
             self.refresh_addresses();
@@ -1322,11 +1343,13 @@ impl FigureAccess<'_> {
         })();
         if let Err(error) = result {
             self.renderer
-                .set_chart_state(
-                    self.data.chart_id,
-                    gpu::config(self.data.figure_id, &previous.config),
-                    gpu::series(self.data.figure_id, &previous.series),
-                )
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut target| {
+                    target.set_state(
+                        gpu::config(self.data.figure_id, &previous.config),
+                        gpu::series(self.data.figure_id, &previous.series),
+                    )
+                })
                 .map_err(runtime)?;
             self.data.chart = Chart::as_given(previous.config);
             self.data.series = previous.series;
@@ -1432,11 +1455,13 @@ impl FigureAccess<'_> {
         // (for example, a point color map and its colorbar). Let the renderer
         // validate and commit the complete state without an invalid interim.
         self.renderer
-            .set_chart_state(
-                self.data.chart_id,
-                gpu::config(self.data.figure_id, chart.config()),
-                gpu::series(self.data.figure_id, &next.series),
-            )
+            .chart_mut(self.data.chart_id)
+            .and_then(|mut target| {
+                target.set_state(
+                    gpu::config(self.data.figure_id, chart.config()),
+                    gpu::series(self.data.figure_id, &next.series),
+                )
+            })
             .map_err(invalid)?;
         self.data.chart = chart;
         self.refresh_addresses();
@@ -1596,8 +1621,8 @@ impl FigureAccess<'_> {
     fn drawn_fit_extents(
         &mut self,
         specs: &[SeriesConfig],
-    ) -> PyResult<Vec<Option<[renderer::chart::FitExtent; 2]>>> {
-        use renderer::chart::FitExtent;
+    ) -> PyResult<Vec<Option<[renderer::FitExtent; 2]>>> {
+        use renderer::FitExtent;
         pollster::block_on(self.renderer.ensure_errorbar_extent_engine()).map_err(runtime)?;
         let jobs = specs
             .iter()
@@ -1661,9 +1686,7 @@ impl FigureAccess<'_> {
                     chart
                         .auto_fit_layer_union(self.renderer.pool(), layer, &specs, padding)
                         .map_err(runtime)?;
-                    if fit_exits {
-                        document_fit::include_energy_levels(&mut chart, layer, &specs, padding);
-                    }
+                    document_fit::include_energy_levels(&mut chart, layer, &specs, padding);
                     let local = match layer {
                         renderer::LayerRef::Subplot(i)
                         | renderer::LayerRef::SubplotOverlay(i, _) => &config.subplots[i].config,
@@ -1680,8 +1703,8 @@ impl FigureAccess<'_> {
                         let (x, y) = py.detach(|| -> PyResult<_> {
                             pollster::block_on(self.renderer.ensure_errorbar_extent_engine())
                                 .map_err(runtime)?;
-                            let mut x = renderer::chart::FitExtent::EMPTY;
-                            let mut y = renderer::chart::FitExtent::EMPTY;
+                            let mut x = renderer::FitExtent::EMPTY;
+                            let mut y = renderer::FitExtent::EMPTY;
                             for s in &specs {
                                 let (fit_x, fit_y) = config.series_fit_roles(layer, &s.series_id);
                                 if !(fit_x || fit_y)
@@ -1701,12 +1724,12 @@ impl FigureAccess<'_> {
                                     if let Some(e) =
                                         pollster::block_on(job.resolve()).map_err(runtime)?
                                     {
-                                        a = renderer::chart::FitExtent {
+                                        a = renderer::FitExtent {
                                             min: e.x.min,
                                             max: e.x.max,
                                             min_positive: e.x.min_positive,
                                         };
-                                        b = renderer::chart::FitExtent {
+                                        b = renderer::FitExtent {
                                             min: e.y.min,
                                             max: e.y.max,
                                             min_positive: e.y.min_positive,
@@ -1734,7 +1757,7 @@ impl FigureAccess<'_> {
             }
             return self.apply_settings_model(state);
         }
-        let extents = py.detach(|| -> PyResult<Vec<[renderer::chart::FitExtent; 2]>> {
+        let extents = py.detach(|| -> PyResult<Vec<[renderer::FitExtent; 2]>> {
             let specs = gpu::series(self.data.figure_id, &self.data.series);
             let drawn = self.drawn_fit_extents(&specs)?;
             let mut extents = Vec::with_capacity(specs.len());
@@ -1756,7 +1779,7 @@ impl FigureAccess<'_> {
                         bar.orientation,
                         renderer::data_config::BarOrientation::Vertical
                     ));
-                    bounds[dimension].union(&renderer::chart::FitExtent {
+                    bounds[dimension].union(&renderer::FitExtent {
                         min: bar.baseline,
                         max: bar.baseline,
                         min_positive: (bar.baseline > 0.).then_some(bar.baseline),
@@ -1817,10 +1840,10 @@ impl FigureAccess<'_> {
                     map,
                     [x, y],
                 ) {
-                    Some(renderer::annotation::LayerHit::Annotation { index, .. }) => {
+                    Some(renderer::LayerHit::Annotation { index, .. }) => {
                         Some(format!("annotation_{index}"))
                     }
-                    Some(renderer::annotation::LayerHit::Element(id)) => {
+                    Some(renderer::LayerHit::Element(id)) => {
                         map.element(id).map(|e| e.id.element_id())
                     }
                     None => None,
@@ -1981,7 +2004,7 @@ impl FigureAccess<'_> {
     /// Deltas must be in that map's pixels (surface pixels for a native view).
     fn drag_annotation_with_map(
         &mut self,
-        map: &renderer::annotation::AnnotationMap,
+        map: &renderer::AnnotationMap,
         target: &str,
         dx: f32,
         dy: f32,
@@ -2034,22 +2057,25 @@ impl FigureAccess<'_> {
             return py.detach(|| self.pick_document(x, y));
         }
         let picked = py.detach(|| {
-            self.renderer.enable_gpu_picking().map_err(runtime)?;
+            self.renderer
+                .enable_gpu_picking_blocking(renderer::PickingOptions::new())
+                .map_err(runtime)?;
             let chart = Chart::as_given(gpu::config(self.data.figure_id, self.data.chart.config()));
             let mut view = self
                 .renderer
-                .create_chart_view(&chart, chart.config().chart_area.0)
+                .create_chart_view(
+                    &chart,
+                    chart.config().chart_area.0,
+                    renderer::ViewOptions::new(),
+                )
                 .map_err(runtime)?;
             self.prepare_pick_view(&mut view)?;
-            let request = GpuPickRequest {
-                canvas_position_px: [x, y],
-                display_panel_px: self.data.chart.config().document_area(),
-                display_scale: 1.0,
-                max_distance_px: 6.0,
-            };
+            let request =
+                GpuPickRequest::new([x, y], self.data.chart.config().document_area(), 1.0, 6.0);
             let ticket = self
                 .renderer
-                .pick_chart_data(self.data.chart_id, request)
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut chart| chart.pick_data(request))
                 .map_err(runtime)?;
             self.renderer.wait_idle().map_err(runtime)?;
             pollster::block_on(ticket.resolve()).map_err(runtime)
@@ -2480,7 +2506,7 @@ fn persistent_settings_json(settings: &str) -> PyResult<String> {
 /// than the bundled fallback (native text stack).
 #[pyfunction]
 fn font_family_available(family: &str) -> bool {
-    renderer::text_render::font_family_available(family)
+    renderer::font_family_available(family)
 }
 
 /// The renderer's plain-text segments for `text`, including its

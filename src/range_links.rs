@@ -108,7 +108,7 @@ pub(super) fn update(
             .and_then(|e| e.panels.get(panel))
             .map(|p| &p.config)
             .unwrap_or(config);
-        let space = renderer::annotation::pixel_space_for_config(panel);
+        let space = renderer::pixel_space_for_config(panel);
         let horizontal =
             panel.effective_bar_groups().direction == renderer::CategoryBarDirection::Horizontal;
         let along = |value: f64| {

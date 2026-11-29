@@ -2,7 +2,7 @@
 use super::*;
 use renderer::ColumnHandle;
 
-use super::project_readback::{Encoding, copy_sources, pair_bytes};
+use super::project_readback::{Encoding, source_reads};
 
 struct Source {
     handle: ColumnHandle,
@@ -34,7 +34,7 @@ impl FigureAccess<'_> {
                 });
             };
             if let Some(record) = pool.record(&gpu_id) {
-                for (index, (name, _)) in record.slot().schema.iter().enumerate() {
+                for (index, (name, _)) in renderer::BOX_PLOT_RECORD.iter().enumerate() {
                     if let Some(handle) = record.field_at(index) {
                         field("record", name, handle, false);
                     }
@@ -71,38 +71,27 @@ impl FigureAccess<'_> {
         }
 
         let settings = self.settings_json()?;
-        let mut cursor = 0;
         let mut manifest = Vec::with_capacity(sources.len());
         let mut buffers = Vec::with_capacity(sources.len());
-        let mut collect = |mapped: &[u8]| {
-            for source in &sources {
-                let end = cursor + pair_bytes(source.handle) as usize;
-                let mut data = Vec::new();
-                source.encoding.encode(&mapped[cursor..end], &mut data);
-                let mut descriptor = source.descriptor.clone();
-                descriptor["dtype"] = json!(source.encoding.name());
-                descriptor["bytes"] = json!(data.len());
-                manifest.push(descriptor);
-                buffers.push(data);
-                cursor = end;
+        // Read in bounded chunks so saving a project never stages every
+        // (column, index) pair in memory at once.
+        for source in sources {
+            let mut data = Vec::new();
+            let mut reads = Vec::new();
+            for range in source_reads(source.handle) {
+                reads.clear();
+                reads.extend(range.map(|i| (source.handle, i)));
+                let words = self
+                    .renderer
+                    .read_column_words_blocking(&reads)
+                    .map_err(runtime)?;
+                source.encoding.encode(&words, &mut data);
             }
-        };
-        if let Some(readback) =
-            copy_sources(self.renderer, sources.iter().map(|source| source.handle))
-        {
-            let slice = readback.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |result| {
-                let _ = tx.send(result);
-            });
-            self.renderer.wait_idle().map_err(runtime)?;
-            rx.recv().map_err(runtime)?.map_err(runtime)?;
-            let mapped = slice.get_mapped_range().map_err(runtime)?;
-            collect(&mapped);
-            drop(mapped);
-            readback.unmap();
-        } else {
-            collect(&[]);
+            let mut descriptor = source.descriptor;
+            descriptor["dtype"] = json!(source.encoding.name());
+            descriptor["bytes"] = json!(data.len());
+            manifest.push(descriptor);
+            buffers.push(data);
         }
         Ok((
             settings,

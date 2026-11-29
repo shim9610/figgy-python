@@ -786,7 +786,7 @@ impl Editor {
         ) {
             self.inspector_owner = Some(node.key.clone());
             let mut config = c.data.chart.config().clone();
-            config.active_layer = node.layer;
+            config.set_active_layer(node.layer);
             config.picked_data = None;
 
             if let Err(error) = c.commit_config(config) {
@@ -1195,7 +1195,7 @@ impl Editor {
             self.controls.insert("annotation_box".into(), r.rect);
             if r.changed() {
                 geometry["box_style"] = if boxed {
-                    serde_json::to_value(renderer::annotation::BoxStyle::default()).unwrap()
+                    serde_json::to_value(model::annotation::BoxStyle::default()).unwrap()
                 } else {
                     Value::Null
                 };

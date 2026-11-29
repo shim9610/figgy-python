@@ -4842,3 +4842,37 @@ left.arrow(1.35, .4, .25, 0, coords='ratio', color='#ff00ff', linewidth=3, id='c
         execute('await fig.sync()')
         assert arrow(page.evaluate(ROOT + '.snapshot()'))['from'] != before['from']
         assert not page.locator('.figgy-error').inner_text()
+
+
+@pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter and WebGPU input')
+def test_jupyter_feynman_fit_expands_for_label_after_a_vertex_move(tmp_path):
+    source = """
+import figgyplot as fg
+fig, ax = fg.subplots(backend='webgpu', figsize=(7, 4))
+diagram = ax.feynman(
+    [{'id': 'a', 'role': 'incoming', 'label': 'Incoming electron'},
+     {'id': 'b', 'role': 'outgoing', 'label': 'Outgoing electron'}],
+    [{'id': 'line', 'source': 'a', 'target': 'b', 'particle': 'fermion'}],
+)
+display(fig)
+"""
+    with notebook(tmp_path, source) as (_, execute):
+        execute("""
+await fig.sync()
+diagram.vertex('b').set_position((1.15, 0.68))
+await fig.sync()
+before = fig.get_settings()
+undo_count = fig.edit_history['undo_count']
+ax.fit()
+vertex_limits = ax.get_xlim()
+await fig.sync()
+label_limits = ax.get_xlim()
+assert label_limits[0] < vertex_limits[0]
+assert label_limits[1] > vertex_limits[1]
+assert fig.edit_history['undo_count'] == undo_count + 1
+assert (await fig.export_async('svg')).startswith('<svg')
+assert (await fig.export_async('pdf')).startswith(b'%PDF')
+fig.undo()
+await fig.sync()
+assert fig.get_settings() == before
+""")

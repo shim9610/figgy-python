@@ -1,13 +1,11 @@
 #![allow(deprecated)]
 //! Coordinate conversion delegates to the upstream anchor/axis transforms.
 use super::*;
-use renderer::annotation::{AxisMap, AxisSpace, PixelSpace};
+use model::annotation::{AxisMap, AxisSpace, PixelSpace};
 
 pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
     if settings.document()?.is_none() {
-        return Ok(renderer::annotation::pixel_space_for_config(
-            &settings.config,
-        ));
+        return Ok(renderer::pixel_space_for_config(&settings.config));
     }
     // Converting Data <-> Ratio cancels the plot rectangle. Unit geometry avoids
     // duplicating font measurement or automatic margin layout in the kernel.
@@ -65,8 +63,8 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
         } else {
             0.
         };
-        let plan = renderer::config::AxisOptions::compute_nice_ticks(
-            renderer::config::AxisScale::Linear,
+        let mut plan = Config::default().left_y;
+        plan.auto_ticks(
             low / unit - if low < 0. { padding } else { 0. },
             high / unit + if high > 0. { padding } else { 0. },
             5,
@@ -81,7 +79,7 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
         let view = navigation::bounded_view(settings)
             .ok_or_else(|| invalid("cannot determine the boxplot value domain"))?;
         (
-            chart.direction == renderer::boxplot::BoxPlotDirection::Horizontal,
+            chart.direction == model::legacy::BoxPlotDirection::Horizontal,
             chart.categories.len(),
             [
                 view["range"][0].as_f64().unwrap(),
@@ -115,9 +113,9 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
 }
 
 pub(crate) fn convert(settings: &Settings, anchor: &Value, kind: &Value) -> PyResult<Value> {
-    let anchor: renderer::annotation::Anchor =
+    let anchor: model::annotation::Anchor =
         serde_json::from_value(anchor.clone()).map_err(invalid)?;
-    let kind: renderer::annotation::AnchorKind =
+    let kind: model::annotation::AnchorKind =
         serde_json::from_value(kind.clone()).map_err(invalid)?;
     let converted=anchor.converted(&space(settings)?,kind).ok_or_else(||invalid("this chart cannot express the current point in those coordinates; the document was preserved"))?;
     serde_json::to_value(converted).map_err(runtime)

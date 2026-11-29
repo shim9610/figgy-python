@@ -1,7 +1,7 @@
 //! Shared property descriptions and stable-object commands for both editors.
 //! Descriptions are derived from accepted SSOT; they are not a second model.
 use super::*;
-use renderer::annotation::AnnotationSpace;
+use model::annotation::AnnotationSpace;
 pub(crate) mod diagrams;
 pub(crate) mod layout;
 mod links;
@@ -1324,10 +1324,10 @@ fn build(state: &Value, node: &navigation::Node, sources: &[Value]) -> Object {
                     ("projection", "Projection"),
                     ("box_aspect", "Box proportions (X, Y, Z)"),
                 ] {
-                    let value = camera
-                        .get(key)
-                        .cloned()
-                        .unwrap_or_else(|| json!(renderer::view3d::DEFAULT_BOX_ASPECT));
+                    let value = camera.get(key).cloned().unwrap_or_else(|| {
+                        let [x, y, z] = model::view3d::View3d::default().half_extents();
+                        json!([1.0, y / x, z / x])
+                    });
                     field(
                         fields,
                         value,

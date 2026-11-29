@@ -1,25 +1,25 @@
 {
   "upstream_repository": "https://github.com/shim9610/figgy",
-  "upstream_revision": "8c955cd62fa4fec660c55033e058b4eb0dadaaf6",
-  "renderer_version": "0.19.0-beta.3",
-  "web_package_version": "0.16.0-beta.3",
+  "upstream_revision": "b1e0548c30b968647cfb2c8da82661bc9137364c",
+  "renderer_version": "0.19.0-beta.4",
+  "web_package_version": "0.16.0-beta.4",
   "native_packages": {
     "figgy-renderer": {
-      "version": "0.19.0-beta.3",
-      "source": "git+https://github.com/shim9610/figgy.git?rev=8c955cd62fa4fec660c55033e058b4eb0dadaaf6#8c955cd62fa4fec660c55033e058b4eb0dadaaf6",
-      "upstream_revision": "8c955cd62fa4fec660c55033e058b4eb0dadaaf6",
+      "version": "0.19.0-beta.4",
+      "source": "git+https://github.com/shim9610/figgy.git?rev=b1e0548c30b968647cfb2c8da82661bc9137364c#b1e0548c30b968647cfb2c8da82661bc9137364c",
+      "upstream_revision": "b1e0548c30b968647cfb2c8da82661bc9137364c",
       "path_in_vcs": "crates/renderer"
     },
     "figgy-model": {
-      "version": "0.13.0-beta.3",
-      "source": "git+https://github.com/shim9610/figgy.git?rev=8c955cd62fa4fec660c55033e058b4eb0dadaaf6#8c955cd62fa4fec660c55033e058b4eb0dadaaf6",
-      "upstream_revision": "8c955cd62fa4fec660c55033e058b4eb0dadaaf6",
+      "version": "0.13.0-beta.4",
+      "source": "git+https://github.com/shim9610/figgy.git?rev=b1e0548c30b968647cfb2c8da82661bc9137364c#b1e0548c30b968647cfb2c8da82661bc9137364c",
+      "upstream_revision": "b1e0548c30b968647cfb2c8da82661bc9137364c",
       "path_in_vcs": "crates/model"
     }
   },
   "wasm_host_patch": {
     "path": "scripts/wasm-host.patch",
-    "sha256": "2862f52ef19c52ef3101099f09ffb909ed951a0b32378478b545fd54a6142775",
+    "sha256": "1c2313654cd4f55977f4b64fc7ba7f6304377b099bd2cb394e47483e2723b8df",
     "files": [
       "crates/web/src/radial.rs",
       "crates/web/src/web/chart/frame.rs",
@@ -28,18 +28,18 @@
     "shared_sources": {
       "src/view_gesture.rs": "6c651d2e3f1bf4eb7f5412cc12e26eaebd0e0f89bd504de80291ce57892ea704",
       "src/tick_policy.rs": "4e347b53485aaa42d3bc1b71f4b200a8a3e05b031060a9a6fb8ffe1e8afa5b8e",
-      "src/project_readback.rs": "e454c8f2144911a704314d129223c175ecdc2585711992510bf9ca192f2222b4"
+      "src/project_readback.rs": "05b8d8e393da5ab77d6050ecdbb270efabee1beb8fe7756fe484e55cbdb1a610"
     }
   },
   "wasm_bindgen_version": "0.2.129",
   "assets": {
     "figgy.js": {
-      "sha256": "3b83f688185af2959712e24be2a304c24b5f93e708ed8d7414bf78d4ab6d7bce",
-      "bytes": 346258
+      "sha256": "88048d54e2f6731d07aaf7007d355a275cff8ac7fd08bebcde5f2dcf7bd214b7",
+      "bytes": 324224
     },
     "figgy_bg.wasm": {
-      "sha256": "2d423887d591b68a88495c150c36d1698f0044c99961f1527bda5e9546f2c2fd",
-      "bytes": 30540464
+      "sha256": "bb17352f21fefe3245a182845f9750127e39f4f0c93159ef9dfd6a232b0db244",
+      "bytes": 32381070
     }
   }
 }

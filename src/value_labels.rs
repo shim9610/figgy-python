@@ -50,7 +50,7 @@ pub(super) fn signature(config: &Config, series: &[SeriesConfig]) -> Value {
                     .categories
                     .as_ref()
                     .map(|cs| cs.iter().map(|c| (&c.id, &c.label)).collect::<Vec<_>>()),
-                c.bar_groups.map(|g| g.direction),
+                c.bar_groups().map(|g| g.direction),
                 c.overlays
                     .iter()
                     .map(|o| json!([
@@ -193,30 +193,23 @@ impl FigureAccess<'_> {
             return Ok(());
         }
         format(config, series, |id, field, count| {
-            let mut id = gpu::column_id(self.data.figure_id, id);
-            if let Some(field) = field {
-                let Some(record) = self.renderer.pool().record(&id) else {
+            let id = gpu::column_id(self.data.figure_id, id);
+            let handle = if let Some(field) = field {
+                let Some(handle) = self.renderer.record_field_handle(&id, field) else {
                     return Ok(vec![]);
                 };
-                let Some(index) = renderer::BOX_PLOT_RECORD
-                    .iter()
-                    .position(|(name, _)| *name == field)
-                else {
-                    return Ok(vec![]);
-                };
-                let Some(member) = record.slot().fields[index].clone() else {
-                    return Ok(vec![]);
-                };
-                id = member;
-            }
-            let Some(handle) = self.renderer.pool().handle_for(&id) else {
-                return Err(invalid("value-label column no longer exists"));
+                handle
+            } else {
+                self.renderer
+                    .pool()
+                    .handle_for(&id)
+                    .ok_or_else(|| invalid("value-label column no longer exists"))?
             };
-            let samples = (0..count.min(handle.len_values))
-                .map(|i| (id.clone(), i))
+            let samples = (0..count.min(handle.len_values()))
+                .map(|i| (handle, i))
                 .collect::<Vec<_>>();
             let previous = self.data.selection_value_readbacks;
-            let values = self.read_gpu_samples(&samples, false);
+            let values = self.read_gpu_handles(&samples, false);
             self.data.selection_value_readbacks = previous;
             Ok(values?
                 .into_iter()

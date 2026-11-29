@@ -131,8 +131,7 @@ class FigureWidget(anywidget.AnyWidget):
     browser_info = traitlets.Dict().tag(sync=True)
     draw_styles = traitlets.Dict().tag(sync=True)
     auto_prepare = traitlets.Bool(True).tag(sync=True)
-    radius_fit_request = traitlets.Int().tag(sync=True)
-    radius_fit_panels = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    renderer_fit_request = traitlets.Dict().tag(sync=True)
     review = traitlets.Dict().tag(sync=True)
     review_font_data = traitlets.Bytes().tag(sync=True)
 
@@ -148,10 +147,9 @@ class FigureWidget(anywidget.AnyWidget):
         manifest, buffers = figure._native.payload(seal=False)
         assets = Path(__file__).with_name("assets")
         from ._native import draw_style_specs_json
-        pending_fit = figure._radius_fit_request
+        pending_fit = figure._renderer_fit_request
         super().__init__(auto_prepare=auto_prepare, manifest=manifest, columns=buffers,
-                         radius_fit_request=pending_fit[0] if pending_fit is not None else 0,
-                         radius_fit_panels=pending_fit[3] if pending_fit is not None else [],
+                         renderer_fit_request=pending_fit or {},
                          draw_styles=json.loads(draw_style_specs_json()),
                          wasm=(assets / "figgy_bg.wasm").read_bytes(),
                          wasm_js=(assets / "figgy.js").read_text(encoding="utf-8"),
@@ -159,10 +157,8 @@ class FigureWidget(anywidget.AnyWidget):
         self.refresh()
         self.on_msg(self._command)
 
-    def _set_radius_fit_request(self, request):
-        with self.hold_sync():
-            self.radius_fit_panels = request[3] if request is not None else []
-            self.radius_fit_request = request[0] if request is not None else 0
+    def _set_renderer_fit_request(self, request):
+        self.renderer_fit_request = request or {}
 
     def _refresh_payload(self, *, seal=False):
         with self.figure._lock:
@@ -295,10 +291,10 @@ class FigureWidget(anywidget.AnyWidget):
             error = ""
             try:
                 with self.figure._lock:
-                    request = content.get("radius_fit")
-                    pending_fit = self.figure._radius_fit_request
-                    if request is not None and (pending_fit is None or request != pending_fit[0]):
-                        raise ValueError("stale edit: the radius label fit was replaced or canceled")
+                    request = content.get("renderer_fit")
+                    pending_fit = self.figure._renderer_fit_request
+                    if request is not None and (pending_fit is None or request != pending_fit["id"]):
+                        raise ValueError("stale edit: the renderer fit was replaced or canceled")
                     if content["revision"] != self.figure.revision:
                         raise ValueError("stale edit: the Figure changed; refresh and retry")
                     state = _calendar_origins(content["settings"], encode=False)
@@ -307,8 +303,8 @@ class FigureWidget(anywidget.AnyWidget):
                         _fit_edited_titles(previous["config"], state["config"])
                     self.figure.apply_settings(state, expected_revision=content["revision"])
                     if request is not None:
-                        self.figure._native.join_radius_fit_edit(*pending_fit[1:3])
-                        self.figure._set_radius_fit_request(None)
+                        self.figure._native.join_renderer_fit_edit(pending_fit["base_revision"], pending_fit["revision"])
+                        self.figure._set_renderer_fit_request(None)
             except Exception as exc:
                 error = str(exc)
             finally:

@@ -33,7 +33,7 @@ fn theme_chrome(name: &str, config: &mut Config, series: &[SeriesConfig]) -> PyR
 
 #[pyfunction]
 pub(crate) fn place_feynman_vertices_json(diagram: &str) -> PyResult<String> {
-    let mut diagram: renderer::feynman::FeynmanSeries = parse(diagram)?;
+    let mut diagram: model::feynman::FeynmanSeries = parse(diagram)?;
     diagram
         .place_vertices()
         .map_err(|rule| invalid(format!("{rule:?}")))?;
@@ -72,7 +72,7 @@ fn retain_category_label_sizes(previous: &Config, themed: &mut Config) -> bool {
 #[pyfunction]
 pub fn series_template_json(kind: &str) -> PyResult<String> {
     if kind == "surface_style" {
-        return serde_json::to_string(&renderer::view3d::SurfaceStyle::default()).map_err(runtime);
+        return serde_json::to_string(&model::view3d::SurfaceStyle::default()).map_err(runtime);
     }
     let matrix = || MatrixRef::columns_are_y(["values"]);
     let s = match kind {
@@ -93,9 +93,9 @@ pub fn series_template_json(kind: &str) -> PyResult<String> {
             "x",
             "y",
             "triangles",
-            renderer::tri_mesh::MeshValues {
+            model::tri_mesh::MeshValues {
                 column: "values".into(),
-                at: renderer::tri_mesh::MeshValueLocation::Vertices,
+                at: model::tri_mesh::MeshValueLocation::Vertices,
             },
         ),
         "energy_levels" => SeriesConfig::energy_levels("s", Default::default()),
@@ -106,12 +106,12 @@ pub fn series_template_json(kind: &str) -> PyResult<String> {
     match kind {
         "energy_levels" => {
             value["render_type"]["EnergyLevels"]["style"] =
-                serde_json::to_value(renderer::energy_levels::EnergyLevelSeries::default().style)
+                serde_json::to_value(model::energy_levels::EnergyLevelSeries::default().style)
                     .map_err(runtime)?
         }
         "feynman" => {
             value["render_type"]["Feynman"]["style"] =
-                serde_json::to_value(renderer::feynman::FeynmanSeries::default().style)
+                serde_json::to_value(model::feynman::FeynmanSeries::default().style)
                     .map_err(runtime)?
         }
         _ => {}
@@ -165,7 +165,7 @@ pub fn transform_settings_json(
             .get(index)
             .ok_or_else(|| invalid("annotation index out of range"))?;
         let measure = CpuTextMeasure::for_style(&cfg.draw_style);
-        use renderer::annotation::{AnnotationElement, AnnotationKind, MeasuredText};
+        use model::annotation::{AnnotationElement, AnnotationKind, MeasuredText};
         let (rich, padding) = match &item.kind {
             AnnotationKind::Text {
                 text, box_style, ..
@@ -185,7 +185,7 @@ pub fn transform_settings_json(
         });
         let element = AnnotationElement {
             index,
-            space: renderer::annotation::pixel_space_for_config(cfg),
+            space: renderer::pixel_space_for_config(cfg),
             text,
             handle: None,
         };
