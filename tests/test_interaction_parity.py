@@ -4870,7 +4870,8 @@ label_limits = ax.get_xlim()
 assert label_limits[0] < vertex_limits[0]
 assert label_limits[1] > vertex_limits[1]
 assert fig.edit_history['undo_count'] == undo_count + 1
-assert (await fig.export_async('svg')).startswith('<svg')
+from xml.etree.ElementTree import fromstring
+assert fromstring(await fig.export_async('svg')).tag.endswith('}svg')
 assert (await fig.export_async('pdf')).startswith(b'%PDF')
 fig.undo()
 await fig.sync()
