@@ -97,7 +97,8 @@ def rows():
                       "Contour labels/background", "Series style/custom", "Slice labels/custom_labels",
                       "Slice labels/custom_label_format", "Slice labels/custom_label_color", "Polar coordinates/limit_sector",
                       "Polar coordinates/fixed/radial_label_angle_degrees",
-                      "Polar coordinates/fixed/radius_labels_skipped"}
+                      "Polar coordinates/fixed/radius_labels_skipped",
+                      "Appearance/transitions/0/width_px/enabled"}
             for _ in range(3):
                 for owner in fig.editor_properties():
                     for field in owner["fields"]:
