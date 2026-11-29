@@ -613,7 +613,7 @@ def test_colorbar_locator_preserves_plot_axes_tick_intent_and_norm(backend):
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize("cmap", ["viridis", "magma", "turbo", "gray", "RdBu",
-                                  "Blues", ["white", "#08306b"]])
+                                  "Blues", "high-contrast", ["white", "#08306b"]])
 def test_every_builtin_colormap_exports_and_constructs_widgets(backend, cmap):
     with fg.Figure(backend=backend) as source, fg.Figure(backend=backend) as target:
         for fig in (source, target):
@@ -631,6 +631,19 @@ def test_every_builtin_colormap_exports_and_constructs_widgets(backend, cmap):
             assert widget.state.get("code_mode", "api") == "api"
         else:
             np.testing.assert_array_equal(target.render_rgba(), source.render_rgba())
+
+
+def test_matplotlib_colormap_names_and_objects_use_the_same_renderer_ramp():
+    mpl = pytest.importorskip("matplotlib")
+    with fg.Figure(backend="webgpu") as fig:
+        image = fig.axes[0].imshow([[1, 2], [3, 4]], cmap="cividis")
+        expected = image.get_cmap()
+        assert len(expected["Custom"]["stops"]) == 256
+        image.set_cmap(mpl.colormaps["cividis"])
+        assert image.get_cmap() == expected
+        with pytest.raises(ValueError, match="unknown colormap"):
+            image.set_cmap("figgy-unknown-colormap")
+        assert image.get_cmap() == expected
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])

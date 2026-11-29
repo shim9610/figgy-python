@@ -2447,6 +2447,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(desktop::run_events, m)?)?;
     m.add_function(wrap_pyfunction!(persistent_settings_json, m)?)?;
     m.add_function(wrap_pyfunction!(default_colorbar_json, m)?)?;
+    m.add_function(wrap_pyfunction!(color_palettes_json, m)?)?;
     m.add_function(wrap_pyfunction!(canonical_style_state_json, m)?)?;
     m.add_function(wrap_pyfunction!(rebuild_legend_json, m)?)?;
     m.add_function(wrap_pyfunction!(bounded::default_radial_json, m)?)?;
@@ -2610,6 +2611,15 @@ fn fitted_range_json(config: &str, axis: &str, min: f64, max: f64) -> PyResult<S
 #[pyfunction]
 fn default_colorbar_json() -> PyResult<String> {
     serde_json::to_string(&default::default_colorbar_options()).map_err(runtime)
+}
+
+#[pyfunction]
+fn color_palettes_json() -> PyResult<String> {
+    let palettes: std::collections::BTreeMap<_, _> = model::preset::ColorCycle::ALL
+        .into_iter()
+        .map(|palette| (palette.name(), palette.colors()))
+        .collect();
+    serde_json::to_string(&palettes).map_err(runtime)
 }
 
 /// Canonical CPU serialization used by the public-setter export compiler.

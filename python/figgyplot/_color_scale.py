@@ -2,6 +2,7 @@
 
 import json
 import math
+from functools import lru_cache
 
 import numpy as np
 
@@ -13,7 +14,16 @@ def has_scalar_mapping(render_type):
         or ("TriMesh" in render_type and body.get("fill") is not None)
         or bool(body.get("scatter", {}).get("point_color_map"))
         or bool(body.get("style", {}).get("color_map"))
+        or ("EnergyLevels" in render_type
+            and bool(body.get("style", {}).get("transition", {}).get("color_by_value")))
     )
+
+
+@lru_cache(maxsize=1)
+def color_palettes():
+    from ._native import color_palettes_json
+
+    return json.loads(color_palettes_json())
 
 
 def colorbar(config, values, cmap, vmin, vmax):

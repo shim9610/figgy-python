@@ -184,6 +184,78 @@ class DiagramArtist(Artist):
 
         return self._edit_diagram(edit)
 
+    def number_transitions(self, *, palette="high-contrast", label="Transition #"):
+        """Color transitions 1 through N in record order and show their color key.
+
+        Pass a named categorical palette or a sequence with one distinct color
+        per transition. This replaces arrow color overrides and uses vacant
+        transition values for the numbers. Existing scientific values are
+        preserved. Undo restores the whole edit, including the panel's colorbar.
+        """
+        from itertools import islice
+
+        from ._color_scale import _set_colorbar, color_palettes, has_scalar_mapping
+        from ._document import series_panel_id
+
+        if isinstance(palette, str):
+            name = palette.lower()
+            name = "balanced" if name == "tab10" else name
+            try:
+                palette = color_palettes()[name]
+            except KeyError:
+                raise ValueError(
+                    f"unknown palette {palette!r}; use a Figgy palette or a color sequence"
+                ) from None
+
+        with self.figure.batch_update():
+            state = self.figure.get_settings()
+            if self._tag(state) != "EnergyLevels":
+                raise AttributeError("transition numbering requires an energy-level diagram")
+            body = self._body(state)
+            rows = body["transitions"]
+            if not rows:
+                raise ValueError("transition numbering requires transitions owned by this diagram")
+            colors = [
+                _color(tuple(color[k] for k in "rgba") if isinstance(color, dict) else color)
+                for color in islice(palette, len(rows))
+            ]
+            if len(colors) != len(rows) or len({tuple(c.values()) for c in colors}) != len(rows):
+                raise ValueError(f"provide at least {len(rows)} distinct palette colors")
+            panel = self._panel_axes(state)
+            if any(
+                spec["series_id"] != self.id
+                and has_scalar_mapping(spec["render_type"])
+                and series_panel_id(state, spec["series_id"]) == panel.subplot_id
+                for spec in state["series"]
+            ):
+                raise ValueError(
+                    "another series uses this panel's color scale; number transitions on a separate panel"
+                )
+            for index, row in enumerate(rows, 1):
+                if row.get("value") not in (None, index):
+                    raise ValueError("transition numbering would replace existing transition values")
+                row["value"] = index
+                row.pop("color", None)
+            arrow = body.setdefault("style", {}).setdefault("transition", {})
+            arrow.pop("color_by_wavelength", None)
+            arrow["color_by_value"] = True
+
+            config = panel._config(state)
+            # The renderer interpolates its stops. Longer flat runs give each
+            # integer a solid color and keep the blends at the cell boundaries.
+            stops = [color for color in colors for _ in range(16)]
+            _set_colorbar(config, stops, 0.5, len(rows) + 0.5)
+            bar = config["colorbar"]
+            bar["visible"] = True
+            axis = bar["axis"]
+            axis.update(scale="Linear", major_spacing=1.0, minor_count=0)
+            axis.pop("unit", None)
+            axis["label_style"].update(format={"Plain": {"decimals": 0}}, visible=True)
+            self.figure.apply_settings(state)
+            if label is not None:
+                panel.get_colorbar().set_label(label)
+        return self
+
     def set(self, **properties):
         properties = {
             dict(c="color", lw="linewidth").get(k, k): v for k, v in properties.items()

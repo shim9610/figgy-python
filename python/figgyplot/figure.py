@@ -1636,6 +1636,7 @@ def text_segments(text, **style):
 
 def _colormap(value):
     from collections.abc import Mapping
+    from ._color_scale import color_palettes
 
     if isinstance(value, str):
         names = {
@@ -1646,10 +1647,25 @@ def _colormap(value):
         name = value.lower()
         if name in names:
             return names[name]
-        if name != "blues":
-            raise ValueError("cmap must be viridis, magma, turbo, gray, RdBu, Blues, or a sequence of colors")
-        value = ("#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6",
-                 "#4292c6", "#2171b5", "#08519c", "#08306b")
+        if name == "blues":
+            value = ("#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6",
+                     "#4292c6", "#2171b5", "#08519c", "#08306b")
+        else:
+            value = color_palettes().get("balanced" if name == "tab10" else name, value)
+    if isinstance(value, str) or callable(value):
+        try:
+            from matplotlib import colormaps
+            from matplotlib.colors import Colormap
+        except ImportError:
+            colormaps = None
+        if isinstance(value, str):
+            if colormaps is None or value not in colormaps:
+                raise ValueError(
+                    f"unknown colormap {value!r}; use a Figgy preset, a color sequence, or an installed Matplotlib colormap"
+                )
+            value = colormaps[value]
+        if colormaps is not None and isinstance(value, Colormap):
+            value = value(np.linspace(0, 1, 256))
     if isinstance(value, Mapping):
         custom = value.get("Custom")
         value = custom.get("stops") if isinstance(custom, Mapping) else None

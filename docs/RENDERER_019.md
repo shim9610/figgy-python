@@ -226,6 +226,22 @@ Use `levels.set_wavelength_labels()` or the editor's **Wavelength labels**
 properties to change the suffix, decimals or typography. The suffix uses the
 source unit as supplied, and values keep their original units.
 
+Use `diagram.number_transitions()` to number the arrows in record order, assign
+a different color to each, and show the integer color scale in one undoable
+edit. The default `high-contrast` palette has 24 colors. Pass `palette="dark2"`
+or a sequence of distinct colors to change it. Numbering uses the renderer's
+transition `value` field. A diagram with other values in that field can still
+use a palette based on those values. The numbered scale has solid colors around
+the integer ticks and short blends at the boundaries between colors.
+
+The built-in continuous colormaps are `viridis`, `magma`, `turbo`, `gray`,
+`RdBu`, and `Blues`. Figgy's ten series palettes are `balanced`, `classic`,
+`colorblind-safe`, `dark2`, `high-contrast`, `monochrome`, `plotly`, `set2`,
+`tableau10`, and `vivid`. A color sequence also works as `cmap`. With Matplotlib
+installed, `cmap` accepts registered names such as `cividis` and `plasma`, as
+well as a `matplotlib.colors.Colormap` object. Figgy stores samples of those
+maps in the document so they travel with the chart.
+
 `read_nist` reads CSV exports of the National Institute of Standards and
 Technology (NIST) Atomic Spectra Database from paths, text, streams or tables.
 It preserves the exported energy/wavelength units, qualifiers,

@@ -30,6 +30,57 @@ def body(fig):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_number_transitions_sets_arrow_colors_and_colorbar_in_one_edit(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        diagram = ax.energy_levels(
+            [dict(id="g", column="S", energy=0), dict(id="e", column="P", energy=3)],
+            transitions=[
+                dict(id="first", lower="g", upper="e", wavelength=325),
+                dict(id="second", lower="g", upper="e", wavelength=326),
+            ],
+        )
+        diagram.set_wavelength_colors("nm")
+        diagram.transition("first").set_color("red")
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="2 distinct"):
+            diagram.number_transitions(palette=["blue", "blue"])
+        assert fig.get_settings() == before
+
+        assert diagram.number_transitions() is diagram
+        numbered = fig.get_settings()
+        rows = body(fig)["transitions"]
+        assert [(row["id"], row["value"], row["wavelength"]) for row in rows] == [
+            ("first", 1, 325), ("second", 2, 326)
+        ]
+        arrow = body(fig)["style"]["transition"]
+        assert arrow["color_by_value"] and "color_by_wavelength" not in arrow
+        assert all("color" not in row for row in rows)
+        bar = numbered["config"]["colorbar"]
+        assert bar["visible"] and (bar["axis"]["min"], bar["axis"]["max"]) == (0.5, 2.5)
+        assert bar["axis"]["major_spacing"] == 1
+        assert diagram.get_clim() == (0.5, 2.5)
+        stops = diagram.get_cmap()["Custom"]["stops"]
+        assert stops[0] != stops[-1]
+        fig.undo()
+        assert fig.get_settings() == before
+        fig.redo()
+        assert fig.get_settings() == numbered
+
+
+def test_number_transitions_keeps_existing_numeric_data():
+    with fg.Figure(backend="webgpu") as fig:
+        diagram = fig.axes[0].energy_levels(
+            [dict(id="g", column="S", energy=0), dict(id="e", column="P", energy=3)],
+            transitions=[dict(id="line", lower="g", upper="e", value=24.5)],
+        )
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="existing transition values"):
+            diagram.number_transitions()
+        assert fig.get_settings() == before
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_adding_energy_series_preserves_previous_levels_and_category_labels(backend):
     with fg.Figure(backend=backend) as fig:
         ax = fig.axes[0]
