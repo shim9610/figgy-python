@@ -4317,7 +4317,7 @@ else:
         rect=page.evaluate(ROOT+'.decorations()')['data_area']['rect'];scale=page.locator('canvas').evaluate('c=>c.width/960')
         hit=page.evaluate("""async ({points,wanted})=>{
             const host=document.querySelector('.figgy-editor').figgy;
-            for(const p of points){const raw=await host.pick(...p,4);if(raw&&JSON.parse(raw).kind===wanted)return p;}
+            for(const p of points){const hit=await host.pick(...p,4);if(hit?.kind===wanted)return p;}
             return null;
         }""",dict(points=candidates(rect,scale),wanted=wanted))
         assert hit is not None

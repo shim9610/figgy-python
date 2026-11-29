@@ -38,6 +38,18 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 }
 
 fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
+    fn invalid_json(error: serde_json::Error) -> PyErr {
+        let message = error.to_string();
+        // With float_roundtrip, serde rejects overflow while reading an f32,
+        // before validate_model_numbers can report it.
+        if message.starts_with("number out of range") {
+            return invalid(format!(
+                "non-finite or out-of-range floating-point property ({message})"
+            ));
+        }
+        invalid(message)
+    }
+
     // Internally tagged serde enums buffer their fields before deserialization;
     // serde_ignored cannot observe unknown draw-style parameters inside them.
     if json.contains("\"draw_style\"") {
@@ -71,7 +83,7 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
             }
             Ok(())
         }
-        styles(&serde_json::from_str::<Value>(json).map_err(invalid)?)?;
+        styles(&serde_json::from_str::<Value>(json).map_err(invalid_json)?)?;
     }
     fn check_config_keys(value: &Value) -> PyResult<()> {
         if let Some(obj) = value.as_object() {
@@ -121,11 +133,11 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
         }
         Ok(())
     }
-    check_config_keys(&serde_json::from_str::<Value>(json).map_err(invalid)?)?;
+    check_config_keys(&serde_json::from_str::<Value>(json).map_err(invalid_json)?)?;
     let mut de = serde_json::Deserializer::from_str(json);
     let mut unknown = Vec::new();
     let value = serde_ignored::deserialize(&mut de, |path| unknown.push(path.to_string()))
-        .map_err(invalid)?;
+        .map_err(invalid_json)?;
     de.end().map_err(invalid)?;
     if !unknown.is_empty() {
         return Err(invalid(format!(
