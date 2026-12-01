@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuild the public web host plus the recorded, bridge-only host patch.
 set -euo pipefail
-revision=b1e0548c30b968647cfb2c8da82661bc9137364c
+revision=b4813778f6cf55d6e1c34742f28c1a87db73a714
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 wasm_source=${FIGGY_WASM_SOURCE:-${TMPDIR:-/tmp}/figgy-web-kernel-$revision}
 if ! git -C "$wasm_source" rev-parse --git-dir >/dev/null 2>&1; then
@@ -30,7 +30,7 @@ rustup target add wasm32-unknown-unknown
 if [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen 0.2.129" ]; then
     cargo install wasm-bindgen-cli --version 0.2.129 --locked
 fi
-cargo build --manifest-path "$build_source/crates/web/Cargo.toml" --target wasm32-unknown-unknown --release --locked --features serde_json/float_roundtrip
+cargo build --manifest-path "$build_source/crates/web/Cargo.toml" --target wasm32-unknown-unknown --release --locked --features font-dashboard,serde_json/float_roundtrip
 wasm_target=${CARGO_TARGET_DIR:-$build_source/target}
 wasm-bindgen "$wasm_target/wasm32-unknown-unknown/release/figgy.wasm" \
     --target web --out-dir "$repo_root/python/figgyplot/assets" --out-name figgy

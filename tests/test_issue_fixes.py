@@ -97,8 +97,7 @@ def test_grayscale_colorbar_has_no_interior_brightness_reversals(plot):
 def test_handwritten_greek_uses_glyph_fallback_instead_of_notdef(plot):
     fig, ax = plot
     ax.plot([0, 1, 2], [0, 1, 0])
-    # Sketch's bundled Comic Neue lacks Greek. A real alpha must differ from
-    # an unassigned Unicode character, for which every face uses .notdef.
+    # A real alpha must differ from an unassigned Unicode character.
     fig.set_draw_style("sketch")
     images = []
     for text in ("α", "\u0378"):

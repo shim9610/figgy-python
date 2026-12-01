@@ -998,7 +998,10 @@ class Figure(FigureMethods):
 
     @staticmethod
     def theme_names():
-        return ('gallery','cool-slate','midnight','warm-paper')
+        """Available theme names from the pinned renderer."""
+        from ._native import theme_names
+
+        return tuple(theme_names())
 
     def tight_layout(self, *, pad=None):
         """Fit rendered text bands, including subplots and overlays.
@@ -1141,7 +1144,7 @@ class Figure(FigureMethods):
             raise ValueError("bounded charts use their own material/style properties")
         with self._lock:
             self.configure(config={"draw_style": {"mode": mode, **options}})
-            # The style changes the title's font (sketch draws Comic Neue), so
+            # The style can change the title's font, so
             # re-derive its band like the title helpers do.
             state = self.get_settings()
             band = fitted_chart_title_margin(json.dumps(state["config"], allow_nan=False))

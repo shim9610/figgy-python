@@ -2882,7 +2882,8 @@ export class FiggyBoundedChart {
     applyThemeWithPalette(name: string, cycle: ColorCycle): void;
     /**
      * Apply the radial member of the theme family `name` (#291, #295:
-     * `gallery`, `cool-slate`, `midnight` or `warm-paper`, as
+     * `gallery`, `cool-slate`, `midnight`, `warm-paper`, `dashboard` or
+     * `dashboard-dark`, as
      * [`Self::theme_names`] lists them): the background, label look, material, view,
      * slice shape and outline, the palette on the top-level slices and the
      * theme's tint on the slices below them. Values, labels, the slice
@@ -3398,8 +3399,10 @@ export class FiggyChart {
      */
     applyThemeTo(name: string, scope: FiggyThemeScope): void;
     /**
-     * Apply the theme family `name` (#291, #295: `gallery`, `cool-slate`,
-     * `midnight` or `warm-paper`, as [`Self::theme_names`] lists them) to
+     * Apply the theme family `name` (#291, #295, #527, #530: `gallery`,
+     * `cool-slate`, `midnight`, `warm-paper`, `dashboard` or
+     * `dashboard-dark`, as
+     * [`Self::theme_names`] lists them) to
      * the whole document: the chart, its overlays, every subplot and the
      * series drawn there, then fit the layout to the theme's text sizes,
      * as Rust's `Chart::apply_theme` does. The chart and every subplot
@@ -4936,8 +4939,9 @@ export class FiggyChart {
      */
     takePlotResizeRequest(): FiggyRect | undefined;
     /**
-     * The theme names (#291, #295), as an array of strings: the four
-     * families, `gallery`, `cool-slate`, `midnight` and `warm-paper`.
+     * The theme names (#291, #295, #527, #530), as an array of strings:
+     * the six families, `gallery`, `cool-slate`, `midnight`, `warm-paper`,
+     * `dashboard` and `dashboard-dark`.
      *
      * Returns an array of strings, not a JSON string.
      */

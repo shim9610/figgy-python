@@ -3247,9 +3247,13 @@ def test_renderer_019_browser_sources_selection_themes_and_vector_exports(tmp_pa
         for key,value in expected.items():assert details[key]==(value if isinstance(value,str) else pytest.approx(value))
         if reference.get('kind')=='value_label' and reference.get('part')=='level':
             assert details['id']=='b' and details['text']=='excited' and details['part']=='level'
-        for name in ('gallery','cool-slate','midnight','warm-paper'):
-            page.locator('[data-theme]').select_option(name)
+        menu = page.locator('[data-theme]')
+        names = figgy.Figure.theme_names()
+        assert menu.locator('option').evaluate_all('(opts) => opts.slice(1).map(o => o.value)') == list(names)
+        for name in names:
+            menu.select_option(name)
             execute('await fig.sync()')
+        execute("assert fig.get_settings()['config']['chart_title']['text']['font'].startswith('Figgy Dashboard Sans')")
         page.locator('[data-auto-layout]').click()
         execute("await fig.sync();svg=await fig.export_async('svg');pdf=await fig.export_async('pdf');assert '<svg' in svg and pdf.startswith(b'%PDF-')")
 

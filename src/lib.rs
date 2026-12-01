@@ -2465,6 +2465,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bounded::default_radial_json, m)?)?;
     m.add_function(wrap_pyfunction!(bounded::default_bounded_json, m)?)?;
     m.add_function(wrap_pyfunction!(draw_style_specs_json, m)?)?;
+    m.add_function(wrap_pyfunction!(theme_names, m)?)?;
     m.add_function(wrap_pyfunction!(font_family_available, m)?)?;
     m.add_function(wrap_pyfunction!(review_font_data, m)?)?;
     m.add_function(wrap_pyfunction!(text_segments_json, m)?)?;
@@ -2623,6 +2624,11 @@ fn fitted_range_json(config: &str, axis: &str, min: f64, max: f64) -> PyResult<S
 #[pyfunction]
 fn default_colorbar_json() -> PyResult<String> {
     serde_json::to_string(&default::default_colorbar_options()).map_err(runtime)
+}
+
+#[pyfunction]
+fn theme_names() -> Vec<&'static str> {
+    renderer::theme::ThemeFamily::NAMES.to_vec()
 }
 
 #[pyfunction]

@@ -4,7 +4,7 @@ This development integration awaits the official upstream 0.19 release and final
 package pinning. See the [migration validation](RENDERER_019_AUDIT.md).
 
 The native extension and bundled WebAssembly module use the same upstream
-[beta.4 merge commit](https://github.com/shim9610/figgy/commit/b1e0548c30b968647cfb2c8da82661bc9137364c)
+[beta.4 integration revision with PR #533](https://github.com/shim9610/figgy/commit/b4813778f6cf55d6e1c34742f28c1a87db73a714)
 for renderer `0.19.0-beta.4` and model `0.13.0-beta.4`. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`
 when changing the pin.
@@ -42,6 +42,9 @@ with fg.Figure(backend="native") as fig:
 
 Use `fig.set_theme("warm-paper", preserve_series=True)` to change the frame,
 text, and grid while keeping the series styles and color maps you assigned.
+`fig.theme_names()` and the Jupyter Theme menu list the renderer's current
+presets, including `dashboard` and `dashboard-dark`. Both hosts bundle Figgy
+Dashboard Sans for these themes and Dewdrop Pen for Sketch mode.
 
 `streamplot(x, y, u, v)` integrates a rectilinear vector field on the Python host.
 `streamlines(x, y)` accepts precomputed paths with NaN separators. Violin density

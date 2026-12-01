@@ -130,6 +130,7 @@ class FigureWidget(anywidget.AnyWidget):
     status = traitlets.Unicode("initializing").tag(sync=True)
     browser_info = traitlets.Dict().tag(sync=True)
     draw_styles = traitlets.Dict().tag(sync=True)
+    theme_names = traitlets.List(trait=traitlets.Unicode()).tag(sync=True)
     auto_prepare = traitlets.Bool(True).tag(sync=True)
     renderer_fit_request = traitlets.Dict().tag(sync=True)
     review = traitlets.Dict().tag(sync=True)
@@ -151,6 +152,7 @@ class FigureWidget(anywidget.AnyWidget):
         super().__init__(auto_prepare=auto_prepare, manifest=manifest, columns=buffers,
                          renderer_fit_request=pending_fit or {},
                          draw_styles=json.loads(draw_style_specs_json()),
+                         theme_names=list(figure.theme_names()),
                          wasm=(assets / "figgy_bg.wasm").read_bytes(),
                          wasm_js=(assets / "figgy.js").read_text(encoding="utf-8"),
                          pdf_js=Path(__file__).with_name("pdf-lib.js").read_text(encoding="utf-8"))

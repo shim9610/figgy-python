@@ -1,19 +1,19 @@
 {
   "upstream_repository": "https://github.com/shim9610/figgy",
-  "upstream_revision": "b1e0548c30b968647cfb2c8da82661bc9137364c",
+  "upstream_revision": "b4813778f6cf55d6e1c34742f28c1a87db73a714",
   "renderer_version": "0.19.0-beta.4",
   "web_package_version": "0.16.0-beta.4",
   "native_packages": {
     "figgy-renderer": {
       "version": "0.19.0-beta.4",
-      "source": "git+https://github.com/shim9610/figgy.git?rev=b1e0548c30b968647cfb2c8da82661bc9137364c#b1e0548c30b968647cfb2c8da82661bc9137364c",
-      "upstream_revision": "b1e0548c30b968647cfb2c8da82661bc9137364c",
+      "source": "git+https://github.com/shim9610/figgy.git?rev=b4813778f6cf55d6e1c34742f28c1a87db73a714#b4813778f6cf55d6e1c34742f28c1a87db73a714",
+      "upstream_revision": "b4813778f6cf55d6e1c34742f28c1a87db73a714",
       "path_in_vcs": "crates/renderer"
     },
     "figgy-model": {
       "version": "0.13.0-beta.4",
-      "source": "git+https://github.com/shim9610/figgy.git?rev=b1e0548c30b968647cfb2c8da82661bc9137364c#b1e0548c30b968647cfb2c8da82661bc9137364c",
-      "upstream_revision": "b1e0548c30b968647cfb2c8da82661bc9137364c",
+      "source": "git+https://github.com/shim9610/figgy.git?rev=b4813778f6cf55d6e1c34742f28c1a87db73a714#b4813778f6cf55d6e1c34742f28c1a87db73a714",
+      "upstream_revision": "b4813778f6cf55d6e1c34742f28c1a87db73a714",
       "path_in_vcs": "crates/model"
     }
   },
@@ -34,12 +34,12 @@
   "wasm_bindgen_version": "0.2.129",
   "assets": {
     "figgy.js": {
-      "sha256": "88048d54e2f6731d07aaf7007d355a275cff8ac7fd08bebcde5f2dcf7bd214b7",
-      "bytes": 324224
+      "sha256": "6e3815fe70a50f42915d9d79247a40dddc4b36c8bf80dbaa376ffea1d6c856f7",
+      "bytes": 324368
     },
     "figgy_bg.wasm": {
-      "sha256": "bb17352f21fefe3245a182845f9750127e39f4f0c93159ef9dfd6a232b0db244",
-      "bytes": 32381070
+      "sha256": "8a3b594616aa300578c937a2edc6664bfce2f372215ec847b878adce2604a496",
+      "bytes": 33495517
     }
   }
 }

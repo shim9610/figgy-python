@@ -110,7 +110,7 @@ fig.set_draw_style("precise")
 | Mode | Supported series and appearance |
 | --- | --- |
 | `precise` | Default scientific rendering |
-| `sketch` | Line, scatter and errorbar series: hand-drawn paths/decoration strokes and bundled Comic Neue handwriting |
+| `sketch` | Line, scatter and errorbar series: hand-drawn paths/decoration strokes and bundled Dewdrop Pen handwriting |
 | `constellation` | `ax.plot(..., marker="o")`: stars at the actual source samples, connected by translucent lines |
 | `milkyway` | Line-only series: star chains and series-colored nebula ribbons |
 

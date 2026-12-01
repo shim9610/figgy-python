@@ -1375,7 +1375,9 @@ export function render({model,el}) {
   root.addEventListener('pointerdown',e=>{if(!menu.contains(e.target)&&!e.target.closest('[data-style],[data-visibility]'))menu.hidden=true;});
   const toolbar=root.querySelector('.figgy-toolbar');
   const themeSelect=document.createElement('select');themeSelect.dataset.theme='';themeSelect.title='Theme';themeSelect.setAttribute('aria-label','Theme');
-  themeSelect.innerHTML='<option value="">Theme…</option>'+['gallery','cool-slate','midnight','warm-paper'].map(n=>`<option value="${n}">${n}</option>`).join('');toolbar.append(themeSelect);
+  themeSelect.add(new Option('Theme…',''));
+  for(const name of model.get('theme_names')??[])themeSelect.add(new Option(name,name));
+  toolbar.append(themeSelect);
   themeSelect.addEventListener('change',()=>{const name=themeSelect.value;if(name)replayEdit('theme',{name});});
   const autoLayout=document.createElement('button');autoLayout.dataset.autoLayout='';autoLayout.textContent='Auto layout';toolbar.append(autoLayout);
   autoLayout.addEventListener('click',()=>{
