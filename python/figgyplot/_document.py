@@ -68,7 +68,7 @@ def validate(state):
     meta = state.get('identity')
     if meta is None:
         return
-    if set(meta)-{'tick_modes', 'energy_units'} != {'figure', 'panels', 'layout', 'groups', 'retired'}:
+    if set(meta)-{'tick_modes', 'energy_units', 'theme'} != {'figure', 'panels', 'layout', 'groups', 'retired'}:
         raise ValueError('unknown or missing identity metadata fields')
     panels = meta['panels']
     if len(panels) != len(state['config'].get('subplots', [])) + 1:

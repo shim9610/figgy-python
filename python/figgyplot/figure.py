@@ -17,7 +17,7 @@ from . import _document
 from . import _style_runtime
 from . import _chart_text
 from ._colors import CSS4_COLORS
-from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text
+from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha
 from ._native import NativeFigure, __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 
 _COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
@@ -31,7 +31,10 @@ _LEGEND_LOCATIONS = {'upper left': 'TopLeft', 'upper right': 'TopRight',
 def _legend_corner(value):
     if not isinstance(value, str):
         raise ValueError('legend location must be upper/lower left/right or a renderer corner name')
-    corner = _LEGEND_LOCATIONS.get(value.lower(), value)
+    name = value.lower()
+    if name == 'best':
+        raise ValueError("automatic legend placement is unavailable; choose loc='upper right', 'upper left', 'lower right' or 'lower left'")
+    corner = _LEGEND_LOCATIONS.get(name, value)
     if corner not in _LEGEND_LOCATIONS.values():
         raise ValueError('legend location must be upper/lower left/right or TopLeft/TopRight/BottomLeft/BottomRight')
     return corner
@@ -828,6 +831,8 @@ class Figure(FigureMethods):
                             matched = True
                         if not matched:
                             raise ValueError("use cmap/vmin/vmax for field colors")
+                    elif key == "alpha":
+                        _set_series_alpha(style, value)
                     elif key == "linewidth" and "line" in style:
                         style["line"]["line_width"] = float(value) * self.dpi / 72
                     elif key == "linewidth" and style.get("stem") is not None:
@@ -976,9 +981,12 @@ class Figure(FigureMethods):
             return data.decode('utf-8') if format=='svg' else data
 
     def savefig(self, filename, *, dpi=None, scale=None, format=None):
+        """Save a native figure. For Jupyter WebGPU, await savefig_async with the same arguments."""
         if dpi is not None and scale is not None:raise ValueError('choose dpi or scale, not both')
         format=(format or (Path(filename).suffix.lstrip('.') if not hasattr(filename,'write') else 'png')).lower()
         if format not in ('png','svg','pdf'):raise ValueError('savefig supports png, svg and pdf')
+        if self.backend != 'native':
+            raise RuntimeError('use await fig.savefig_async(...) with WebGPU')
         value=float(dpi)/self.dpi if dpi is not None else (1. if scale is None else float(scale))
         data=self.export(format,scale=value)
         if hasattr(filename,'write'):
@@ -1892,7 +1900,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         """Create a donut; accepts the same labels/material/style options as pie."""
         return self.pie(values, inner_radius=inner_radius, **kwargs)
 
-    def _add(self, x, y, render_type, label=None, id=None, extra_columns=(), config=None, bounds=None, z_column=None, *, allow_missing_values=False):
+    def _add(self, x, y, render_type, label=None, id=None, extra_columns=(), config=None, bounds=None, z_column=None, *, allow_missing_values=False, calendar_x=False):
         fig = self.figure
         fig._require_data_edit()
         with fig._lock:
@@ -1917,6 +1925,9 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             if config is not None:
                 local.clear()
                 local.update(copy.deepcopy(config))
+            if calendar_x:
+                from .ticker import _calendar_axis
+                _calendar_axis(self._axis_node(document, 'x'))
             index = _document.panel_index(document, self.subplot_id)
             document['config']['active_layer'] = _document.target_layer(document, self.subplot_id, self.overlay_id)
             if index:
@@ -1953,7 +1964,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         fig._changed()
         return fig._artist_for(sid)
 
-    def _add_fill_pair(self, x, lower, upper, line, label, sid):
+    def _add_fill_pair(self, x, lower, upper, line, label, sid, *, calendar_x=False):
         self.figure._require_data_edit()
         fig = self.figure
         with fig._lock:
@@ -1963,6 +1974,9 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             ids = {spec['series_id'] for spec in state['series']}
             if sid in ids or sid+'/lower' in ids:
                 raise ValueError('duplicate fill series ID')
+            if calendar_x:
+                from .ticker import _calendar_axis
+                _calendar_axis(self._axis_node(state, 'x'))
             names = [sid+'/x', sid+'/lower/y', sid+'/y']
             lower_style = dict(line_color=copy.deepcopy(line['line_color']), line_width=0., line_style='Solid',
                                interpolation=line['interpolation'])
@@ -2003,10 +2017,11 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
 
     @_style_runtime.styled
     def plot(self, x, y=None, fmt=None, *, color=None, linewidth=1.5, linestyle=None, marker=None, markersize=4, label=None, id=None, interpolation="Linear", fill=None, fill_color=None, **kwargs):
-        """Plot a line, or a line with markers, from equal-length numeric arrays.
+        """Plot a line or a line with markers from equal-length arrays.
 
         With y omitted, use sample indices for X. linewidth/markersize are in
         points; label adds a legend entry and id is a stable edit target.
+        Date, datetime and ISO-8601 X values use a timestamp axis in UTC seconds.
         Returns a one-item list of Artist handles. Use legend(loc='upper left')
         for placement and Figure.update('axis_bottom', major_spacing=...) for
         regular ticks. This is a plotting subset, not the full matplotlib API.
@@ -2052,11 +2067,15 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             linestyle = fmt_line if linestyle is None else linestyle
         if linestyle is None:
             linestyle = "-"
+        calendar_x = False
         if y is None:
             y = _array(x)
             x = np.arange(y.size, dtype=np.float32 if y.dtype == np.float32 and y.size <= 2**24 else np.float64)
         else:
-            x, y = _array(x), _array(y)
+            from .ticker import _calendar_seconds
+            dates = _calendar_seconds(x)
+            calendar_x = dates is not None
+            x, y = (dates if calendar_x else _array(x)), _array(y)
         if x.size != y.size:
             raise ValueError("x and y must have the same length")
         color = _color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)])
@@ -2077,7 +2096,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             scatter = {"point_color": color, "point_size": float(markersize) * self.figure.dpi / (288 if dot else 144),
                        "point_shape": "CircleFilled" if dot else _MARKERS.get(marker, marker)}
             style = {"Scatter": {"scatter": scatter}} if marker_only_format else {"ScatterLine": {"line": line, "scatter": scatter}}
-        return [self._add(x, y, style, label, id)]
+        return [self._add(x, y, style, label, id, calendar_x=calendar_x)]
 
     @_style_runtime.styled
     def scatter(self, x, y, z=None, *, s=16, color=None, c=None, cmap='viridis', vmin=None, vmax=None,

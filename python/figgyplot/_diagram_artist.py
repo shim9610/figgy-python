@@ -184,18 +184,25 @@ class DiagramArtist(Artist):
 
         return self._edit_diagram(edit)
 
-    def number_transitions(self, *, palette="high-contrast", label="Transition #"):
+    def number_transitions(self, *, palette="high-contrast", label="Transition #",
+                           match_label_colors=False):
         """Color transitions 1 through N in record order and show their color key.
 
         Pass a named categorical palette or a sequence with one distinct color
         per transition. This replaces arrow color overrides and uses vacant
         transition values for the numbers. Existing scientific values are
         preserved. Undo restores the whole edit, including the panel's colorbar.
+
+        With match_label_colors=True, assign the palette colors to the arrows
+        so automatic wavelength labels inherit them. To change that palette,
+        call number_transitions again with the new palette and the same option.
+        Explicit rich-text labels retain their own colors.
         """
         from itertools import islice
 
         from ._color_scale import _set_colorbar, color_palettes, has_scalar_mapping
         from ._document import series_panel_id
+        from ._native import default_colorbar_json
 
         if isinstance(palette, str):
             name = palette.lower()
@@ -231,16 +238,22 @@ class DiagramArtist(Artist):
                 raise ValueError(
                     "another series uses this panel's color scale; number transitions on a separate panel"
                 )
-            for index, row in enumerate(rows, 1):
+            for index, (row, color) in enumerate(zip(rows, colors), 1):
                 if row.get("value") not in (None, index):
                     raise ValueError("transition numbering would replace existing transition values")
                 row["value"] = index
-                row.pop("color", None)
+                if match_label_colors:
+                    row["color"] = color
+                else:
+                    row.pop("color", None)
             arrow = body.setdefault("style", {}).setdefault("transition", {})
             arrow.pop("color_by_wavelength", None)
             arrow["color_by_value"] = True
 
             config = panel._config(state)
+            theme = state["identity"].get("theme")
+            if theme is not None and config.get("colorbar") is None:
+                config["colorbar"] = json.loads(default_colorbar_json(energy_theme=theme))
             # The renderer interpolates its stops. Longer flat runs give each
             # integer a solid color and keep the blends at the cell boundaries.
             stops = [color for color in colors for _ in range(16)]

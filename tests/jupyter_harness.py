@@ -12,6 +12,15 @@ import urllib.request
 import uuid
 
 
+def chromium_webgpu_args(*, headless):
+    args = ['--no-sandbox', '--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan']
+    # Disabling Vulkan surfaces in headless Chromium makes SwiftShader canvas
+    # captures black even when a plain WebGPU clear succeeds.
+    if not headless:
+        args.append('--disable-vulkan-surface')
+    return args
+
+
 # Diagnostic observers wrap only GPU operations already requested by the host.
 # A completed submission is one observed through an existing fence; mapAsync
 # completion alone does not advance that counter or prove later work is idle.
@@ -230,8 +239,9 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
         phase('server-ready')
         with sync_playwright() as p:
             browser_env = dict(os.environ)
-            browser_args = ['--no-sandbox', '--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface',
-                            '--enable-logging', f'--log-file={tmp_path / "chromium.log"}']
+            headless = os.environ.get('FIGGY_TEST_HEADFUL') != '1'
+            browser_args = chromium_webgpu_args(headless=headless)
+            browser_args.extend(['--enable-logging', f'--log-file={tmp_path / "chromium.log"}'])
             if os.environ.get('FIGGY_BROWSER_VK_DRIVER'):
                 browser_env['VK_DRIVER_FILES'] = os.environ['FIGGY_BROWSER_VK_DRIVER']
                 # Cold SwiftShader compilation can exceed Chromium's GPU watchdog
@@ -240,7 +250,7 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
                 browser_args.append('--gpu-watchdog-timeout-seconds=180')
             executable = os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium')
             phase('browser-launch')
-            browser = p.chromium.launch(headless=os.environ.get('FIGGY_TEST_HEADFUL') != '1', env=browser_env,
+            browser = p.chromium.launch(headless=headless, env=browser_env,
                 executable_path=executable, args=browser_args)
             phase('browser-launched')
             driver = os.environ.get('FIGGY_BROWSER_VK_DRIVER')
@@ -248,7 +258,7 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
                 'version': browser.version,
                 'executable': executable or p.chromium.executable_path,
                 'vulkan_driver': Path(driver).name if driver else None,
-                'headless': os.environ.get('FIGGY_TEST_HEADFUL') != '1',
+                'headless': headless,
                 'args': browser_args,
             }
             if os.environ.get('FIGGY_TEST_TIMING') == '1':

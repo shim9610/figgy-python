@@ -259,6 +259,8 @@ struct Identity {
     tick_modes: HashMap<String, HashMap<String, TickMode>>,
     #[serde(default)]
     energy_units: HashMap<String, String>,
+    #[serde(default)]
+    theme: Option<String>,
 }
 #[derive(Deserialize)]
 enum TickMode {
@@ -304,6 +306,9 @@ pub(super) fn validate_identity(
         return Err(invalid("identity metadata requires schema version 2"));
     }
     let meta: Identity = serde_json::from_value(value.clone()).map_err(invalid)?;
+    if let Some(theme) = &meta.theme {
+        renderer::theme::ThemeFamily::parse(theme).map_err(invalid)?;
+    }
     let mut ids = HashSet::new();
     let mut register = |id: &str| -> PyResult<()> {
         if id.is_empty() {

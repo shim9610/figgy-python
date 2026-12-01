@@ -67,6 +67,42 @@ def test_number_transitions_sets_arrow_colors_and_colorbar_in_one_edit(backend):
         fig.redo()
         assert fig.get_settings() == numbered
 
+        diagram.number_transitions(palette=["blue", "red"], match_label_colors=True)
+        rows = body(fig)["transitions"]
+        stops = diagram.get_cmap()["Custom"]["stops"]
+        assert [row["color"] for row in rows] == [stops[0], stops[-1]]
+        fig.undo()
+        assert fig.get_settings() == numbered
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_diagram_creation_uses_selected_theme_and_explicit_overrides(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        fig.set_theme("dashboard-dark")
+        diagram = ax.energy_levels(
+            [dict(id="g", column="S", energy=0), dict(id="e", column="P", energy=3)],
+            transitions=[dict(id="line", lower="g", upper="e", wavelength=325)],
+            wavelength_labels=dict(decimals=2, fontsize=11),
+        )
+        style = body(fig)["style"]
+        assert diagram.get_style()["color"][:3] == pytest.approx((109 / 255, 173 / 255, 1))
+        text = style["wavelength_labels"]["text"]
+        assert text["font"].startswith("Figgy Dashboard Sans")
+        assert text["font_size"] == pytest.approx(11 * fig.dpi / 72)
+        assert style["wavelength_labels"]["format"]["decimals"] == 2
+        diagram.number_transitions(match_label_colors=True)
+        colorbar_axis = fig.get_settings()["config"]["colorbar"]["axis"]
+        assert colorbar_axis["label_style"]["color"]["r"] > 0.5
+        assert colorbar_axis["title_option"]["text"]["color"]["r"] > 0.5
+        fig.set_theme("midnight", preserve_series=True)
+        midnight = fig.get_settings()
+        assert midnight["identity"]["theme"] == "midnight"
+        fig.undo()
+        assert fig.get_settings()["identity"]["theme"] == "dashboard-dark"
+        fig.redo()
+        assert fig.get_settings() == midnight
+
 
 def test_number_transitions_keeps_existing_numeric_data():
     with fg.Figure(backend="webgpu") as fig:

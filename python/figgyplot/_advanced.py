@@ -1008,7 +1008,10 @@ class AdvancedMethods:
             if not isinstance(level["column"], str) or not level["column"]:
                 raise ValueError("level.column must be a nonempty string")
         sid = self._sid(id)
-        s = template("energy_levels")
+        s = json.loads(series_template_json(
+            "energy_levels", state["identity"].get("theme"),
+            wavelength_labels is not False and wavelength_labels is not None,
+        ))
         s["series_id"] = sid
         body = s["render_type"]["EnergyLevels"]
         body.update(levels=levels, transitions=transitions, limits=limits)
@@ -1069,7 +1072,8 @@ class AdvancedMethods:
         """Draw a topology; omitted vertex positions use the renderer's automatic layout."""
         from ._diagram_input import records, plain, require
 
-        rich = self._config(self.figure.get_settings())["legend"]["content"]
+        state = self.figure.get_settings()
+        rich = self._config(state)["legend"]["content"]
         vertices = records(vertices, "vertices", rich, dpi=self.figure.dpi)
         propagators = records(propagators, "propagators", rich, dpi=self.figure.dpi)
         vertex_ids = require(vertices, ("id",), "vertices")
@@ -1087,7 +1091,7 @@ class AdvancedMethods:
                 }.get(direction, direction)
             )
         sid = self._sid(id)
-        s = template("feynman")
+        s = json.loads(series_template_json("feynman", state["identity"].get("theme")))
         s["series_id"] = sid
         body = s["render_type"]["Feynman"]
         body.update(vertices=vertices, propagators=propagators)

@@ -117,9 +117,12 @@ class FeatureMethods:
     @_style_runtime.styled
     def fill_between(self, x, y1, y2=0, *, color=None, alpha=0.3, label=None, id=None,
                      interpolation='Linear'):
-        """Fill to a baseline or another index-aligned line sharing the X column."""
+        """Fill to a baseline or another line. X may be numeric or calendar dates."""
         from .figure import _array, _color, _COLORS
-        x, upper = _array(x), _array(y1)
+        from .ticker import _calendar_seconds
+        dates = _calendar_seconds(x)
+        calendar_x = dates is not None
+        x, upper = (dates if calendar_x else _array(x)), _array(y1)
         if x.size != upper.size:
             raise ValueError('x and y1 must have equal lengths')
         if not math.isfinite(float(alpha)) or not 0 <= alpha <= 1:
@@ -131,7 +134,7 @@ class FeatureMethods:
                     fill_color=fill_color)
         if np.isscalar(y2):
             line['fill'] = {'ToBaseline': float(y2)}
-            return self._add(x, upper, {'Line': {'line': line}}, label, sid)
+            return self._add(x, upper, {'Line': {'line': line}}, label, sid, calendar_x=calendar_x)
         lower = _array(y2)
         if lower.size != x.size:
             raise ValueError('y2 must match x')
@@ -142,7 +145,7 @@ class FeatureMethods:
             upper = np.where(valid, upper, np.nan)
         # Introduce both lines in one native transaction. Their data column is
         # shared by reference, with no resampling or persistent CPU array copy.
-        return self._add_fill_pair(x, lower, upper, line, label, sid)
+        return self._add_fill_pair(x, lower, upper, line, label, sid, calendar_x=calendar_x)
 
     @_style_runtime.styled
     def quiver(self, x, y, u, v, *, values=None, cmap='viridis', vmin=None, vmax=None,

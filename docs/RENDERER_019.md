@@ -45,6 +45,8 @@ text, and grid while keeping the series styles and color maps you assigned.
 `fig.theme_names()` and the Jupyter Theme menu list the renderer's current
 presets, including `dashboard` and `dashboard-dark`. Both hosts bundle Figgy
 Dashboard Sans for these themes and Dewdrop Pen for Sketch mode.
+Energy-level and Feynman diagrams created after `set_theme()` start with the
+selected theme's diagram style. Explicit style arguments still override it.
 
 `streamplot(x, y, u, v)` integrates a rectilinear vector field on the Python host.
 `streamlines(x, y)` accepts precomputed paths with NaN separators. Violin density
@@ -228,6 +230,8 @@ to display the stored wavelengths of transitions that have no explicit label.
 Use `levels.set_wavelength_labels()` or the editor's **Wavelength labels**
 properties to change the suffix, decimals or typography. The suffix uses the
 source unit as supplied, and values keep their original units.
+Use `diagram.transition(id).set_label_offset((dx, dy))` to separate nearby
+labels when needed. Offsets are in points.
 
 Use `diagram.number_transitions()` to number the arrows in record order, assign
 a different color to each, and show the integer color scale in one undoable
@@ -236,6 +240,14 @@ or a sequence of distinct colors to change it. Numbering uses the renderer's
 transition `value` field. A diagram with other values in that field can still
 use a palette based on those values. The numbered scale has solid colors around
 the integer ticks and short blends at the boundaries between colors.
+
+`diagram.number_transitions(match_label_colors=True)` uses the same explicit
+palette color for each arrow and its automatically formatted wavelength label.
+Custom text labels keep their own colors. With this option, change the colors by
+calling `number_transitions(palette=..., match_label_colors=True)` again. This
+updates both the arrows and their key in a single edit. Use
+`fig.set_theme(name, preserve_series=True)` to retain that palette when changing
+the chart's theme.
 
 The built-in continuous colormaps are `viridis`, `magma`, `turbo`, `gray`,
 `RdBu`, and `Blues`. Figgy's ten series palettes are `balanced`, `classic`,

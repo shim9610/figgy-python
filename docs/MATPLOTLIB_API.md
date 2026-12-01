@@ -243,6 +243,10 @@ limits edited through an artist or colorbar share one update path. A combined
 palette/domain edit validates the complete domain and fits its label once.
 Colorbar `tick_params` uses the same option translator as plot axes; grid options
 are rejected because colorbars have no grid, leaving the entire edit unapplied.
+`plot(x, y)` and `fill_between(x, y1, y2)` accept Python dates and datetimes,
+NumPy `datetime64` arrays, and ISO-8601 dates when passed as x values. These
+charts store the dates as UTC seconds and use the timestamp axis.
+
 `TimestampFormatter(unit="ms", timezone=540, pattern="%Y-%m-%d")` formats numeric
 Unix timestamps, without converting their data. Degrees/radians are additional
 `SignificantFormatter` styles. `Axis.set_scale` and `.line` edit just that

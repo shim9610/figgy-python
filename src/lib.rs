@@ -2621,9 +2621,22 @@ fn fitted_range_json(config: &str, axis: &str, min: f64, max: f64) -> PyResult<S
     serde_json::to_string(&fitted).map_err(invalid)
 }
 
-#[pyfunction]
-fn default_colorbar_json() -> PyResult<String> {
-    serde_json::to_string(&default::default_colorbar_options()).map_err(runtime)
+#[pyfunction(signature = (energy_theme=None))]
+fn default_colorbar_json(energy_theme: Option<&str>) -> PyResult<String> {
+    use renderer::theme::{ChartKind, ThemeFamily, ThemeScope};
+
+    let bar = default::default_colorbar_options();
+    if let Some(name) = energy_theme {
+        let mut config = default::default_config();
+        config.colorbar = Some(bar);
+        ThemeFamily::parse(name)
+            .map_err(invalid)?
+            .theme(ChartKind::EnergyLevels)
+            .apply_chrome(&mut config, &[], ThemeScope::Base)
+            .map_err(invalid)?;
+        return serde_json::to_string(&config.colorbar).map_err(runtime);
+    }
+    serde_json::to_string(&bar).map_err(runtime)
 }
 
 #[pyfunction]

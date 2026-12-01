@@ -1,9 +1,9 @@
 #![allow(deprecated)]
 //! Public model helpers shared by Python, native editing and notebook editing.
 use super::*;
-use renderer::LayerRef;
 use renderer::data_config::MatrixRef;
-use renderer::theme::{Theme, ThemeFamily, ThemeScope};
+use renderer::theme::{ChartKind, Theme, ThemeFamily, ThemeScope};
+use renderer::{DataRenderType, LayerRef};
 
 fn theme_chrome(name: &str, config: &mut Config, series: &[SeriesConfig]) -> PyResult<()> {
     for (layer, scope) in std::iter::once((LayerRef::Base, None))
@@ -69,13 +69,17 @@ fn retain_category_label_sizes(previous: &Config, themed: &mut Config) -> bool {
     changed
 }
 
-#[pyfunction]
-pub fn series_template_json(kind: &str) -> PyResult<String> {
+#[pyfunction(signature = (kind, theme=None, wavelength_labels=false))]
+pub fn series_template_json(
+    kind: &str,
+    theme: Option<&str>,
+    wavelength_labels: bool,
+) -> PyResult<String> {
     if kind == "surface_style" {
         return serde_json::to_string(&model::view3d::SurfaceStyle::default()).map_err(runtime);
     }
     let matrix = || MatrixRef::columns_are_y(["values"]);
-    let s = match kind {
+    let mut s = match kind {
         "stem" => SeriesConfig::stem("s", "x", "y"),
         "streamlines" => SeriesConfig::streamlines("s", "x", "y"),
         "category_bars" => SeriesConfig::category_bars("s", "x", "y"),
@@ -98,21 +102,36 @@ pub fn series_template_json(kind: &str) -> PyResult<String> {
                 at: model::tri_mesh::MeshValueLocation::Vertices,
             },
         ),
-        "energy_levels" => SeriesConfig::energy_levels("s", Default::default()),
+        "energy_levels" => {
+            let mut diagram = model::energy_levels::EnergyLevelSeries::default();
+            if wavelength_labels {
+                diagram.style.wavelength_labels = Some(Default::default());
+            }
+            SeriesConfig::energy_levels("s", diagram)
+        }
         "feynman" => SeriesConfig::feynman("s", Default::default()),
         _ => return Err(invalid("unknown series template")),
     };
+    if let Some(name) = theme {
+        let kind = match kind {
+            "energy_levels" => ChartKind::EnergyLevels,
+            "feynman" => ChartKind::Feynman,
+            _ => return Err(invalid("this series template does not accept a theme")),
+        };
+        ThemeFamily::parse(name)
+            .map_err(invalid)?
+            .theme(kind)
+            .style_series(&mut s, 0);
+    }
     let mut value = serde_json::to_value(&s).map_err(runtime)?;
-    match kind {
-        "energy_levels" => {
+    match &s.render_type {
+        DataRenderType::EnergyLevels(diagram) => {
             value["render_type"]["EnergyLevels"]["style"] =
-                serde_json::to_value(model::energy_levels::EnergyLevelSeries::default().style)
-                    .map_err(runtime)?
+                serde_json::to_value(&diagram.style).map_err(runtime)?;
         }
-        "feynman" => {
+        DataRenderType::Feynman(diagram) => {
             value["render_type"]["Feynman"]["style"] =
-                serde_json::to_value(model::feynman::FeynmanSeries::default().style)
-                    .map_err(runtime)?
+                serde_json::to_value(&diagram.style).map_err(runtime)?;
         }
         _ => {}
     }
@@ -252,6 +271,11 @@ pub fn transform_settings_json(
             _ => return Err(invalid("unknown document operation")),
         }
         state.config = chart.config().clone();
+    }
+    if matches!(operation, "theme" | "theme_chrome")
+        && let Some(identity) = state.identity.as_mut()
+    {
+        identity["theme"] = json!(argument);
     }
     serde_json::to_string(&state).map_err(runtime)
 }

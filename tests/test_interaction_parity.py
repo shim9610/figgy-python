@@ -24,6 +24,31 @@ CASES = {
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_calendar_line_and_fill_use_timestamp_axis_and_edit_opacity(backend):
+    from datetime import datetime, timezone
+
+    dates = [datetime(2024, month, 1, tzinfo=timezone.utc) for month in range(1, 4)]
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.plot(dates, np.array([2, 4, 3], dtype=np.float32))
+        ax.fill_between(np.array(['2024-01-01', '2024-02-01', '2024-03-01'], dtype='datetime64[D]'),
+                        [2, 4, 3], id='baseline')
+        area = ax.fill_between(['2024-01-01', '2024-02-01', '2024-03-01'], [2, 4, 3], [1, 2, 2], id='area')
+        ax.set_xlim(dates[0], dates[-1])
+        assert ax.get_xlim() == (dates[0].timestamp(), dates[-1].timestamp())
+        before = fig.get_settings()
+        assert before['config']['bottom_x']['label_style']['format']['Timestamp']['unit'] == 'Seconds'
+        fig.update('area', alpha=0.6)
+        during = fig.get_settings()
+        line = during['series'][-1]['render_type']['Line']['line']
+        assert line['fill_color']['a'] == pytest.approx(0.6)
+        fig.undo()
+        assert fig.get_settings() == before
+        area.set_alpha(0.6)
+        assert fig.get_settings() == during
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_calendar_candles_and_volume_keep_one_centered_series(backend):
     from datetime import date, timedelta
     with figgy.subplots(2, 1, sharex=True, backend=backend)[0] as fig:

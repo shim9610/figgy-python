@@ -4,6 +4,7 @@ import json,os,shutil,socket,subprocess,sys,time,urllib.request,uuid,io
 from pathlib import Path
 import numpy as np
 import pytest
+from jupyter_harness import chromium_webgpu_args
 
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER')!='1',reason='set FIGGY_TEST_JUPYTER=1 for real JupyterLab/WebGPU integration')
 @pytest.mark.parametrize('auto_prepare', [True, False])
@@ -45,7 +46,12 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             browser_env=dict(os.environ)
             if os.environ.get('FIGGY_BROWSER_VK_DRIVER'):
                 browser_env['VK_DRIVER_FILES']=os.environ['FIGGY_BROWSER_VK_DRIVER']
-            browser=p.chromium.launch(headless=os.environ.get('FIGGY_TEST_HEADFUL')!='1',env=browser_env,executable_path=os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-webgpu','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface'])
+            headless = os.environ.get('FIGGY_TEST_HEADFUL') != '1'
+            browser = p.chromium.launch(
+                headless=headless, env=browser_env,
+                executable_path=os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium'),
+                args=chromium_webgpu_args(headless=headless),
+            )
             context=browser.new_context(viewport={'width':1500,'height':1000},permissions=['clipboard-read','clipboard-write'],accept_downloads=True)
             context.route('https://**/*',lambda route:route.abort())
             page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))

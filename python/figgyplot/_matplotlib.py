@@ -897,6 +897,41 @@ class LegendText(Text):
         return self
 
 
+def _set_series_alpha(body, value):
+    alpha = _number(value, "alpha")
+    if not 0 <= alpha <= 1:
+        raise ValueError("alpha must be in 0..1")
+    if body.get("scatter", {}).get("point_color_map") or body.get("style", {}).get(
+        "color_map"
+    ):
+        raise NotImplementedError(
+            "independent scalar-mapped opacity requires renderer support"
+        )
+
+    def opacity(node):
+        if isinstance(node, dict) and set(node) == set("rgba"):
+            node["a"] = alpha
+            return True
+        values = (
+            node.values()
+            if isinstance(node, dict)
+            else node
+            if isinstance(node, list)
+            else ()
+        )
+        changed = False
+        for value in values:
+            # Visit every per-point/bin override, not just the base color.
+            changed = opacity(value) or changed
+        return changed
+
+    found = opacity(body['color']) if 'color' in body else False
+    for part in ("line", "scatter", "bar", "style", "err_style"):
+        found = opacity(body.get(part, {})) or found
+    if not found:
+        raise NotImplementedError("scalar-mapped opacity requires renderer support")
+
+
 class ArtistMethods:
     def set_fillstyle(self, value):
         """Set marker fill to full/none without changing the marker's symbol."""
@@ -1259,42 +1294,11 @@ class ArtistMethods:
         return self._panel_axes(state)
 
     def set_alpha(self, value):
-        alpha = _number(value, "alpha")
-        if not 0 <= alpha <= 1:
-            raise ValueError("alpha must be in 0..1")
         fig = self.figure
-        state = fig.get_settings()
-        body = self._body(state)
-        if body.get("scatter", {}).get("point_color_map") or body.get("style", {}).get(
-            "color_map"
-        ):
-            raise NotImplementedError(
-                "independent scalar-mapped opacity requires renderer support"
-            )
-
-        def opacity(node):
-            if isinstance(node, dict) and set(node) == set("rgba"):
-                node["a"] = alpha
-                return True
-            values = (
-                node.values()
-                if isinstance(node, dict)
-                else node
-                if isinstance(node, list)
-                else ()
-            )
-            changed = False
-            for value in values:
-                # Visit every per-point/bin override, not just the base color.
-                changed = opacity(value) or changed
-            return changed
-
-        found = opacity(body['color']) if 'color' in body else False
-        for part in ("line", "scatter", "bar", "style", "err_style"):
-            found = opacity(body.get(part, {})) or found
-        if not found:
-            raise NotImplementedError("scalar-mapped opacity requires renderer support")
-        fig.apply_settings(state)
+        with fig._lock:
+            state = fig.get_settings()
+            _set_series_alpha(self._body(state), value)
+            fig.apply_settings(state)
         return self
 
 
