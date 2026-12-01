@@ -444,11 +444,30 @@ export interface FiggyStreamingLimits {
     maxInFlightGpuBytes: number;
 }
 
-/** `FiggyChart.createWithOptions`. */
+/**
+ * One init stage reported by `createWithProgress`, the `onProgress` of
+ * `createWithOptions`, `prewarmAllWithProgress` and the element's
+ * `figgy-init-progress` event. An output: `scope` and `stage` name the
+ * renderer's stages and gain values as it changes, so a host keeps a
+ * default branch when it switches on them.
+ */
+export interface FiggyInitProgressEvent {
+    scope: string;
+    stage: string;
+    phase: "started" | "finished";
+}
+
+/**
+ * The callback of `createWithProgress`, the `onProgress` of
+ * `createWithOptions` and `prewarmAllWithProgress`. It must not call the
+ * chart; an exception it throws rejects the call that reported the stage.
+ */
+export type FiggyInitProgressCallback = (event: FiggyInitProgressEvent) => void;
+
+/** `FiggyChart.createWithOptions`: both optional; any other key is refused. */
 export interface FiggyCreateOptions {
     shaders?: "basic" | "full";
-    on_event?: (event: { scope: string; stage: string; phase: "started" | "finished" }) => void;
-    [key: string]: unknown;
+    onProgress?: FiggyInitProgressCallback;
 }
 
 /** A radial document (`FiggyBoundedChart`). */
@@ -996,7 +1015,10 @@ export interface FiggyChromeTheme {
     axis_width: number;
     major_tick_length: number;
     minor_tick_length: number;
+    /** The family of every chrome text; empty is the default face. */
     font: string;
+    /** One family per text role (#527), replacing `font` for the roles it names. */
+    typeface?: FiggyTypeface | null;
     title_size: number;
     axis_title_size: number;
     tick_label_size: number;
@@ -1007,6 +1029,23 @@ export interface FiggyChromeTheme {
     legend_padding: number;
     colorbar: FiggyColorBarTheme;
     highlight: FiggyHighlightTheme;
+}
+
+/**
+ * The font families a theme gives each role of its chrome texts (#527), as
+ * `FiggyRichText.font` names them; an omitted or empty role is the default
+ * face, and a family the renderer cannot resolve falls back like any
+ * unknown family.
+ */
+export interface FiggyTypeface {
+    /** The chart title and every subplot's title. */
+    title?: string;
+    /** The headings inside a chart: an energy-level chart's term columns and group headers. */
+    heading?: string;
+    /** Axis titles, the colourbar's title and the legend entries. */
+    text?: string;
+    /** Axis and colourbar tick labels. */
+    tick_labels?: string;
 }
 
 export interface FiggySeriesTheme {
@@ -2637,7 +2676,7 @@ export class AutoStreamingRequestResult {
  *   began the transaction. An id staged twice is refused.
  * - `push(id, offset, values)` writes a chunk into that column's staging,
  *   in index order, with the checks and codes of `ColumnUploadHandle.push`.
- * - `setState(config_json, series_json?)` stages the next Config and,
+ * - `setState(config, series?)` stages the next Config and,
  *   when given, the next Series, which may read the staged columns.
  * - `commit(chart)` installs every column, the state and the picker in one
  *   renderer transaction; `cancel()` releases every staging buffer.
@@ -2709,7 +2748,7 @@ export class ColumnTransaction {
      * the first. A value that does not read is refused here and the
      * staged state stays as it was.
      */
-    setState(config: FiggyConfig, series: FiggySeriesConfig[]): void;
+    setState(config: FiggyConfig, series?: FiggySeriesConfig[]): void;
     /**
      * Stage a column on `chart`, the chart that began the transaction
      * (#499: `{ id, length, encoding, sourceRevision? }`, the object
@@ -3278,7 +3317,7 @@ export class FiggyChart {
      * edit it as one.
      * JS: `const id = chart.addCornerNote(text, "BottomRight");`
      */
-    addCornerNote(text: FiggyRichText, corner: string): string;
+    addCornerNote(text: FiggyRichText, corner: FiggyNoteAlign): string;
     /**
      * The compass name (`"W"`, `"E"`, ...) of annotation `id`'s handle
      * under a point, or none. Only the handles `annotations` lists are
@@ -3586,7 +3625,7 @@ export class FiggyChart {
      * `f32` fraction of the plot, so a round trip keeps the drawn pixel.
      * JS: `chart.setAnnotation(id, chart.convertAnnotationAnchor(item, "Ratio"));`
      */
-    convertAnnotationAnchor(item: FiggyAnnotation, anchorKind: string): FiggyAnnotation;
+    convertAnnotationAnchor(item: FiggyAnnotation, anchorKind: "Data" | "Ratio"): FiggyAnnotation;
     /**
      * [`Self::create`] with options (#299), all optional:
      *
@@ -3596,21 +3635,21 @@ export class FiggyChart {
      *   config first has an axis break, a probability axis or polar
      *   coordinates. A host that knows it will show such a chart passes
      *   `"full"`, so the basic set is never compiled and discarded.
-     * - `on_progress`: the callback of [`Self::create_with_progress`].
+     * - `onProgress`: the callback of [`Self::create_with_progress`].
      *
      * An unknown option, or a `shaders` value other than those two,
      * rejects the promise with an `Error` that names it; nothing is
      * created.
      * JS: `const chart = await FiggyChart.createWithOptions(canvas, { shaders: "full" });`
      */
-    static createWithOptions(canvas: HTMLCanvasElement, options: FiggyCreateOptions): Promise<FiggyChart>;
+    static createWithOptions(canvas: HTMLCanvasElement, options?: FiggyCreateOptions): Promise<FiggyChart>;
     /**
      * Same as [`Self::create`], reporting each init stage to `on_event`
      * as `{ scope, stage, phase }`. Do not call other kernel methods
      * from the callback. An exception the callback throws rejects the
      * returned promise with it; later stages are not reported.
      */
-    static createWithProgress(canvas: HTMLCanvasElement, onEvent: Function): Promise<FiggyChart>;
+    static createWithProgress(canvas: HTMLCanvasElement, onEvent: FiggyInitProgressCallback): Promise<FiggyChart>;
     /**
      * Bind the low-level chart kernel to `canvas` (uses the canvas's
      * current pixel size). Ordinary web hosts should prefer
@@ -3729,8 +3768,8 @@ export class FiggyChart {
     /**
      * `fitConfig` for one layer's chosen axes (#334,
      * `Renderer::fit_config_scoped`): the candidate comes back with only
-     * the axes `scope_json` selects fitted, every other axis exactly as
-     * given. `scope_json` is `{ "layer": <layer>, "axes": ["x", "y",
+     * the axes `scope` selects fitted, every other axis exactly as
+     * given. `scope` is `{ "layer": <layer>, "axes": ["x", "y",
      * "z"], "linked": "group" | "target", "keep": [{ "layer": <layer>,
      * "axis": "x" | "y" | "z" }] }`, a layer written as for
      * `setActiveLayer` (`"Base"`, `{"Overlay":0}`, `{"Subplot":1}`,
@@ -3751,13 +3790,13 @@ export class FiggyChart {
      * name or `linked` value), and a `layer` or `keep` layer naming an
      * overlay or subplot the candidate does not have (code
      * `FitScopeLayer`).
-     * JS: `chart.fitConfigScoped(JSON.stringify(cfg), JSON.stringify({ layer: "Base", axes: ["x"], linked: "target" }), 0.05)`
+     * JS: `chart.fitConfigScoped(cfg, { layer: "Base", axes: ["x"], linked: "target" }, 0.05)`
      */
     fitConfigScoped(config: FiggyConfig, scope: FiggyFitScope, padding: number): FiggyConfig;
     /**
-     * Fit a candidate config without installing it (#312): `config_json`
+     * Fit a candidate config without installing it (#312): `config`
      * is a whole `Config` (what `getConfig` returns, edited); the result
-     * is that config as JSON with the ranges of every layer, link and
+     * is that config object with the ranges of every layer, link and
      * subplot fitted from the resident columns' statistics by the same
      * code as `fitRanges` (`Renderer::fit_config`), with `padding` (the
      * fraction of the data span left on each side, finite and at least 0)
@@ -3765,14 +3804,14 @@ export class FiggyChart {
      * series. The installed chart, its view and its columns are
      * untouched; install the result with `setConfig`.
      *
-     * Refused (an exception, nothing changes): JSON that is not a
+     * Refused (an exception, nothing changes): a value that is not a
      * `Config`, a negative or non-finite padding, a candidate whose
      * overlays, subplots or line offsets name a series this chart has not
      * registered (`LayerSeriesUnknown`) or break their rules, a series
      * whose column is not registered or is streamed (rule 8), and a
      * monotonic chart. The call is synchronous, so the columns and series
      * it reads cannot change while it runs.
-     * JS: `const fitted = JSON.parse(chart.fitConfig(JSON.stringify(cfg), 0.05));`
+     * JS: `const fitted = chart.fitConfig(cfg, 0.05);`
      */
     fitConfig(config: FiggyConfig, padding: number): FiggyConfig;
     /**
@@ -3784,7 +3823,7 @@ export class FiggyChart {
      * then get the ones the layout chooses (#357), written by the frame
      * that finds their GPU gather complete.
      */
-    fitLayout(sources: FiggyMonotonicSource[]): void;
+    fitLayout(sources?: FiggyMonotonicSource[]): void;
     /**
      * Fit series `series_id`'s point size map domain to its size column's
      * native extent, from the column's cached statistics
@@ -3845,7 +3884,7 @@ export class FiggyChart {
      * fit moves (categorical, ternary) keeps its range. The config has no
      * "manual range" flag: a host that holds a Y range by hand restores it
      * in the result. Same refusals as `fitConfig`.
-     * JS: `chart.fitYAxesConfig(JSON.stringify(cfg), 0.05)`
+     * JS: `chart.fitYAxesConfig(cfg, 0.05)`
      */
     fitYAxesConfig(config: FiggyConfig, padding: number): FiggyConfig;
     /**
@@ -3990,7 +4029,7 @@ export class FiggyChart {
      * and a member share their chart's frame and data area.
      * JS: `const layout = chart.inspectDocumentLayout();`
      */
-    inspectDocumentLayout(config: FiggyConfig, surfaceWidth?: number | null, surfaceHeight?: number | null): FiggyDocumentLayout;
+    inspectDocumentLayout(config?: FiggyConfig, surfaceWidth?: number, surfaceHeight?: number): FiggyDocumentLayout;
     /**
      * Whether a candidate document could stream (#311), checked with the
      * renderer's own streaming rules (`Renderer::inspect_streaming_candidate`,
@@ -4246,7 +4285,7 @@ export class FiggyChart {
      * the returned promise with it once the prewarm returns; later stages
      * are not reported.
      */
-    prewarmAllWithProgress(onEvent: Function): Promise<void>;
+    prewarmAllWithProgress(onEvent: FiggyInitProgressCallback): Promise<void>;
     /**
      * Prepare the same resident Cartesian groups as prewarm_all_with_progress,
      * without a progress callback. The host must prevent other calls on this
@@ -4574,7 +4613,7 @@ export class FiggyChart {
      *
      * JS: `const report = chart.setBoxplotDocument(doc, { refuse: "any" });`
      */
-    setBoxplotDocument(document: object, options: FiggyDocumentOptions): FiggyConversionReport;
+    setBoxplotDocument(document: object, options?: FiggyDocumentOptions): FiggyConversionReport;
     /**
      * Open a legacy categorical bar chart document (`CategoricalChart` JSON,
      * what `FiggyBoundedChart` took as the `"categorical"` family) as this
@@ -4604,7 +4643,7 @@ export class FiggyChart {
      *
      * JS: `const report = chart.setCategoricalDocument(doc, { refuse: "any" });`
      */
-    setCategoricalDocument(document: object, options: FiggyDocumentOptions): FiggyConversionReport;
+    setCategoricalDocument(document: object, options?: FiggyDocumentOptions): FiggyConversionReport;
     /**
      * Set the WebGPU surface clear color used behind the chart panel:
      * `{ r, g, b, a }` (#499), the colour object `setBackground` takes.
@@ -4659,7 +4698,7 @@ export class FiggyChart {
      */
     setLinkExitOffset(seriesId: string, index: number, offset?: number | null): boolean;
     /**
-     * Shows a monotonic chart (#271): `config_json` and `series_json`, a
+     * Shows a monotonic chart (#271): `config` and `series`, a
      * document and series as `setConfig` and `setSeries` take them,
      * registered as a monotonic chart, which alone may hold monotonic line
      * series. Its x range and plot are written only by `setMonotonic`,
@@ -4792,7 +4831,7 @@ export class FiggyChart {
      *
      * JS: `const report = chart.setRadarDocument(doc, { refuse: "any" });`
      */
-    setRadarDocument(document: object, options: FiggyDocumentOptions): FiggyConversionReport;
+    setRadarDocument(document: object, options?: FiggyDocumentOptions): FiggyConversionReport;
     /**
      * [`Self::set_series`] from JSON text, the form `getSeriesJson`
      * writes.
@@ -5112,7 +5151,7 @@ export function colorCycleCss(cycle: ColorCycle): string[];
  *
  * JS: `const converted = convertBoxplotDocument(doc);`
  */
-export function convertBoxplotDocument(document: object, options: FiggyConvertOptions): FiggyConvertedDocument;
+export function convertBoxplotDocument(document: object, options?: FiggyConvertOptions): FiggyConvertedDocument;
 
 /**
  * A legacy categorical bar document (`CategoricalChart` JSON) converted
@@ -5138,7 +5177,7 @@ export function convertBoxplotDocument(document: object, options: FiggyConvertOp
  *
  * JS: `const { config, series, notes } = convertCategoricalDocument(doc, { chart_area: chartAreaOfTheChart });`
  */
-export function convertCategoricalDocument(document: object, options: FiggyConvertOptions): FiggyConvertedDocument;
+export function convertCategoricalDocument(document: object, options?: FiggyConvertOptions): FiggyConvertedDocument;
 
 /**
  * A legacy radar document (`RadarChart` JSON) converted without a chart
@@ -5147,7 +5186,7 @@ export function convertCategoricalDocument(document: object, options: FiggyConve
  *
  * JS: `const converted = convertRadarDocument(doc);`
  */
-export function convertRadarDocument(document: object, options: FiggyConvertOptions): FiggyConvertedDocument;
+export function convertRadarDocument(document: object, options?: FiggyConvertOptions): FiggyConvertedDocument;
 
 /**
  * The default config (`default::default_config`) as an object: the
@@ -5247,7 +5286,7 @@ export function richTextFromTex(tex: string, options: FiggyTexOptions): FiggyRic
  *
  * JS: `const { valid, errors } = validateConfig(cfg, series);`
  */
-export function validateConfig(config: FiggyConfig, series: FiggySeriesConfig[]): FiggyValidationReport;
+export function validateConfig(config: FiggyConfig, series?: FiggySeriesConfig[]): FiggyValidationReport;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -5569,12 +5608,12 @@ export interface InitOutput {
     readonly validateConfig: (a: any, b: number) => [number, number, number];
     readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___js_sys_bd561c7fc2e002d3___Function_fn_wasm_bindgen_54fefb75fc756602___JsValue_____wasm_bindgen_54fefb75fc756602___sys__Undefined___js_sys_bd561c7fc2e002d3___Function_fn_wasm_bindgen_54fefb75fc756602___JsValue_____wasm_bindgen_54fefb75fc756602___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___JsValue__core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___sys__JsNullable_wgpu_385621373fd3597f___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___sys__JsNullable_wgpu_385621373fd3597f___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true__310: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___sys__JsNullable_wgpu_385621373fd3597f___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true__311: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___sys__JsNullable_wgpu_534e5e9ef7d6b7e4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___sys__JsNullable_wgpu_534e5e9ef7d6b7e4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true__310: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___sys__JsNullable_wgpu_534e5e9ef7d6b7e4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_608f92abc48d28da___result__Result_____wasm_bindgen_54fefb75fc756602___JsError___true__311: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wasm_bindgen_54fefb75fc756602___JsValue______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wgpu_385621373fd3597f___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wgpu_385621373fd3597f___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__309: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wgpu_534e5e9ef7d6b7e4___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_54fefb75fc756602___convert__closures_____invoke___wgpu_534e5e9ef7d6b7e4___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__309: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

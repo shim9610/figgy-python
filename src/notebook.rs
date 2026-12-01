@@ -613,6 +613,7 @@ impl NotebookFigure {
                             }
                         }
                     }
+                    _ => return Err(invalid("unsupported category bar mode for domain fitting")),
                 }
                 [a, b] = if horizontal {
                     [value, renderer::FitExtent::EMPTY]
@@ -654,6 +655,7 @@ impl NotebookFigure {
             }
             if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
                 bar,
+                ..
             }) = &s.render_type
             {
                 let base = renderer::FitExtent {
@@ -897,6 +899,7 @@ impl NotebookFigure {
                                 renderer::data_config::VectorSeries {
                                     components: VectorComponents::Points { w: Some(w), .. },
                                     style,
+                                    ..
                                 },
                             ) = &series.render_type
                             {

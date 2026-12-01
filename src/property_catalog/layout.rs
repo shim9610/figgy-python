@@ -231,14 +231,9 @@ fn add_inset(
     config.overlays.clear();
     config.annotations = Default::default();
     config.set_active_layer(renderer::LayerRef::Base);
-    let mut subplot = renderer::Subplot {
-        config,
-        anchor: Some(renderer::InsetAnchor {
-            parent: cell,
-            frame: [[left, right], [top, lower]],
-        }),
-        ..Default::default()
-    };
+    let mut subplot = renderer::Subplot::new(config, &[]).with_anchor(Some(
+        renderer::InsetAnchor::new(cell, [[left, right], [top, lower]]),
+    ));
     if subplot.config.data_area().is_err() {
         root.subplots.push(subplot);
         let before = root.clone();

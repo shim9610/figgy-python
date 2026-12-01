@@ -199,13 +199,16 @@ impl FigureAccess<'_> {
                 result["index"] = json!(category_index);
                 if let Some(part) = part {
                     let key = match part {
-                        model::energy_levels::LabelPart::Level => "levels",
-                        model::energy_levels::LabelPart::Transition => "transitions",
-                        model::energy_levels::LabelPart::Limit => "limits",
-                        model::energy_levels::LabelPart::Band => "bands",
+                        model::energy_levels::LabelPart::Level => Some("levels"),
+                        model::energy_levels::LabelPart::Transition => Some("transitions"),
+                        model::energy_levels::LabelPart::Limit => Some("limits"),
+                        model::energy_levels::LabelPart::Band => Some("bands"),
+                        _ => None,
                     };
                     result["part"] = json!(part);
-                    result["record"] = body[key][*category_index].clone();
+                    if let Some(key) = key {
+                        result["record"] = body[key][*category_index].clone();
+                    }
                 } else {
                     self.selection_category(series, *category_index, result);
                     result["text"] = json!(

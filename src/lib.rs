@@ -792,8 +792,10 @@ fn positive_data_bounds(
             }
             _ => unreachable!("validated log bounds axis"),
         }
-        if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries { bar }) =
-            &s.render_type
+        if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
+            bar,
+            ..
+        }) = &s.render_type
         {
             let dimension = match bar.orientation {
                 renderer::data_config::BarOrientation::Vertical => "y",
@@ -981,7 +983,8 @@ fn validate_draw_style(config: &Config, series: &[SeriesConfig]) -> PyResult<()>
                     line: Some(_),
                     scatter: None,
                     errors: None,
-                    stem: None
+                    stem: None,
+                    ..
                 })
             )
         })
@@ -1784,7 +1787,7 @@ impl FigureAccess<'_> {
                     ],
                 };
                 if let renderer::DataRenderType::Histogram(
-                    renderer::data_config::HistogramSeries { bar },
+                    renderer::data_config::HistogramSeries { bar, .. },
                 ) = &spec.render_type
                 {
                     let dimension = usize::from(matches!(
@@ -2100,10 +2103,7 @@ impl FigureAccess<'_> {
         let mut cfg = self.data.chart.config().clone();
         cfg.picked_data = picked
             .as_ref()
-            .map(|p| renderer::config::DataSelectionsConfig {
-                refs: vec![p.1.clone()],
-                ..Default::default()
-            });
+            .map(|p| renderer::config::DataSelectionsConfig::new().with_refs(vec![p.1.clone()]));
         if cfg != *self.data.chart.config() {
             self.commit_config(cfg)?;
         }

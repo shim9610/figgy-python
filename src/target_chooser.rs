@@ -95,10 +95,7 @@ impl Choice {
         cfg.picked_data = self
             .pick
             .clone()
-            .map(|p| renderer::config::DataSelectionsConfig {
-                refs: vec![p],
-                ..Default::default()
-            });
+            .map(|p| renderer::config::DataSelectionsConfig::new().with_refs(vec![p]));
         if cfg != *c.data.chart.config() {
             c.commit_config(cfg)?;
         }

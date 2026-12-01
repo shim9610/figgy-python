@@ -333,14 +333,10 @@ impl SurfaceWindow {
         if let Some(choice) = self.chooser.as_ref().and_then(|v| v.preview()) {
             config.set_active_layer(choice.layer);
 
-            config.picked_data =
-                choice
-                    .pick
-                    .clone()
-                    .map(|p| renderer::config::DataSelectionsConfig {
-                        refs: vec![p],
-                        ..Default::default()
-                    });
+            config.picked_data = choice
+                .pick
+                .clone()
+                .map(|p| renderer::config::DataSelectionsConfig::new().with_refs(vec![p]));
         }
         let display = renderer::place_document(&config, scale, panel);
         (display, panel, scale)
@@ -1031,9 +1027,9 @@ impl SurfaceWindow {
                             cfg.picked_data = if same {
                                 None
                             } else {
-                                picked.map(|p| renderer::config::DataSelectionsConfig {
-                                    refs: vec![p.reference],
-                                    ..Default::default()
+                                picked.map(|p| {
+                                    renderer::config::DataSelectionsConfig::new()
+                                        .with_refs(vec![p.reference])
                                 })
                             };
 

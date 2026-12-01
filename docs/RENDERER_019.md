@@ -4,8 +4,9 @@ This development integration awaits the official upstream 0.19 release and final
 package pinning. See the [migration validation](RENDERER_019_AUDIT.md).
 
 The native extension and bundled WebAssembly module use the same upstream
-[beta.4 integration revision with PR #533](https://github.com/shim9610/figgy/commit/b4813778f6cf55d6e1c34742f28c1a87db73a714)
-for renderer `0.19.0-beta.4` and model `0.13.0-beta.4`. Settings identify this
+[0.19.0 release PR revision](https://github.com/shim9610/figgy/commit/7ef7441c78363e703b1b6b3232fc0624a2075695)
+for renderer `0.19.0` and model `0.13.0`. The native binding uses the
+renderer constructors for extensible model types. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`
 when changing the pin.
 

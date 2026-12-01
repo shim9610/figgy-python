@@ -97,10 +97,10 @@ pub fn series_template_json(
             "x",
             "y",
             "triangles",
-            model::tri_mesh::MeshValues {
-                column: "values".into(),
-                at: model::tri_mesh::MeshValueLocation::Vertices,
-            },
+            model::tri_mesh::MeshValues::new(
+                "values",
+                model::tri_mesh::MeshValueLocation::Vertices,
+            ),
         ),
         "energy_levels" => {
             let mut diagram = model::energy_levels::EnergyLevelSeries::default();
@@ -195,19 +195,15 @@ pub fn transform_settings_json(
         };
         let text = rich.map(|rt| {
             let e = measure.measure_rich(rt);
-            MeasuredText {
-                size: [e.width + padding * 2., e.ascent + e.descent + padding * 2.],
-                ascent: e.ascent,
+            MeasuredText::new(
+                [e.width + padding * 2., e.ascent + e.descent + padding * 2.],
+                e.ascent,
                 padding,
-                em: rt.font_size,
-            }
+                rt.font_size,
+            )
         });
-        let element = AnnotationElement {
-            index,
-            space: renderer::pixel_space_for_config(cfg),
-            text,
-            handle: None,
-        };
+        let element =
+            AnnotationElement::new(index, renderer::pixel_space_for_config(cfg), text, None);
         let number = |key: &str| {
             arg[key]
                 .as_f64()

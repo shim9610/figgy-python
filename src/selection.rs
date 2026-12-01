@@ -127,6 +127,7 @@ impl FigureAccess<'_> {
             PickedDataRef::HistogramBin { bin_index, .. } => {
                 let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
                     bar,
+                    ..
                 }) = &series.render_type
                 else {
                     return Err(invalid("selected series is not a histogram"));
@@ -308,6 +309,7 @@ impl FigureAccess<'_> {
             } => {
                 let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
                     bar,
+                    ..
                 }) = &self.data.series[position].render_type
                 else {
                     return Ok(false);
@@ -322,7 +324,7 @@ impl FigureAccess<'_> {
                     .iter()
                     .filter(|s| {
                         matches!(&s.render_type,
-                        renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries { bar: other })
+                        renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries { bar: other, .. })
                         if other.orientation == bar.orientation)
                     })
                     .collect::<Vec<_>>();
