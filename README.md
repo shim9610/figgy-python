@@ -512,9 +512,9 @@ rates are reported separately; they are not monitor FPS measurements.
 
 ## Renderer and documentation
 
-This source checkout pins **figgy-renderer 0.19.0** and
-**figgy-model 0.13.0**. The native extension and packaged browser kernel
-use the same Figgy revision. The [integration guide](docs/RENDERER_019.md)
+The native extension pins **figgy-renderer 0.19.0** and
+**figgy-model 0.13.0** from crates.io. The packaged browser kernel is built
+from the same release revision. The [integration guide](docs/RENDERER_019.md)
 records the pin and rebuild command. Rust owns layout, rendering, picking and
 drag behavior. This repository provides the Python and NumPy API, desktop host,
 Jupyter widget, and Python settings export.

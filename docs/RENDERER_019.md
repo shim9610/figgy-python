@@ -1,10 +1,10 @@
 # Renderer 0.19 Python API
 
-This development integration awaits the official upstream 0.19 release and final
-package pinning. See the [migration validation](RENDERER_019_AUDIT.md).
+This integration uses the published upstream 0.19 release. See the
+[migration validation](RENDERER_019_AUDIT.md).
 
 The native extension and bundled WebAssembly module use the same upstream
-[0.19.0 release PR revision](https://github.com/shim9610/figgy/commit/7ef7441c78363e703b1b6b3232fc0624a2075695)
+[0.19.0 release revision](https://github.com/shim9610/figgy/commit/4380e0fc67c63ceb6d3200d3194ca5e24ebb11d9)
 for renderer `0.19.0` and model `0.13.0`. The native binding uses the
 renderer constructors for extensible model types. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`
