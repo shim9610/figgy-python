@@ -1,21 +1,21 @@
 {
   "upstream_repository": "https://github.com/shim9610/figgy",
-  "upstream_revision": "4380e0fc67c63ceb6d3200d3194ca5e24ebb11d9",
-  "renderer_version": "0.19.0",
-  "web_package_version": "0.16.0",
+  "upstream_revision": "5ce0e58363c27fafc87169b6cfe1a3d994c5e4fd",
+  "renderer_version": "0.19.1",
+  "web_package_version": "0.16.1",
   "native_packages": {
     "figgy-renderer": {
-      "version": "0.19.0",
+      "version": "0.19.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "checksum": "5e78da05a83f9ca391ebd2b8e659b19f693819c8977dbd1e0ff3a01963a60914",
-      "upstream_revision": "4380e0fc67c63ceb6d3200d3194ca5e24ebb11d9",
+      "checksum": "c07df203e6a8824be754cc960fc409d0abda0546f01e41a591746020d0e902da",
+      "upstream_revision": "5ce0e58363c27fafc87169b6cfe1a3d994c5e4fd",
       "path_in_vcs": "crates/renderer"
     },
     "figgy-model": {
-      "version": "0.13.0",
+      "version": "0.13.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "checksum": "531a5ed07026bdf097b0d12546ca88c8bf34544d4576b48ed5e086e5dfe45eaa",
-      "upstream_revision": "4380e0fc67c63ceb6d3200d3194ca5e24ebb11d9",
+      "checksum": "bac571abfa3f246186241a77a4eef07ac4676ac6b7f3cefcc5a3d761dbf56bd7",
+      "upstream_revision": "5ce0e58363c27fafc87169b6cfe1a3d994c5e4fd",
       "path_in_vcs": "crates/model"
     }
   },
@@ -36,12 +36,12 @@
   "wasm_bindgen_version": "0.2.129",
   "assets": {
     "figgy.js": {
-      "sha256": "c6e8ecb205ad37122d34108d4231109eec909d20b15299aa1ca7eefdc3426994",
+      "sha256": "4452b890923e8f1eaddba74ba1693d7b277db545bf409c69d6ee3f35523b867a",
       "bytes": 324318
     },
     "figgy_bg.wasm": {
-      "sha256": "4f8970a49f531e9ab9d24495eb58e451e18b99e611bd7a16458cd0a645450b5f",
-      "bytes": 32906853
+      "sha256": "5db6050f4c91b4bb6ba7f8c3a43223204bb107b415cf20c7c1894badef879051",
+      "bytes": 33340629
     }
   }
 }

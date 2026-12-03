@@ -45,10 +45,10 @@ other branches before building. This does not change main's branch protection.
 
 | Component | Working tree version | Published version |
 | --- | --- | --- |
-| `figgy-model` | 0.13.0 | 0.13.0 |
-| `figgy-renderer` | 0.19.0 | 0.19.0 |
+| `figgy-model` | 0.13.1 | 0.13.1 |
+| `figgy-renderer` | 0.19.1 | 0.19.1 |
 | `figgyplot` | 0.4.0 | 0.3.0 |
-| `figgy` WASM wrapper | 0.16.0 | Not a crates.io package (`publish = false`) |
+| `figgy` WASM wrapper | 0.16.1 | Not a crates.io package (`publish = false`) |
 
 Python 0.3.0 was published on
 2026-10-16 with renderer 0.17.0/model 0.11.0, as verified from its PyPI sdist.
@@ -56,7 +56,7 @@ This tree targets Python 0.4.0; its artifacts still require the complete
 TestPyPI build and installation gates before production promotion. Do not upload
 the changed source as 0.3.0. For future coordinated releases,
 publish the model before the renderer, then the Python package. Each package
-has its own version; the WASM wrapper's 0.16.0 is not the renderer version.
+has its own version; the WASM wrapper's 0.16.1 is not the renderer version.
 PR #23 pins the exact published renderer and model versions from crates.io.
 The browser bundle is built from their shared tagged source, verified against
 both crate archives. See [the integration guide](RENDERER_019.md) for the

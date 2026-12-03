@@ -3220,6 +3220,48 @@ def test_review_controller_displays_a_complete_regenerated_round(tmp_path,backen
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_wavelength_labels_follow_colorbar_palette_in_svg(tmp_path, backend):
+    from xml.etree import ElementTree
+
+    source = f"""import figgyplot as fg
+fig, ax = fg.subplots(backend={backend!r})
+diagram = ax.energy_levels(
+    [dict(id='g', column='S', energy=0), dict(id='a', column='P', energy=2),
+     dict(id='b', column='D', energy=4)],
+    transitions=[dict(id='first', lower='g', upper='a', wavelength=325.4),
+                 dict(id='second', lower='g', upper='b', wavelength=587.6)],
+    wavelength_labels=True,
+)
+diagram.number_transitions(palette=['#0011ce', '#b00055'], match_label_colors=True)
+"""
+
+    def check(svg, colors):
+        elements = list(ElementTree.fromstring(svg).iter())
+        label_colors = {e.get('fill') for e in elements if e.tag.endswith('}use')}
+        stroke_colors = {e.get('stroke') for e in elements if e.tag.endswith('}path')}
+        assert set(colors) <= label_colors & stroke_colors
+
+    initial = ('#0011ce', '#b00055')
+    updated = ('#008754', '#9120be')
+    change = f'diagram.set_cmap([{updated[0]!r}]*16 + [{updated[1]!r}]*16)'
+    if backend == 'native':
+        scope = {}
+        exec(source, scope)
+        with scope['fig'] as fig:
+            check(fig.export('svg'), initial)
+            exec(change, scope)
+            check(fig.export('svg'), updated)
+    else:
+        if os.environ.get('FIGGY_TEST_JUPYTER') != '1':
+            pytest.skip('requires real Jupyter WebGPU')
+        with notebook(tmp_path, source + '\ndisplay(fig.widget())') as (_, execute):
+            export = "import base64; print(base64.b64encode((await fig.export_async('svg')).encode()).decode())"
+            check(base64.b64decode(execute(export).strip()), initial)
+            execute(change + '\nawait fig.sync()')
+            check(base64.b64decode(execute(export).strip()), updated)
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
 @pytest.mark.parametrize('kind', ['stem','candle','violin','mesh','sunburst'])
 def test_renderer_019_theme_layout_exports_share_host_state(backend, kind):
     from test_renderer_019_features import populate

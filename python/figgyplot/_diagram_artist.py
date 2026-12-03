@@ -193,10 +193,9 @@ class DiagramArtist(Artist):
         transition values for the numbers. Existing scientific values are
         preserved. Undo restores the whole edit, including the panel's colorbar.
 
-        With match_label_colors=True, assign the palette colors to the arrows
-        so automatic wavelength labels inherit them. To change that palette,
-        call number_transitions again with the new palette and the same option.
-        Explicit rich-text labels retain their own colors.
+        Automatic wavelength labels follow the color scale as it changes.
+        Explicit rich-text labels retain their own colors. The
+        match_label_colors keyword is accepted for compatibility.
         """
         from itertools import islice
 
@@ -238,14 +237,11 @@ class DiagramArtist(Artist):
                 raise ValueError(
                     "another series uses this panel's color scale; number transitions on a separate panel"
                 )
-            for index, (row, color) in enumerate(zip(rows, colors), 1):
+            for index, row in enumerate(rows, 1):
                 if row.get("value") not in (None, index):
                     raise ValueError("transition numbering would replace existing transition values")
                 row["value"] = index
-                if match_label_colors:
-                    row["color"] = color
-                else:
-                    row.pop("color", None)
+                row.pop("color", None)
             arrow = body.setdefault("style", {}).setdefault("transition", {})
             arrow.pop("color_by_wavelength", None)
             arrow["color_by_value"] = True

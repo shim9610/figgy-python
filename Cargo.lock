@@ -939,18 +939,18 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "figgy-model"
-version = "0.13.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "531a5ed07026bdf097b0d12546ca88c8bf34544d4576b48ed5e086e5dfe45eaa"
+checksum = "bac571abfa3f246186241a77a4eef07ac4676ac6b7f3cefcc5a3d761dbf56bd7"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "figgy-renderer"
-version = "0.19.0"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e78da05a83f9ca391ebd2b8e659b19f693819c8977dbd1e0ff3a01963a60914"
+checksum = "c07df203e6a8824be754cc960fc409d0abda0546f01e41a591746020d0e902da"
 dependencies = [
  "arc-swap",
  "bytemuck",

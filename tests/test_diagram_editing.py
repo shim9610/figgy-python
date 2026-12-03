@@ -70,7 +70,9 @@ def test_number_transitions_sets_arrow_colors_and_colorbar_in_one_edit(backend):
         diagram.number_transitions(palette=["blue", "red"], match_label_colors=True)
         rows = body(fig)["transitions"]
         stops = diagram.get_cmap()["Custom"]["stops"]
-        assert [row["color"] for row in rows] == [stops[0], stops[-1]]
+        assert all("color" not in row for row in rows)
+        assert stops[0] == dict(r=0.0, g=0.0, b=1.0, a=1.0)
+        assert stops[-1] == dict(r=1.0, g=0.0, b=0.0, a=1.0)
         fig.undo()
         assert fig.get_settings() == numbered
 

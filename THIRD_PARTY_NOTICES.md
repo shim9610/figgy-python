@@ -16,9 +16,9 @@ The notebook extra uses anywidget and ipywidgets under their respective licenses
 
 ## Packaged browser kernel
 
-Generated JS/WASM assets use upstream `figgy` web package `0.16.0`
-and `figgy-renderer` `0.19.0` at commit
-`4380e0fc67c63ceb6d3200d3194ca5e24ebb11d9`, under MIT OR Apache-2.0.
+Generated JS/WASM assets use upstream `figgy` web package `0.16.1`
+and `figgy-renderer` `0.19.1` at commit
+`5ce0e58363c27fafc87169b6cfe1a3d994c5e4fd`, under MIT OR Apache-2.0.
 Rebuild path and asset hashes are documented in `docs/HOSTS.md` and
 `python/figgyplot/assets/provenance.json`. The same bundled font licenses apply.
 

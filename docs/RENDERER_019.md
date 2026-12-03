@@ -4,8 +4,8 @@ This integration uses the published upstream 0.19 release. See the
 [migration validation](RENDERER_019_AUDIT.md).
 
 The native extension and bundled WebAssembly module use the same upstream
-[0.19.0 release revision](https://github.com/shim9610/figgy/commit/4380e0fc67c63ceb6d3200d3194ca5e24ebb11d9)
-for renderer `0.19.0` and model `0.13.0`. The native binding uses the
+[0.19.1 release revision](https://github.com/shim9610/figgy/commit/5ce0e58363c27fafc87169b6cfe1a3d994c5e4fd)
+for renderer `0.19.1` and model `0.13.1`. The native binding uses the
 renderer constructors for extensible model types. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`
 when changing the pin.
@@ -242,13 +242,13 @@ transition `value` field. A diagram with other values in that field can still
 use a palette based on those values. The numbered scale has solid colors around
 the integer ticks and short blends at the boundaries between colors.
 
-`diagram.number_transitions(match_label_colors=True)` uses the same explicit
-palette color for each arrow and its automatically formatted wavelength label.
-Custom text labels keep their own colors. With this option, change the colors by
-calling `number_transitions(palette=..., match_label_colors=True)` again. This
-updates both the arrows and their key in a single edit. Use
-`fig.set_theme(name, preserve_series=True)` to retain that palette when changing
-the chart's theme.
+Automatically formatted wavelength labels follow their arrow's mapped color
+when the colorbar palette changes. Custom text labels keep their own colors.
+The legacy `match_label_colors` keyword is accepted for compatibility. To
+restore live mapping on a saved diagram with explicit colors from the old
+option, call `diagram.number_transitions()` again with the desired palette.
+Use `fig.set_theme(name, preserve_series=True)` to retain that palette when
+changing the chart's theme.
 
 The built-in continuous colormaps are `viridis`, `magma`, `turbo`, `gray`,
 `RdBu`, and `Blues`. Figgy's ten series palettes are `balanced`, `classic`,
