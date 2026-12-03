@@ -12,6 +12,15 @@ import urllib.request
 import uuid
 
 
+def chromium_webgpu_args(*, headless):
+    args = ['--no-sandbox', '--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan']
+    # Disabling Vulkan surfaces in headless Chromium makes SwiftShader canvas
+    # captures black even when a plain WebGPU clear succeeds.
+    if not headless:
+        args.append('--disable-vulkan-surface')
+    return args
+
+
 # Diagnostic observers wrap only GPU operations already requested by the host.
 # A completed submission is one observed through an existing fence; mapAsync
 # completion alone does not advance that counter or prove later work is idle.
@@ -26,7 +35,7 @@ GPU_TRACE_INIT = r"""(() => {
     };
     window.__figgyTrace=(stage,details={})=>{
         record('host',{stage,...details});
-        if(/^(request|prepare|ready_frame|display_wait|export|response|surface)\./.test(stage)){
+        if(/^(request|prepare|ready_frame|display_wait|export|response|surface|edit|state|property)\./.test(stage)){
             trace.hostStages.push({t:performance.now(),stage,...details});
             if(trace.hostStages.length>100)trace.hostStages.shift();
         }
@@ -230,8 +239,9 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
         phase('server-ready')
         with sync_playwright() as p:
             browser_env = dict(os.environ)
-            browser_args = ['--no-sandbox', '--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface',
-                            '--enable-logging', f'--log-file={tmp_path / "chromium.log"}']
+            headless = os.environ.get('FIGGY_TEST_HEADFUL') != '1'
+            browser_args = chromium_webgpu_args(headless=headless)
+            browser_args.extend(['--enable-logging', f'--log-file={tmp_path / "chromium.log"}'])
             if os.environ.get('FIGGY_BROWSER_VK_DRIVER'):
                 browser_env['VK_DRIVER_FILES'] = os.environ['FIGGY_BROWSER_VK_DRIVER']
                 # Cold SwiftShader compilation can exceed Chromium's GPU watchdog
@@ -240,7 +250,7 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
                 browser_args.append('--gpu-watchdog-timeout-seconds=180')
             executable = os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium')
             phase('browser-launch')
-            browser = p.chromium.launch(headless=os.environ.get('FIGGY_TEST_HEADFUL') != '1', env=browser_env,
+            browser = p.chromium.launch(headless=headless, env=browser_env,
                 executable_path=executable, args=browser_args)
             phase('browser-launched')
             driver = os.environ.get('FIGGY_BROWSER_VK_DRIVER')
@@ -248,7 +258,7 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
                 'version': browser.version,
                 'executable': executable or p.chromium.executable_path,
                 'vulkan_driver': Path(driver).name if driver else None,
-                'headless': os.environ.get('FIGGY_TEST_HEADFUL') != '1',
+                'headless': headless,
                 'args': browser_args,
             }
             if os.environ.get('FIGGY_TEST_TIMING') == '1':
@@ -277,6 +287,14 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
                 page.evaluate('window.jupyterapp.restored')
                 page.wait_for_function('!!window.jupyterapp.shell.currentWidget?.sessionContext')
                 page.evaluate("""async()=>{const app=window.jupyterapp;await app.restored;const panel=app.shell.currentWidget;await panel.context.ready;await panel.sessionContext.ready;await app.commands.execute('notebook:run-all-cells');}""")
+                initial_errors=page.evaluate("""() => {
+                    const cells=window.jupyterapp.shell.currentWidget.content.widgets;
+                    return cells.flatMap(cell=>(cell.model.outputs?.toJSON()??[])
+                        .filter(output=>output.output_type==='error')
+                        .map(output=>({ename:output.ename,evalue:output.evalue,traceback:output.traceback})));
+                }""")
+                kernel_executions.append({'phase':'initial-cells','outcome':'error' if initial_errors else 'ok','errors':initial_errors})
+                assert not initial_errors, 'Initial notebook execution failed: '+json.dumps(initial_errors)
                 # Ready includes async pipeline compilation and GPU completion.
                 # Cold software-GPU startup has its own budget; gesture checks
                 # keep Playwright's normal timeout and strict result assertions.

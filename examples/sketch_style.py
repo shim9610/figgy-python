@@ -1,4 +1,4 @@
-"""Hand-drawn paths and bundled Comic Neue lettering from Sketch mode."""
+"""Hand-drawn paths and bundled Dewdrop Pen lettering from Sketch mode."""
 import numpy as np
 from _gallery import chart, run
 

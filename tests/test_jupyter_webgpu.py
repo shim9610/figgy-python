@@ -4,6 +4,7 @@ import json,os,shutil,socket,subprocess,sys,time,urllib.request,uuid,io
 from pathlib import Path
 import numpy as np
 import pytest
+from jupyter_harness import chromium_webgpu_args
 
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER')!='1',reason='set FIGGY_TEST_JUPYTER=1 for real JupyterLab/WebGPU integration')
 @pytest.mark.parametrize('auto_prepare', [True, False])
@@ -45,7 +46,12 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             browser_env=dict(os.environ)
             if os.environ.get('FIGGY_BROWSER_VK_DRIVER'):
                 browser_env['VK_DRIVER_FILES']=os.environ['FIGGY_BROWSER_VK_DRIVER']
-            browser=p.chromium.launch(headless=os.environ.get('FIGGY_TEST_HEADFUL')!='1',env=browser_env,executable_path=os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-webgpu','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface'])
+            headless = os.environ.get('FIGGY_TEST_HEADFUL') != '1'
+            browser = p.chromium.launch(
+                headless=headless, env=browser_env,
+                executable_path=os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium'),
+                args=chromium_webgpu_args(headless=headless),
+            )
             context=browser.new_context(viewport={'width':1500,'height':1000},permissions=['clipboard-read','clipboard-write'],accept_downloads=True)
             context.route('https://**/*',lambda route:route.abort())
             page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -78,6 +84,10 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                 execute("ax.set_title('Deferred title')")
             report=json.loads(execute("import json; print(json.dumps(await fig.prepare_async()))"))
             assert report['ready'] and report['backend']=='webgpu' and report['stages']
+            assert report['stages'][-1]['stage'] == 'first-frame'
+            assert report['prewarm_complete'] == (report['prewarm_warning'] is None)
+            if not report['prewarm_complete']:
+                assert 'Missing checked' in report['prewarm_warning']
             assert report['persistent_cache_supported'] is False and report['elapsed_ms'] > 0
             page.wait_for_function("document.querySelector('.figgy-editor [data-status]')?.textContent.includes('Ready')")
             assert page.evaluate('window.figgyAdapterRequests') >= 1
@@ -115,7 +125,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             page.mouse.move(rect['x']+rect['width']/2+20,rect['y']+18,steps=4);page.mouse.up()
             page.wait_for_function(root+'.snapshot().config.chart_title.offset_x > 0')
             execute("await fig.sync(); assert fig.get_settings()['config']['chart_title']['offset_x'] > 0")
-            ObjectNavigator(page).choose('signal');page.locator('[data-fields] input[type=color]').fill('#ff0000');page.locator('[data-fields] input[type=color]').dispatch_event('change')
+            ObjectNavigator(page).choose('signal')
+            line_color=page.locator('[data-catalog-field="Line/line_color"]')
+            line_color.fill('#ff0000');line_color.dispatch_event('change')
             execute("await fig.sync(); assert fig.get_settings()['series'][0]['render_type']['Line']['line']['line_color']['r'] == 1")
             # Inspect the actual composited canvas, not only export output.
             page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
