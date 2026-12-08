@@ -45,8 +45,8 @@ other branches before building. This does not change main's branch protection.
 
 | Component | Working tree version | Published version |
 | --- | --- | --- |
-| `figgy-model` | 0.13.1 | 0.13.1 |
-| `figgy-renderer` | 0.19.1 | 0.19.1 |
+| `figgy-model` | 0.13.2 | 0.13.2 |
+| `figgy-renderer` | 0.19.2 | 0.19.2 |
 | `figgyplot` | 0.4.0 | 0.3.0 |
 | `figgy` WASM wrapper | 0.16.1 | Not a crates.io package (`publish = false`) |
 

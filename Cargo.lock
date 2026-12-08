@@ -939,18 +939,18 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "figgy-model"
-version = "0.13.1"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bac571abfa3f246186241a77a4eef07ac4676ac6b7f3cefcc5a3d761dbf56bd7"
+checksum = "910185f0eb67f781b16e73b20308bbff78e0822bb2a639875608d4d2d8b3ed04"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "figgy-renderer"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c07df203e6a8824be754cc960fc409d0abda0546f01e41a591746020d0e902da"
+checksum = "1a4234ec1c2094a818a91d58f04194e089e129453ca02a2d8cb2b0d9cdcaabd9"
 dependencies = [
  "arc-swap",
  "bytemuck",
@@ -2312,9 +2312,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"

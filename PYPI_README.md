@@ -5,7 +5,7 @@
 Explore lines, scatter, errorbars, histograms, heatmaps, contours, polar and radar
 plots, categorical bars, boxplots, pies and donuts in native windows or Jupyter.
 Adjust the axes, text, colors and layout, then copy executable Python to reuse
-the result across datasets. Export the edited chart directly to PNG.
+the result across datasets. Export the edited chart to PNG, SVG or PDF.
 
 [Examples](https://github.com/shim9610/figgy-python/tree/main/examples) ·
 [Documentation](https://github.com/shim9610/figgy-python/tree/main/docs) ·
@@ -76,7 +76,7 @@ separately. These measurements include RGBA readback and do not measure UI FPS.
 
 ## Install
 
-This distribution is **figgyplot 0.4.0**, using Figgy renderer 0.19. It includes
+This distribution is **figgyplot 0.4.0**, using Figgy renderer 0.19.2. It includes
 SVG and PDF export, Gantt timelines, energy levels, Feynman diagrams, and
 reusable styles. See the
 [renderer 0.19 API](https://github.com/shim9610/figgy-python/blob/main/docs/RENDERER_019.md),
