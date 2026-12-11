@@ -44,6 +44,20 @@ def test_styles_keep_fill_only_boundaries_hidden(backend, operation, name):
         assert lines['max']['fill'] == {'ToBaseline': 0}
         assert lines['band']['fill'] == {'ToSeries': 'band/lower'}
         assert all(lines[sid]['line_width'] == 0 for sid in ['band', 'band/lower', 'area'])
+        assert all(lines[sid]['line_color']['a'] == 0 for sid in ['band', 'band/lower', 'area'])
+        assert lines['band']['fill_color']['a'] > 0
+        assert lines['area']['fill_color']['a'] > 0
+
+
+def test_fill_boundary_color_cannot_cover_observed_lines_at_zero_width():
+    with fg.Figure(backend='native', style='paper') as fig:
+        ax = fig.axes[0]
+        ax.plot([0, 1, 2], [3, 4, 5], color='blue', id='observed')
+        ax.fill_between([0, 1, 2], [3, 4, 5], [1, 2, 3], color='green', id='band')
+        before = fig.render_rgba()
+        fig.update('band', color='magenta')
+        fig.update('band/lower', color='magenta')
+        np.testing.assert_array_equal(fig.render_rgba(), before)
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])

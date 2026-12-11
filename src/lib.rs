@@ -1431,6 +1431,7 @@ impl FigureAccess<'_> {
         for series in &next.series {
             validate_model_numbers(series, "series")?;
         }
+        chart_api::hide_fill_boundaries(&mut next.series);
         // Settings cannot introduce, remove or silently reconnect source arrays.
         if next.series.len() != self.data.series.len()
             || next.series.iter().zip(&self.data.series).any(|(a, b)| {

@@ -371,6 +371,7 @@ impl NotebookFigure {
         for series in &s.series {
             validate_model_numbers(series, "series")?;
         }
+        chart_api::hide_fill_boundaries(&mut s.series);
         if s.series.len() != self.series.len()
             || s.series
                 .iter()

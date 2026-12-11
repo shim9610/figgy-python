@@ -130,7 +130,7 @@ class FeatureMethods:
         rgba = _color(color or _COLORS[self.figure._next_series % len(_COLORS)])
         fill_color = dict(rgba, a=rgba['a']*alpha)
         sid = id or f'series_{self.figure._next_series}'
-        line = dict(line_color=rgba, line_width=0., line_style='Solid', interpolation=interpolation,
+        line = dict(line_color=dict(rgba, a=0.), line_width=0., line_style='Solid', interpolation=interpolation,
                     fill_color=fill_color)
         if np.isscalar(y2):
             line['fill'] = {'ToBaseline': float(y2)}

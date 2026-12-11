@@ -3377,11 +3377,13 @@ display(fig.widget())
         if multiple_panels:
             page.locator('[data-theme]').select_option('warm-paper')
             execute('await fig.sync()')
-            widths = page.evaluate(f"""Object.fromEntries({ROOT}.snapshot().series
+            lines = page.evaluate(f"""Object.fromEntries({ROOT}.snapshot().series
                 .filter(s => s.render_type.Line)
-                .map(s => [s.series_id, s.render_type.Line.line.line_width]))""")
-            assert widths['observed'] > 0
-            assert widths['interval'] == widths['interval/lower'] == 0
+                .map(s => [s.series_id, s.render_type.Line.line]))""")
+            assert lines['observed']['line_width'] > 0
+            assert lines['interval']['fill_color']['a'] > 0
+            for sid in ['interval', 'interval/lower']:
+                assert lines[sid]['line_width'] == lines[sid]['line_color']['a'] == 0
             execute("svg=await fig.export_async('svg');pdf=await fig.export_async('pdf');assert '<svg' in svg and pdf.startswith(b'%PDF-')")
 
 

@@ -215,6 +215,7 @@ def _restore_series(body,original,call):
     if name=='fill_between':
         # Both lines are fill geometry, not requested visible strokes.
         _copy_path(body,original,('line','line_width'))
+        body['line']['line_color']['a']=0.
         if 'alpha' in protected and 'fill_color' in body.get('line',{}):
             body['line']['fill_color']['a']=original['line']['fill_color']['a']
     if name=='contourf' and 'linewidth' not in e:
