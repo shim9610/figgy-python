@@ -10,6 +10,40 @@ from .editor import EditorSession
 from .figure import _display_texts
 
 
+def _calendar_origins(value, encode):
+    """Carry timestamp i64 values across the JavaScript link as decimal text."""
+    if isinstance(value, list):
+        return [_calendar_origins(item, encode) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {key: _calendar_origins(item, encode) for key, item in value.items()}
+    timestamp = result.get("Timestamp")
+    if isinstance(timestamp, dict) and isinstance(timestamp.get("label"), dict):
+        for mode in ("Relative", "Custom"):
+            label = timestamp["label"].get(mode)
+            if isinstance(label, dict):
+                origin = label.get("origin")
+                if encode and type(origin) is int:
+                    label["origin"] = str(origin)
+                elif not encode and isinstance(origin, str):
+                    label["origin"] = int(origin, 10)
+    return result
+
+
+def _fit_edited_titles(before, after):
+    from ._native import fitted_chart_title_margin
+
+    old = before["chart_title"]
+    title = after["chart_title"]
+    if (title["top_margin"] == old["top_margin"]
+            and (title["visible"] != old["visible"]
+                 or any(title["text"].get(key) != old["text"].get(key)
+                        for key in ("font", "font_size", "segments")))):
+        title["top_margin"] = fitted_chart_title_margin(json.dumps(after, allow_nan=False))
+    for prev, current in zip(before.get("subplots", ()), after.get("subplots", ())):
+        _fit_edited_titles(prev["config"], current["config"])
+
+
 class PNGFigureWidget(anywidget.AnyWidget):
     _esm = Path(__file__).with_name("editor.js")
     _css = Path(__file__).with_name("editor.css")
@@ -29,7 +63,8 @@ class PNGFigureWidget(anywidget.AnyWidget):
         if self._handling:
             return
         with self.hold_sync():
-            self.state = self._editor.snapshot()
+            state = self._editor.snapshot()
+            self.state = dict(state, settings_json=json.dumps(state["settings"], indent=2))
             self.image = self._editor.image
 
     def _command(self, widget, content, buffers):
@@ -37,7 +72,7 @@ class PNGFigureWidget(anywidget.AnyWidget):
         try:
             state = self._editor.dispatch(content)
             with self.hold_sync():
-                self.state = state
+                self.state = dict(state, settings_json=json.dumps(state["settings"], indent=2))
                 self.image = self._editor.image
         finally:
             self._handling = False
@@ -91,11 +126,15 @@ class FigureWidget(anywidget.AnyWidget):
     columns = traitlets.List(traitlets.Bytes()).tag(sync=True)
     wasm = traitlets.Bytes().tag(sync=True)
     wasm_js = traitlets.Unicode().tag(sync=True)
+    pdf_js = traitlets.Unicode().tag(sync=True)
     status = traitlets.Unicode("initializing").tag(sync=True)
     browser_info = traitlets.Dict().tag(sync=True)
     draw_styles = traitlets.Dict().tag(sync=True)
+    theme_names = traitlets.List(trait=traitlets.Unicode()).tag(sync=True)
     auto_prepare = traitlets.Bool(True).tag(sync=True)
+    renderer_fit_request = traitlets.Dict().tag(sync=True)
     review = traitlets.Dict().tag(sync=True)
+    review_font_data = traitlets.Bytes().tag(sync=True)
 
     def __init__(self, figure, *, auto_prepare=True):
         self.figure = figure
@@ -106,36 +145,76 @@ class FigureWidget(anywidget.AnyWidget):
         self._ready_event = _AsyncSignal()
         self._mounted_event = _AsyncSignal()
         self._closed = False
-        manifest, buffers = figure._native.payload()
+        manifest, buffers = figure._native.payload(seal=False)
         assets = Path(__file__).with_name("assets")
         from ._native import draw_style_specs_json
+        pending_fit = figure._renderer_fit_request
         super().__init__(auto_prepare=auto_prepare, manifest=manifest, columns=buffers,
+                         renderer_fit_request=pending_fit or {},
                          draw_styles=json.loads(draw_style_specs_json()),
+                         theme_names=list(figure.theme_names()),
                          wasm=(assets / "figgy_bg.wasm").read_bytes(),
-                         wasm_js=(assets / "figgy.js").read_text(encoding="utf-8"))
+                         wasm_js=(assets / "figgy.js").read_text(encoding="utf-8"),
+                         pdf_js=Path(__file__).with_name("pdf-lib.js").read_text(encoding="utf-8"))
         self.refresh()
         self.on_msg(self._command)
 
+    def _set_renderer_fit_request(self, request):
+        self.renderer_fit_request = request or {}
+
+    def _refresh_payload(self, *, seal=False):
+        with self.figure._lock:
+            if not self.figure._native.sealed:
+                with self.hold_sync():
+                    self.manifest, self.columns = self.figure._native.payload(seal=seal)
+
+    def _repr_mimebundle_(self, **kwargs):
+        self._refresh_payload(seal=True)
+        return super()._repr_mimebundle_(**kwargs)
+
     def refresh(self):
         if not self._handling:
+            self._refresh_payload()
             settings = self.figure.get_settings()
+            from ._codegen import editor_code_payload
             from ._native import object_outline_json, bounded_view_json
             catalog=self.figure._editor_catalog_transport()
-            self.state = {"settings": settings, "revision": self.figure.revision, "code": self.figure.to_code(),
+            config = settings["config"]
+            layer = config.get("active_layer")
+            if isinstance(layer, dict):
+                panel = layer.get("Subplot", layer.get("SubplotOverlay", [None])[0])
+                if panel is not None:
+                    config = config["subplots"][panel]["config"]
+            dimensions = ("x", "y", "z", "height") if config.get("view_3d") else ("x", "y", "z")
+            self.state = {"settings": _calendar_origins(settings, encode=True), "revision": self.figure.revision, "dpi": self.figure.dpi,
+                          **editor_code_payload(settings,self.figure._default_config,self.figure.dpi),
                           "edit_history": self.figure.edit_history,
                           "property_catalog": catalog['objects'],
                           "property_columns": catalog['columns'],
                           "outline": json.loads(object_outline_json(json.dumps(settings))),
                           "bounded_view": json.loads(bounded_view_json(json.dumps(settings))),
                           "texts": _display_texts(settings),
-                          "log_bounds": {axis: self.figure._native.log_bounds(axis) for axis in ("x", "y", "z")}}
+                          "log_bounds": {axis: self.figure._native.log_bounds(axis) for axis in dimensions}}
 
     def _command(self, widget, content, buffers):
         action = content.get("action")
-        if action == "review_comment":
+        if action == 'review_image':
+            try:
+                session=getattr(self.figure,'_review_session',None)
+                if session is None or not self.review.get('enabled') or session._figures.get(self.figure.id) is not self.figure:
+                    raise RuntimeError('This Figure is not an active review view')
+                if len(buffers)!=1:raise ValueError('Expected one review image buffer')
+                attachment=session.attach_image(self.figure.id,bytes(buffers[0]),name=content.get('name','Review image.png'))
+                self.send(dict(action='review_image_result',request=content['request'],attachment=attachment))
+            except Exception as exc:self.send(dict(action='review_image_result',request=content.get('request'),error=str(exc)))
+        elif action == "review_comment":
             session = getattr(self.figure, '_review_session', None)
             if session is not None and self.review.get('enabled'):
-                try:session._set_comment_text(self.figure.id, content.get('comments', ''))
+                try:
+                    if session._figures.get(self.figure.id) is not self.figure:raise RuntimeError('Stale review view from a previous round')
+                    session._set_comment_text(self.figure.id, content.get('comments', ''))
+                    if 'target_comments' in content:session._set_target_comments(self.figure.id,content['target_comments'])
+                    if 'attachments' in content:session._set_comment_images(self.figure.id,content['attachments'])
                 except Exception as exc:self.send(dict(action='review_result',error=str(exc)))
         elif action == "review_submit":
             try:
@@ -147,38 +226,62 @@ class FigureWidget(anywidget.AnyWidget):
                 # The browser submits only after its input queue and accepted
                 # edit acknowledgements are drained. Verify that revision in the
                 # common commit path; do not start another barrier inside a comm.
+                session._set_target_comments(self.figure.id,content.get('target_comments',[]))
+                session._set_comment_images(self.figure.id,content.get('attachments',[]))
                 session._submit(self.figure.id, content['disposition'],
-                    content.get('comments'), content['revision'])
+                    content.get('comments'), content['revision'], content.get('intent','revise'))
             except Exception as exc:
                 self.send(dict(action='review_result',error=str(exc)))
         elif action == "mounted":
-            self._clients[content["client"]] = True
+            self._refresh_payload(seal=True)
+            self._clients.setdefault(content["client"], False)
             self._mounted_event.set()
         elif action == "ready":
-            self.status = "ready"
-            self._clients[content.get("client")] = True
-            self._ready_event.set()
-            self.browser_info = content.get("info", {})
-            self.figure._native.acknowledged()
-            if not self.figure._native.retain:
-                with self.hold_sync():
-                    self.columns = []
-                    self.wasm = b""
-                    self.wasm_js = ""
+            with self.figure._lock:
+                if self._closed:
+                    return
+                self.figure._native.acknowledged()
+                if not self.figure._native.retain:
+                    with self.hold_sync():
+                        self.columns = []
+                        self.wasm = b""
+                        self.wasm_js = ""
+                self.browser_info = content.get("info", {})
+                self.status = "ready"
+                self._clients[content.get("client")] = True
+                self._ready_event.set()
         elif action == "failed":
-            self.status = "WebGPU error: " + str(content.get("error"))
-            self._ready_event.set()
+            self._clients.pop(content.get("client"), None)
+            if not self._clients:
+                self.status = "WebGPU error: " + str(content.get("error"))
+                self._ready_event.set()
         elif action == "unmounted":
             self._clients.pop(content.get("client"), None)
-        elif action == "fit":
-            if content.get("revision") == self.figure.revision:
-                self.figure.fit()
-            self.refresh()
-        elif action in ('undo', 'redo', 'reset_edits', 'property'):
+        elif action in ('undo', 'redo', 'reset_edits', 'property', 'axis_edit', 'fit', 'layout', 'theme', 'settings'):
             error = ''
             try:
                 if action=='property':
                     self.figure.edit_property(content['object_id'],content['property_id'],content['value'],expected_revision=content.get('revision'))
+                elif action == 'axis_edit':
+                    with self.figure._lock:
+                        if content.get('revision') != self.figure.revision:
+                            raise ValueError('stale edit: the Figure changed; refresh and retry')
+                        state = self.figure._complete_axis_form(
+                            self.figure.get_settings(), content['target'], content['layer'],
+                            _calendar_origins(content['axis'], encode=False), content.get('automatic'),
+                        )
+                        self.figure.apply_settings(state, expected_revision=content['revision'])
+                elif action == 'settings':
+                    self.figure.apply_settings(_calendar_origins(content['settings'], encode=False),
+                                               expected_revision=content.get('revision'))
+                elif action in ('fit', 'layout', 'theme'):
+                    with self.figure._lock:
+                        if content.get('revision') != self.figure.revision:
+                            raise ValueError('stale edit: the Figure changed; refresh and retry')
+                        if action == 'theme':
+                            self.figure.set_theme(content['name'])
+                        else:
+                            (self.figure.fit if action == 'fit' else self.figure.tight_layout)()
                 else:
                     getattr(self.figure, action)(expected_revision=content.get('revision'))
             except (ValueError, RuntimeError) as exc:
@@ -189,7 +292,21 @@ class FigureWidget(anywidget.AnyWidget):
             self._handling = True
             error = ""
             try:
-                self.figure.apply_settings(content["settings"], expected_revision=content["revision"])
+                with self.figure._lock:
+                    request = content.get("renderer_fit")
+                    pending_fit = self.figure._renderer_fit_request
+                    if request is not None and (pending_fit is None or request != pending_fit["id"]):
+                        raise ValueError("stale edit: the renderer fit was replaced or canceled")
+                    if content["revision"] != self.figure.revision:
+                        raise ValueError("stale edit: the Figure changed; refresh and retry")
+                    state = _calendar_origins(content["settings"], encode=False)
+                    previous = self.figure.get_settings()
+                    if not any(state.get(key) for key in ("radial", "categorical", "boxplot", "radar")):
+                        _fit_edited_titles(previous["config"], state["config"])
+                    self.figure.apply_settings(state, expected_revision=content["revision"])
+                    if request is not None:
+                        self.figure._native.join_renderer_fit_edit(pending_fit["base_revision"], pending_fit["revision"])
+                        self.figure._set_renderer_fit_request(None)
             except Exception as exc:
                 error = str(exc)
             finally:
@@ -198,7 +315,7 @@ class FigureWidget(anywidget.AnyWidget):
             self.send({"action": "ack", "client": content.get("client"), "sequence": content["sequence"], "state": self.state, "error": error})
         elif action == "rejected":
             if content["revision"] == self.figure.revision:
-                self.figure.apply_settings(content["settings"], expected_revision=content["revision"])
+                self.figure.apply_settings(_calendar_origins(content["settings"], encode=False), expected_revision=content["revision"])
             self.browser_info = dict(self.browser_info, settings_error=content["error"])
         elif action == "result":
             pending = self._pending.pop(content.get("id"), None)
@@ -208,10 +325,12 @@ class FigureWidget(anywidget.AnyWidget):
             if not future.done():
                 if content.get("error"):
                     future.set_exception(RuntimeError(content["error"]))
-                elif expected_action == "prepare":
+                elif expected_action in ("prepare", "selection_details"):
                     future.set_result(content["result"])
                 elif expected_action == "export" and not buffers:
-                    future.set_exception(RuntimeError("Browser PNG export returned no binary buffer"))
+                    future.set_exception(RuntimeError("Browser export returned no binary buffer"))
+                elif expected_action == "project_sources" and len(buffers) != 1:
+                    future.set_exception(RuntimeError("Browser project readback requires one binary buffer"))
                 else:
                     future.set_result(bytes(buffers[0]) if buffers else self.figure.get_settings())
         elif action == "stats":
@@ -233,11 +352,13 @@ class FigureWidget(anywidget.AnyWidget):
             raise RuntimeError("Figure widget closed")
         if self.status.startswith("WebGPU error"):
             raise RuntimeError(self.status)
+        ready = [client for client, initialized in self._clients.items() if initialized]
+        client = ready[-1] if ready else next(reversed(self._clients), None)
         loop = asyncio.get_running_loop()
         id = uuid.uuid4().hex
         future = loop.create_future()
         self._pending[id] = (future, action)
-        self.send({"action": action, "id": id, "client": next(reversed(self._clients), None), **kwargs})
+        self.send({"action": action, "id": id, "client": client, **kwargs})
         try:
             return await asyncio.wait_for(future, timeout)
         except asyncio.TimeoutError:

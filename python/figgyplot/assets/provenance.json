@@ -1,41 +1,47 @@
 {
   "upstream_repository": "https://github.com/shim9610/figgy",
-  "upstream_revision": "f3f569c4c0e32d3d0682632444b6fe7ce84cba8d",
-  "renderer_version": "0.18.1",
-  "web_package_version": "0.15.1",
+  "upstream_revision": "c5b2efb37572bf3942108ce4e4baad8cf5817bb7",
+  "renderer_version": "0.19.2",
+  "web_package_version": "0.16.1",
   "native_packages": {
     "figgy-renderer": {
-      "version": "0.18.1",
+      "version": "0.19.2",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "checksum": "1f0a3a59aeb4022bc247633985de7a65033cb38c0a4edc7fd0d3d1c96c7b2a66",
-      "upstream_revision": "f3f569c4c0e32d3d0682632444b6fe7ce84cba8d",
+      "checksum": "1a4234ec1c2094a818a91d58f04194e089e129453ca02a2d8cb2b0d9cdcaabd9",
+      "upstream_revision": "c5b2efb37572bf3942108ce4e4baad8cf5817bb7",
       "path_in_vcs": "crates/renderer"
     },
     "figgy-model": {
-      "version": "0.12.1",
+      "version": "0.13.2",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "checksum": "225cf96fceab5528e101f609fbd063caf118bb2222563541c8e3dc9747771789",
-      "upstream_revision": "f3f569c4c0e32d3d0682632444b6fe7ce84cba8d",
+      "checksum": "910185f0eb67f781b16e73b20308bbff78e0822bb2a639875608d4d2d8b3ed04",
+      "upstream_revision": "c5b2efb37572bf3942108ce4e4baad8cf5817bb7",
       "path_in_vcs": "crates/model"
     }
   },
   "wasm_host_patch": {
     "path": "scripts/wasm-host.patch",
-    "sha256": "51eca1f5784b3cd96d3207700a1ba787a084f7c8156072e34a0136ab3e75cd7e",
+    "sha256": "1c2313654cd4f55977f4b64fc7ba7f6304377b099bd2cb394e47483e2723b8df",
     "files": [
-      "crates/web/src/bounded.rs",
-      "crates/web/src/lib.rs"
-    ]
+      "crates/web/src/radial.rs",
+      "crates/web/src/web/chart/frame.rs",
+      "crates/web/src/web/chart/state.rs"
+    ],
+    "shared_sources": {
+      "src/view_gesture.rs": "6c651d2e3f1bf4eb7f5412cc12e26eaebd0e0f89bd504de80291ce57892ea704",
+      "src/tick_policy.rs": "4e347b53485aaa42d3bc1b71f4b200a8a3e05b031060a9a6fb8ffe1e8afa5b8e",
+      "src/project_readback.rs": "05b8d8e393da5ab77d6050ecdbb270efabee1beb8fe7756fe484e55cbdb1a610"
+    }
   },
   "wasm_bindgen_version": "0.2.129",
   "assets": {
     "figgy.js": {
-      "sha256": "27f4934aa48da83409b164595e8863a54a5b0b57e30200ad022c68faafacd549",
-      "bytes": 186031
+      "sha256": "74cae8ec132c00fec2edc9e94b3821a326838eaef27c323c3a47c32e05d6babb",
+      "bytes": 324318
     },
     "figgy_bg.wasm": {
-      "sha256": "34b7e3a822375d48cfb284d924a9788a628cd652400bbcfa6ee78ad31bd6b558",
-      "bytes": 10393639
+      "sha256": "16ac3923bbad1911b6f34838bf008c1ba77416da862695bf5a36cfdfcc8fab84",
+      "bytes": 30832637
     }
   }
 }

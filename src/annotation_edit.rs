@@ -1,12 +1,11 @@
+#![allow(deprecated)]
 //! Coordinate conversion delegates to the upstream anchor/axis transforms.
 use super::*;
-use renderer::annotation::{AxisMap, AxisSpace, PixelSpace};
+use model::annotation::{AxisMap, AxisSpace, PixelSpace};
 
 pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
     if settings.document()?.is_none() {
-        return Ok(renderer::annotation::pixel_space_for_config(
-            &settings.config,
-        ));
+        return Ok(renderer::pixel_space_for_config(&settings.config));
     }
     // Converting Data <-> Ratio cancels the plot rectangle. Unit geometry avoids
     // duplicating font measurement or automatic margin layout in the kernel.
@@ -25,9 +24,24 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
     let (horizontal, count, range) = if let Some(chart) = &settings.categorical {
         use renderer::categorical::{CategoryBarDirection, CategoryBarLabels, CategoryBarMode};
         let (mut low, mut high) = (0.0f64, 0.0f64);
-        for segment in chart.segments().map_err(invalid)? {
-            low = low.min(segment.start).min(segment.end);
-            high = high.max(segment.start).max(segment.end);
+        for i in 0..chart.categories.len() {
+            let mut positive = 0.0f64;
+            let mut negative = 0.0f64;
+            for series in &chart.series {
+                if let Some(v) = series.values[i] {
+                    low = low.min(v);
+                    high = high.max(v);
+                    if v > 0. {
+                        positive += v;
+                    } else {
+                        negative += v;
+                    }
+                }
+            }
+            if chart.mode != CategoryBarMode::Grouped {
+                low = low.min(negative);
+                high = high.max(positive);
+            }
         }
         let percent = chart.mode == CategoryBarMode::PercentStacked;
         if percent {
@@ -49,8 +63,8 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
         } else {
             0.
         };
-        let plan = renderer::config::AxisOptions::compute_nice_ticks(
-            renderer::config::AxisScale::Linear,
+        let mut plan = Config::default().left_y;
+        plan.auto_ticks(
             low / unit - if low < 0. { padding } else { 0. },
             high / unit + if high > 0. { padding } else { 0. },
             5,
@@ -65,7 +79,7 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
         let view = navigation::bounded_view(settings)
             .ok_or_else(|| invalid("cannot determine the boxplot value domain"))?;
         (
-            chart.direction == renderer::boxplot::BoxPlotDirection::Horizontal,
+            chart.direction == model::legacy::BoxPlotDirection::Horizontal,
             chart.categories.len(),
             [
                 view["range"][0].as_f64().unwrap(),
@@ -81,10 +95,12 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
             max: range[1],
         },
         inverted: false,
+        breaks: AxisSpace::NONE.breaks,
     };
     let category = AxisSpace {
         map: AxisMap::Index { count },
         inverted: horizontal,
+        breaks: AxisSpace::NONE.breaks,
     };
     if horizontal {
         space.x = value;
@@ -97,9 +113,9 @@ pub(crate) fn space(settings: &Settings) -> PyResult<PixelSpace> {
 }
 
 pub(crate) fn convert(settings: &Settings, anchor: &Value, kind: &Value) -> PyResult<Value> {
-    let anchor: renderer::annotation::Anchor =
+    let anchor: model::annotation::Anchor =
         serde_json::from_value(anchor.clone()).map_err(invalid)?;
-    let kind: renderer::annotation::AnchorKind =
+    let kind: model::annotation::AnchorKind =
         serde_json::from_value(kind.clone()).map_err(invalid)?;
     let converted=anchor.converted(&space(settings)?,kind).ok_or_else(||invalid("this chart cannot express the current point in those coordinates; the document was preserved"))?;
     serde_json::to_value(converted).map_err(runtime)
