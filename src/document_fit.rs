@@ -2,6 +2,90 @@
 use super::*;
 use renderer::FitExtent;
 
+// Match the renderer's single-value fit policy (#610) on older releases.
+fn span_single_value(extent: FitExtent) -> FitExtent {
+    let value = extent.min;
+    if !value.is_finite() || value != extent.max {
+        return extent;
+    }
+    let delta = if value == 0. { 0.5 } else { value.abs() * 0.1 };
+    let min = value - delta;
+    let max = value + delta;
+    FitExtent {
+        min: if min.is_finite() { min } else { value },
+        max: if max.is_finite() { max } else { value },
+        min_positive: if min > 0. {
+            Some(min)
+        } else {
+            extent.min_positive
+        },
+    }
+}
+
+/// The renderer fits mixed documents itself. Recover zero-span axes on
+/// Cartesian layers owned by plain lines and points, using the same column
+/// bounds as its union fit. Other geometry keeps the renderer's own fitter.
+pub(super) fn fit_single_value_xy_layer(
+    chart: &mut Chart,
+    layer: renderer::LayerRef,
+    series: &[SeriesConfig],
+    pool: &(impl AsRef<renderer::ColumnPool> + ?Sized),
+    padding: f64,
+) -> PyResult<()> {
+    let config = chart.config();
+    let panel = match layer {
+        renderer::LayerRef::Subplot(i) | renderer::LayerRef::SubplotOverlay(i, _) => {
+            &config.subplots[i].config
+        }
+        _ => config,
+    };
+    if panel.view_3d().is_some()
+        || panel.polar().is_some()
+        || panel.parallel().is_some()
+        || panel.ternary().is_some()
+    {
+        return Ok(());
+    }
+    let mut bounds = [FitExtent::EMPTY; 2];
+    let mut plain = [true; 2];
+    for spec in series {
+        let (x, y) = config.series_fit_roles(layer, &spec.series_id);
+        if !x && !y {
+            continue;
+        }
+        if !matches!(&spec.render_type, renderer::DataRenderType::Xy(xy)
+            if xy.stem.is_none() && xy.errors.is_none()
+                && xy.line.as_ref().is_none_or(|line| line.fill.is_none()))
+        {
+            plain[0] &= !x;
+            plain[1] &= !y;
+            continue;
+        }
+        let [x_extent, y_extent] =
+            [(x, &spec.x_column), (y, &spec.y_column)].map(|(fits, column)| {
+                if fits {
+                    Chart::slot_extent(pool, column).map_err(runtime)
+                } else {
+                    Ok(FitExtent::EMPTY)
+                }
+            });
+        let (a, b) = Chart::line_offset_fit_extents(config, &spec.series_id, x_extent?, y_extent?);
+        bounds[0].union(&a);
+        bounds[1].union(&b);
+    }
+    let [x, y] = std::array::from_fn(|i| {
+        if plain[i] && bounds[i].min == bounds[i].max {
+            span_single_value(bounds[i])
+        } else {
+            FitExtent::EMPTY
+        }
+    });
+    if x.min.is_finite() || y.min.is_finite() {
+        chart.auto_fit_layer_extent(layer, &x, &y, padding);
+    }
+    Ok(())
+}
+
 pub(super) fn energy_extent(spec: &SeriesConfig, series: &[SeriesConfig]) -> FitExtent {
     let Some(diagram) = spec.render_type.energy_levels() else {
         return FitExtent::EMPTY;
@@ -145,7 +229,7 @@ pub(super) fn fit(
                 }
             }
         }
-        result.auto_fit_layer_extent(layer, &x, &y, padding);
+        result.auto_fit_layer_extent(layer, &span_single_value(x), &span_single_value(y), padding);
     }
     result.config().clone()
 }

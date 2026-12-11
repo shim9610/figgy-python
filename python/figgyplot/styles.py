@@ -563,8 +563,19 @@ def apply(figure, token, *, scales=False, text=False, size_scale=1.0,
                     raise ValueError('role_map must address existing series and declared style roles')
         for index,sid in mapping.items():
             if type(index) is not int or not 0<=index<len(styles) or sid not in [s['series_id'] for s in state['series']]:raise ValueError('invalid series_map')
+        fill_targets = {
+            fill['ToSeries']
+            for spec in state['series']
+            if (line := next(iter(spec['render_type'].values())).get('line'))
+            and isinstance(fill := line.get('fill'), dict)
+            and 'ToSeries' in fill
+        }
         for i,s in enumerate(state['series']):
             tag,body=next(iter(s['render_type'].items()))
+            line = body.get('line')
+            hidden_boundary = line and line.get('line_width') == 0 and (
+                line.get('fill') is not None or s['series_id'] in fill_targets
+            )
             _render_patch(body,a.get('series_defaults',{}))
             common_kind = COORDINATE_FAMILIES.get(tag)
             if common_kind:
@@ -584,6 +595,8 @@ def apply(figure, token, *, scales=False, text=False, size_scale=1.0,
             if selected is not None:_merge(body,selected['style'])
             elif styles and series_map is None:skipped.append('no '+tag+' series style')
             _encode_series(body,a,i,(role_map or {}).get(s['series_id']))
+            if hidden_boundary:
+                body['line']['line_width'] = 0.0
             capacity=len(palette)*max(1,len(a.get('line_cycle',[])))
             categorical=any(k in body for k in ('line','bar','contour')) or ('scatter' in body and not body['scatter'].get('point_color_map')) or ('style' in body and not body['style'].get('color_map'))
             if capacity and i>=capacity and categorical and s['series_id'] not in (role_map or {}):

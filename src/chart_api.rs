@@ -243,6 +243,36 @@ pub fn transform_settings_json(
                 if operation == "theme_chrome" {
                     theme_chrome(argument, chart.config_mut(), &state.series)?;
                 } else {
+                    let fill_targets: std::collections::HashSet<_> = state
+                        .series
+                        .iter()
+                        .filter_map(|series| {
+                            let renderer::DataRenderType::Xy(xy) = &series.render_type else {
+                                return None;
+                            };
+                            match xy.line.as_ref()?.fill.as_ref()? {
+                                renderer::data_config::LineFill::ToSeries(target) => {
+                                    Some(target.as_str())
+                                }
+                                _ => None,
+                            }
+                        })
+                        .collect();
+                    let hidden_boundaries: Vec<_> = state
+                        .series
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, series)| {
+                            let renderer::DataRenderType::Xy(xy) = &series.render_type else {
+                                return None;
+                            };
+                            let line = xy.line.as_ref()?;
+                            (line.line_width == 0.
+                                && (line.fill.is_some()
+                                    || fill_targets.contains(series.series_id.as_str())))
+                            .then_some(i)
+                        })
+                        .collect();
                     Theme::apply_named(
                         argument,
                         chart.config_mut(),
@@ -250,6 +280,13 @@ pub fn transform_settings_json(
                         ThemeScope::All,
                     )
                     .map_err(invalid)?;
+                    for i in hidden_boundaries {
+                        if let renderer::DataRenderType::Xy(xy) = &mut state.series[i].render_type
+                            && let Some(line) = &mut xy.line
+                        {
+                            line.line_width = 0.;
+                        }
+                    }
                 }
                 chart.fit_layout();
                 let previous = previous.as_ref().unwrap();

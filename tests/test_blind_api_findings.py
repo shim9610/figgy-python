@@ -6,6 +6,60 @@ import pytest
 import figgyplot as fg
 
 
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+@pytest.mark.parametrize('chart,x,y,expected_x,expected_y', [
+    ('scatter', [7], [35], [6.23, 7.77], [31.15, 38.85]),
+    ('plot', [2, 3, 4], [-35, -35, -35], [1.9, 4.1], [-38.85, -31.15]),
+    ('scatter', [0], [0], [-0.55, 0.55], [-0.55, 0.55]),
+])
+def test_fit_places_single_points_and_constant_lines_in_view(
+    backend, chart, x, y, expected_x, expected_y,
+):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        getattr(ax, chart)(x, y)
+        assert ax.get_xlim() == pytest.approx(expected_x)
+        assert ax.get_ylim() == pytest.approx(expected_y)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        fig.fit()
+        assert ax.get_xlim() == pytest.approx(expected_x)
+        assert ax.get_ylim() == pytest.approx(expected_y)
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+@pytest.mark.parametrize('operation,name', [('apply_style', 'paper'), ('set_theme', 'warm-paper')])
+def test_styles_keep_fill_only_boundaries_hidden(backend, operation, name):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        x, lower, upper = [0, 1, 2], [1, 3, 2], [4, 6, 5]
+        ax.plot(x, lower, id='min')
+        ax.plot(x, upper, id='max', fill=0)
+        ax.fill_between(x, lower, upper, id='band')
+        ax.fill_between(x, upper, 0, id='area')
+        getattr(fig, operation)(name)
+        lines = {s['series_id']: s['render_type']['Line']['line'] for s in fig.get_settings()['series']}
+        assert lines['min']['line_width'] > 0
+        assert lines['max']['line_width'] > 0
+        assert lines['max']['fill'] == {'ToBaseline': 0}
+        assert lines['band']['fill'] == {'ToSeries': 'band/lower'}
+        assert all(lines[sid]['line_width'] == 0 for sid in ['band', 'band/lower', 'area'])
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_fit_keeps_single_point_visible_beside_range_bars(backend):
+    with fg.Figure(backend=backend, grid=[['point', 'ranges']]) as fig:
+        point, ranges = fig.axes
+        point.scatter([7], [35])
+        ranges.range_bars([10, 20], [33, 34], [35, 36])
+        point.set_xlim(0, 1)
+        point.set_ylim(0, 1)
+        fig.fit()
+        assert point.get_xlim() == pytest.approx([6.23, 7.77])
+        assert point.get_ylim() == pytest.approx([31.15, 38.85])
+        assert ranges.get_ylim() == pytest.approx([32.85, 36.15])
+
+
 def populate(ax, method, **kwargs):
     if method in ('bar', 'barh'):
         getattr(ax, method)(['A', 'B'], [2, 4], **kwargs)

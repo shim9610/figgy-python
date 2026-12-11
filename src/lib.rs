@@ -1701,6 +1701,13 @@ impl FigureAccess<'_> {
                     chart
                         .auto_fit_layer_union(self.renderer.pool(), layer, &specs, padding)
                         .map_err(runtime)?;
+                    document_fit::fit_single_value_xy_layer(
+                        &mut chart,
+                        layer,
+                        &specs,
+                        self.renderer.pool(),
+                        padding,
+                    )?;
                     document_fit::include_energy_levels(&mut chart, layer, &specs, padding);
                     let local = match layer {
                         renderer::LayerRef::Subplot(i)

@@ -3325,7 +3325,7 @@ def test_renderer_019_browser_sources_selection_themes_and_vector_exports(tmp_pa
         execute("await fig.sync();svg=await fig.export_async('svg');pdf=await fig.export_async('pdf');assert '<svg' in svg and pdf.startswith(b'%PDF-')")
 
 
-@pytest.mark.skipif(NEEDS_UI, reason='requires real Jupyter WebGPU')
+@pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter WebGPU')
 def test_jupyter_python_fit_matches_browser_fit_after_transfer_release(tmp_path):
     source = """import figgyplot as fg
 fig, ax = fg.subplots(backend='webgpu')
@@ -3348,6 +3348,41 @@ display(fig.widget())
         ObjectNavigator(page).choose('axis_left')
         page.locator('[data-property=axis_scale]').select_option('Logarithmic')
         assert json.loads(execute(limits)) == pytest.approx([1, 3])
+
+
+@pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter WebGPU')
+@pytest.mark.parametrize('multiple_panels', [False, True])
+def test_jupyter_toolbar_fits_single_point_and_preserves_fill_theme(tmp_path, multiple_panels):
+    layout = "grid=[['point', 'band']]" if multiple_panels else ''
+    source = f"""import figgyplot as fg
+fig = fg.Figure(backend='webgpu', {layout})
+ax = fig.axes[0]
+ax.scatter([7], [35])
+if {multiple_panels}:
+    band = fig.axes[1]
+    band.plot([10, 20], [33, 36], id='observed')
+    band.fill_between([10, 20], [33, 34], [35, 36], id='interval')
+ax.set_xlim(0, 1)
+ax.set_ylim(0, 1)
+display(fig.widget())
+"""
+    with notebook(tmp_path, source) as (page, execute):
+        execute("await fig.sync(); assert fig.info['transfer_snapshot_bytes'] == 0")
+        click_button(page, '[data-fit]')
+        config = f'{ROOT}.snapshot().config'
+        page.wait_for_function(f'() => ({config}).left_y.min > 30')
+        limits = page.evaluate(f'() => {{const c = {config}; return [c.bottom_x.min, c.bottom_x.max, c.left_y.min, c.left_y.max]}}')
+        assert limits == pytest.approx([6.23, 7.77, 31.15, 38.85])
+        execute('await fig.sync(); assert ax.get_ylim()[0] < 35 < ax.get_ylim()[1]')
+        if multiple_panels:
+            page.locator('[data-theme]').select_option('warm-paper')
+            execute('await fig.sync()')
+            widths = page.evaluate(f"""Object.fromEntries({ROOT}.snapshot().series
+                .filter(s => s.render_type.Line)
+                .map(s => [s.series_id, s.render_type.Line.line.line_width]))""")
+            assert widths['observed'] > 0
+            assert widths['interval'] == widths['interval/lower'] == 0
+            execute("svg=await fig.export_async('svg');pdf=await fig.export_async('pdf');assert '<svg' in svg and pdf.startswith(b'%PDF-')")
 
 
 @pytest.mark.skipif(NEEDS_UI, reason='requires native and real Jupyter input')

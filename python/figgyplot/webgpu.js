@@ -1314,7 +1314,15 @@ export function render({model,el}) {
     controlQueue=operation.catch(error=>{rendererFitError={request:request.id,error:String(error)};fail(error);});
   }
   root.querySelector('[data-fit]').addEventListener('click',()=>{
-    if(!kind&&(local.config.subplots?.length||local.config.overlays?.length||local.series.some(s=>s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
+    const config=local.config;
+    // Use the same retained extents and single-value fit as Figure.fit().
+    const cartesianXY=!kind&&!config.polar&&!config.view_3d&&!config.ternary&&!config.parallel
+      &&local.series.length>0
+      &&local.series.every(s=>{
+        const body=Object.values(s.render_type)[0];
+        return body.line||body.scatter;
+      });
+    if(!kind&&(cartesianXY||config.subplots?.length||config.overlays?.length||local.series.some(s=>s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
       replayEdit('fit');return;
     }
     enqueue(async()=>{if(kind){const s=snapshot();s[kind].decorations.data_area=null;if(kind==='boxplot'||kind==='radar')s[kind].value_range=null;install(s);}
