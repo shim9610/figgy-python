@@ -22,6 +22,19 @@ fn span_single_value(extent: FitExtent) -> FitExtent {
     }
 }
 
+fn is_cartesian_layer(config: &Config, layer: renderer::LayerRef) -> bool {
+    let panel = match layer {
+        renderer::LayerRef::Subplot(i) | renderer::LayerRef::SubplotOverlay(i, _) => {
+            &config.subplots[i].config
+        }
+        _ => config,
+    };
+    panel.view_3d().is_none()
+        && panel.polar().is_none()
+        && panel.parallel().is_none()
+        && panel.ternary().is_none()
+}
+
 /// The renderer fits mixed documents itself. Recover zero-span axes on
 /// Cartesian layers owned by plain lines and points, using the same column
 /// bounds as its union fit. Other geometry keeps the renderer's own fitter.
@@ -33,17 +46,7 @@ pub(super) fn fit_single_value_xy_layer(
     padding: f64,
 ) -> PyResult<()> {
     let config = chart.config();
-    let panel = match layer {
-        renderer::LayerRef::Subplot(i) | renderer::LayerRef::SubplotOverlay(i, _) => {
-            &config.subplots[i].config
-        }
-        _ => config,
-    };
-    if panel.view_3d().is_some()
-        || panel.polar().is_some()
-        || panel.parallel().is_some()
-        || panel.ternary().is_some()
-    {
+    if !is_cartesian_layer(config, layer) {
         return Ok(());
     }
     let mut bounds = [FitExtent::EMPTY; 2];
@@ -197,6 +200,7 @@ pub(super) fn fit(
         }
         let mut x = FitExtent::EMPTY;
         let mut y = FitExtent::EMPTY;
+        let mut xy_only = [is_cartesian_layer(config, layer); 2];
         for (spec, extent) in series.iter().zip(extents) {
             let (fit_x, fit_y) = config.series_fit_roles(layer, &spec.series_id);
             let (member_x, member_y) =
@@ -211,6 +215,9 @@ pub(super) fn fit(
                         y.union(&FitExtent::point(stem.baseline));
                     }
                 }
+            } else {
+                xy_only[0] &= !fit_x || !member_x.min.is_finite();
+                xy_only[1] &= !fit_y || !member_y.min.is_finite();
             }
             if fit_x {
                 x.union(&member_x);
@@ -229,7 +236,14 @@ pub(super) fn fit(
                 }
             }
         }
-        result.auto_fit_layer_extent(layer, &span_single_value(x), &span_single_value(y), padding);
+        let [x, y] = [(x, xy_only[0]), (y, xy_only[1])].map(|(extent, xy)| {
+            if xy {
+                span_single_value(extent)
+            } else {
+                extent
+            }
+        });
+        result.auto_fit_layer_extent(layer, &x, &y, padding);
     }
     result.config().clone()
 }
