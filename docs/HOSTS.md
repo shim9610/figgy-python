@@ -1,8 +1,8 @@
 # Native surface / notebook WebGPU hosts
 
-The figgyplot 0.4.0 integration uses `figgy-renderer 0.19.2` and
-`figgy-model 0.13.2`. The native extension and bundled WebAssembly
-(WASM) use the same upstream revision. Figgy provides chart layout, drawing,
+The figgyplot 0.4.0 integration uses `figgy-renderer 0.19.6` and
+`figgy-model 0.13.3`. The native extension and bundled WebAssembly
+(WASM) use the same renderer and model source files. Figgy provides chart layout, drawing,
 hit testing and drag behavior. See the [renderer 0.19 guide](RENDERER_019.md).
 
 ## Desktop

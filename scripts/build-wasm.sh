@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild the public web host plus the recorded, bridge-only host patch.
 set -euo pipefail
-revision=c5b2efb37572bf3942108ce4e4baad8cf5817bb7
+revision=c5642d2db7fd9aa976a68e1be3c318d0a51acadf
+model_revision=95ab670cf16fb655c3a1bf04f56ec45e84b60445
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 wasm_source=${FIGGY_WASM_SOURCE:-${TMPDIR:-/tmp}/figgy-web-kernel-$revision}
 if ! git -C "$wasm_source" rev-parse --git-dir >/dev/null 2>&1; then
@@ -15,7 +16,7 @@ build_source=$(mktemp -d)
 trap 'rm -f "$registry_provenance"; rm -rf "$build_source"' EXIT
 # Verify the pinned native renderer/model sources before compiling WASM.
 python "$repo_root/scripts/record_registry_provenance.py" \
-    "$repo_root" "$wasm_source" "$revision" "$registry_provenance"
+    "$repo_root" "$wasm_source" "$revision" "$registry_provenance" --model-revision "$model_revision"
 # Never patch the verified checkout. Archive only tracked upstream files, then
 # apply the validated bridge-only patch in a disposable build directory.
 git -C "$wasm_source" archive "$revision" | tar -x -C "$build_source"

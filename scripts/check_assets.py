@@ -109,18 +109,22 @@ def check_renderer_revision(root):
     records = provenance.get("native_packages", {})
     if set(records) != set(NATIVE_PACKAGES):
         raise ValueError("WASM provenance must record both native registry packages")
+    script = (root / "scripts/build-wasm.sh").read_text()
+    found = re.search(r'^revision=([0-9a-f]{40})$', script, re.MULTILINE)
+    if not found or found.group(1) != revision:
+        raise ValueError("WASM rebuild script and asset provenance must pin the same upstream revision")
+    model_pin = re.search(r'^model_revision=([0-9a-f]{40})$', script, re.MULTILINE)
     for name, package in native_registry_packages(root).items():
         record = records[name]
         if any(record.get(key) != value for key, value in package.items()):
             raise ValueError("Native registry lockfile and WASM provenance differ: " + name)
-        if record.get("upstream_revision") != revision or record.get("path_in_vcs") != NATIVE_PACKAGES[name]:
-            raise ValueError("Native registry packages and WASM must use the same upstream revision: " + name)
+        expected = revision
+        if name == "figgy-model" and model_pin and package["source"] == REGISTRY_SOURCE:
+            expected = model_pin.group(1)
+        if record.get("upstream_revision") != expected or record.get("path_in_vcs") != NATIVE_PACKAGES[name]:
+            raise ValueError("Native package provenance differs from its pinned revision: " + name)
     if provenance.get("renderer_version") != records["figgy-renderer"]["version"]:
         raise ValueError("WASM renderer version differs from native registry provenance")
-    script = (root / "scripts/build-wasm.sh").read_text()
-    found = re.search(r'^revision=([0-9a-f]+)$', script, re.MULTILINE)
-    if not found or found.group(1) != revision:
-        raise ValueError("WASM rebuild script and asset provenance must pin the same upstream revision")
     if provenance.get("wasm_host_patch") != host_patch_record(root):
         raise ValueError("WASM host patch and asset provenance differ; rebuild the packaged assets")
 

@@ -223,6 +223,23 @@ def test_registry_pairing_metadata_changes_are_rejected(registry_pairing, change
         check_pairing(registry_pairing)
 
 
+def test_registry_model_can_pin_an_earlier_release(registry_pairing):
+    import json
+    model_revision = "8" * 40
+    script = registry_pairing / "scripts/build-wasm.sh"
+    script.write_text(script.read_text() + "\nmodel_revision=" + model_revision + "\n")
+    path = registry_pairing / "python/figgyplot/assets/provenance.json"
+    provenance = json.loads(path.read_text())
+    provenance["native_packages"]["figgy-model"]["upstream_revision"] = model_revision
+    path.write_text(json.dumps(provenance))
+    check_pairing(registry_pairing)
+
+    provenance["native_packages"]["figgy-renderer"]["upstream_revision"] = model_revision
+    path.write_text(json.dumps(provenance))
+    with pytest.raises(ValueError, match="pinned revision"):
+        check_pairing(registry_pairing)
+
+
 @pytest.mark.parametrize("override", [
     '[patch.crates-io]\nfiggy-renderer = { git = "https://github.com/shim9610/figgy", rev = "' + "7" * 40 + '" }',
     '[patch.crates-io]\nmodel_alias = { package = "figgy-model", path = "../model" }',
@@ -274,6 +291,28 @@ def test_dirty_wasm_checkout_is_rejected_before_download(tmp_path, archive_check
     monkeypatch.setitem(verify.__globals__, "urlopen", no_network)
     with pytest.raises(subprocess.CalledProcessError):
         verify(tmp_path, tmp_path, revision)
+
+
+def test_reused_model_release_rejects_changed_wasm_model_tree(tmp_path, archive_checker, monkeypatch):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    git("config", "user.name", "Provenance regression")
+    git("config", "user.email", "provenance-test@example.invalid")
+    source = tmp_path / "crates/model/lib.rs"
+    source.parent.mkdir(parents=True)
+    source.write_text("// published model\n")
+    git("add", ".")
+    git("commit", "-qm", "Publish model")
+    model_revision = git("rev-parse", "HEAD")
+    source.write_text("// changed model\n")
+    git("commit", "-qam", "Update model")
+    revision = git("rev-parse", "HEAD")
+    verify = archive_checker["verify_registry_sources"]
+    monkeypatch.setitem(verify.__globals__, "urlopen", lambda *a, **k: pytest.fail("Changed model tree must be rejected before downloading archives"))
+    with pytest.raises(subprocess.CalledProcessError):
+        verify(tmp_path, tmp_path, revision, model_revision=model_revision)
 
 
 @pytest.mark.parametrize("change", [None, "checksum", "revision", "dirty", "path", "manifest", "source", "inventory"])

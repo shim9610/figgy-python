@@ -45,8 +45,8 @@ other branches before building. This does not change main's branch protection.
 
 | Component | Working tree version | Published version |
 | --- | --- | --- |
-| `figgy-model` | 0.13.2 | 0.13.2 |
-| `figgy-renderer` | 0.19.2 | 0.19.2 |
+| `figgy-model` | 0.13.3 | 0.13.3 |
+| `figgy-renderer` | 0.19.6 | 0.19.6 |
 | `figgyplot` | 0.4.0 | 0.3.0 |
 | `figgy` WASM wrapper | 0.16.1 | Not a crates.io package (`publish = false`) |
 
@@ -58,8 +58,8 @@ the changed source as 0.3.0. For future coordinated releases,
 publish the model before the renderer, then the Python package. Each package
 has its own version; the WASM wrapper's 0.16.1 is not the renderer version.
 PR #23 pins the exact published renderer and model versions from crates.io.
-The browser bundle is built from their shared tagged source, verified against
-both crate archives. See [the integration guide](RENDERER_019.md) for the
+The browser bundle is built from the renderer tag, verified against both crate archives. The published model
+revision is an earlier commit with an identical model tree. See [the integration guide](RENDERER_019.md) for the
 exact revision.
 
 The [integration audit](RENDERER_019_AUDIT.md) records the editing, style, label
