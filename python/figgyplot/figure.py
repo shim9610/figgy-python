@@ -1450,22 +1450,23 @@ class Figure(FigureMethods):
             self._require_open()
             return json.loads(self._native.prepare_json())
 
-    async def prepare_async(self, *, timeout=180):
+    async def prepare_async(self, *, timeout=180, full=False):
         """Prepare a mounted browser GPU, or call native prepare().
 
-        Browser reports include initialization/upload time if deferred and a
-        separate prewarm_ms. If the renderer has no checked prewarm contract
-        for a scene shader, the browser can still draw the first frame and
-        reports ``prewarm_complete=False`` with ``prewarm_warning``. No PNG is
-        generated. This is process/view-local
-        preparation, not a persistent shader cache or install-time compilation.
+        By default, WebGPU waits for the current chart's completed frame.
+        Use ``full=True`` to also warm the renderer's resident Cartesian pipeline
+        groups before switching chart types or styles. The report identifies
+        the effective ``prewarm_scope`` and includes deferred initialization and
+        upload in ``elapsed_ms``. Native always uses its existing ``prepare()``.
         """
         timeout = _timeout(timeout)
+        if not isinstance(full, bool):
+            raise ValueError("full must be a boolean")
         if self.backend == "native":
             return self.prepare()
         with self._lock:
             self._require_open()
-        return await self.widget().request("prepare", timeout=timeout)
+        return await self.widget().request("prepare", timeout=timeout, full=full)
 
     async def sync(self, *, timeout=30):
         """Await pending browser edits; settings getters return accepted revisions."""

@@ -1,10 +1,9 @@
 # Explicit GPU preparation
 
 The wrapper exposes `Figure.prepare()` for native rendering and
-`await Figure.prepare_async(timeout=180)` for a mounted WebGPU widget. Both call
-the public upstream renderer APIs: Cartesian pipeline prewarming or bounded-chart
-first-frame preparation. This repository contains no shader engine or renderer
-source copy.
+`await Figure.prepare_async(timeout=180)` for a mounted WebGPU widget. The
+wrapper uses the upstream renderer for pipeline prewarming and first-frame
+readiness.
 
 ## Native
 
@@ -50,14 +49,17 @@ occur. The kernel remains GPU-free. Python settings changes while preparation is
 deferred are applied when it starts.
 
 `prepare_async()` waits for a mounted frontend, initializes WASM/WebGPU, uploads
-the binary columns, uses `FiggyChart.prewarm_all_with_progress` for Cartesian
-charts and awaits `first_frame_ready`. Radial, categorical and boxplot charts
-compile their pipelines asynchronously and also await the first GPU frame.
+the binary columns and awaits the current chart's first completed GPU frame.
+The renderer schedules the current chart's picking kernels during drawing.
+To warm the additional resident Cartesian pipeline groups for future chart and
+style changes, use `await fig.prepare_async(full=True)`. The report identifies
+the effective scope as `"chart"` or `"all"` in `prewarm_scope`.
 The browser sizes the surface to its displayed CSS size and device pixel ratio
 before awaiting the frame, repeating this if the display size changes during
 preparation. Ready therefore covers the displayed surface without immediately
-submitting a redundant, unawaited frame. The browser shows upstream stage progress.
-If the renderer reports a missing shader prewarm contract, preparation still
+submitting a redundant, unawaited frame.
+If the renderer reports a missing shader prewarm contract during full prewarming,
+preparation still
 waits for the displayed frame and returns `prewarm_complete=False` with the
 renderer message in `prewarm_warning`. Other preparation failures appear in the
 status and propagate to Python.
@@ -77,8 +79,8 @@ deferred; `prewarm_ms` separately measures prewarm plus first-frame readiness.
 Kernel/comm scheduling and outbound transfer before the request are not included.
 No PNG export is involved, and subsequent preparations reuse resident columns.
 
-Default `display(fig)` still initializes automatically; explicit preparation then
-warms additional resident groups. All requests require a connected frontend. A
+Default `display(fig)` initializes automatically. Explicit preparation also
+works with a deferred widget. All requests require a connected frontend. A
 missing frontend times out; initialization failure propagates its WebGPU error.
 Closing a widget interrupts pending requests and disposes its GPU chart. The
 existing temporary snapshot release/retain policy remains in effect.

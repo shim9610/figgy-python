@@ -81,11 +81,15 @@ def test_manual_preparation_requires_a_mounted_view_and_propagates_result():
             await fig.prepare_async(timeout=.01)
         widget._command(widget, {'action':'mounted','client':'test-view'}, [])
         expected = {'backend':'webgpu','ready':True,'persistent_cache_supported':False}
+        requested_modes = []
         def send(message, **kwargs):
             assert message['action'] == 'prepare' and message['client'] == 'test-view'
+            requested_modes.append(message['full'])
             widget._command(widget, {'action':'result','id':message['id'],'result':expected}, [])
         widget.send = send
         assert await fig.prepare_async() == expected
+        assert await fig.prepare_async(full=True) == expected
+        assert requested_modes == [False, True]
         assert not widget._pending
         fig.close()
         with pytest.raises(RuntimeError, match='closed'):

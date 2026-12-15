@@ -84,10 +84,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                 execute("ax.set_title('Deferred title')")
             report=json.loads(execute("import json; print(json.dumps(await fig.prepare_async()))"))
             assert report['ready'] and report['backend']=='webgpu' and report['stages']
-            assert report['stages'][-1]['stage'] == 'first-frame'
-            assert report['prewarm_complete'] == (report['prewarm_warning'] is None)
-            if not report['prewarm_complete']:
-                assert 'Missing checked' in report['prewarm_warning']
+            assert report['prewarm_scope'] == 'chart'
+            assert [stage['stage'] for stage in report['stages']] == ['first-frame']
+            assert report['prewarm_complete'] and report['prewarm_warning'] is None
             assert report['persistent_cache_supported'] is False and report['elapsed_ms'] > 0
             page.wait_for_function("document.querySelector('.figgy-editor [data-status]')?.textContent.includes('Ready')")
             assert page.evaluate('window.figgyAdapterRequests') >= 1
@@ -190,6 +189,11 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             (tmp_path/'browser-stats.json').write_text(json.dumps(final,indent=2))
             page.screenshot(path=str(tmp_path/'webgpu.png'));assert not errors
             assert page.locator('.figgy-error').inner_text()==''
+            if auto_prepare and os.environ.get('FIGGY_FUZZ_BROWSER') != '1':
+                full = json.loads(execute("print(json.dumps(await fig.prepare_async(full=True)))"))
+                assert full['ready'] and full['prewarm_scope'] == 'all'
+                assert len(full['stages']) > 1 and full['stages'][-1]['stage'] == 'first-frame'
+                assert full['prewarm_complete'] == (full['prewarm_warning'] is None)
             if not auto_prepare:
                 count=page.evaluate('window.figgyAdapterRequests')
                 # Display messages from a direct kernel client have no notebook

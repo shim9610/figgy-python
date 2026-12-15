@@ -1230,10 +1230,11 @@ export function render({model,el}) {
       (async()=>{const requestedAt=performance.now();try{if(message.action==='prepare')startInit();await initialized;trace('request.initialized',request);await flushControls();trace('request.queue_drained',request);await enqueue(formatPendingLabels,true);await flush();trace('request.edits_acknowledged',request);let result=null;
         if(message.action==='prepare')result=await enqueue(async()=>{
           const start=performance.now(),stages=[];let prewarmWarning=null;
+          const prewarmScope=!kind&&message.full===true?'all':'chart';
           status.textContent='Preparing…';trace('prepare.started',request);
           try{
             await waitForFrame();
-            if(!kind){
+            if(prewarmScope==='all'){
               try{
                 await chart.prewarmAllWithProgress(event=>{stages.push(event);trace('prepare.prewarm',{...request,event});});
               }catch(e){
@@ -1248,7 +1249,7 @@ export function render({model,el}) {
             await readyDisplayedFrame();
             stages.push({scope:kind??'cartesian',stage:'first-frame',phase:'Ready'});
             status.textContent='Ready';trace('prepare.completed',request);
-            return {backend:'webgpu',ready:true,prewarm_complete:prewarmWarning===null,prewarm_warning:prewarmWarning,
+            return {backend:'webgpu',ready:true,prewarm_scope:prewarmScope,prewarm_complete:prewarmWarning===null,prewarm_warning:prewarmWarning,
               elapsed_ms:performance.now()-requestedAt,prewarm_ms:performance.now()-start,stages,persistent_cache_supported:false};
           }catch(e){status.textContent='WebGPU failed';throw e;}
         },true);
