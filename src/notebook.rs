@@ -250,7 +250,11 @@ impl NotebookFigure {
                 self.set_range("x", xmin, xmax)?;
                 self.set_range("y", ymin, ymax)?;
             } else {
-                self.fit_domain(0.05, false, false)?;
+                let active_only = document_fit::fit_added_panel(
+                    self.chart.config(),
+                    &self.series[old_series.len()..],
+                );
+                self.fit_domain(0.05, active_only, false)?;
             }
             validate_config(self.chart.config())?;
             Ok(())
@@ -320,7 +324,11 @@ impl NotebookFigure {
             identity::validate_percent_stacks(self.chart.config(), &self.series, |id| {
                 self.columns.get(id).map(|v| v.min)
             })?;
-            self.fit_domain(0.05, false, false)
+            let active_only = document_fit::fit_added_panel(
+                self.chart.config(),
+                &self.series[previous_series.len()..],
+            );
+            self.fit_domain(0.05, active_only, false)
         })();
         if let Err(error) = result {
             self.chart = Chart::new(previous_config);

@@ -1279,7 +1279,11 @@ impl FigureAccess<'_> {
                 self.set_range("x", xmin, xmax)?;
                 self.set_range("y", ymin, ymax)?;
             } else {
-                self.fit_domain(py, 0.05, false, false)?;
+                let active_only = document_fit::fit_added_panel(
+                    self.data.chart.config(),
+                    &self.data.series[old.series.len()..],
+                );
+                self.fit_domain(py, 0.05, active_only, false)?;
             }
             validate_config(self.data.chart.config())?;
             Ok(())
@@ -1354,7 +1358,11 @@ impl FigureAccess<'_> {
             if let Some(metadata) = metadata {
                 self.data.identity = Some(metadata);
             }
-            self.fit_domain(py, 0.05, false, false)
+            let active_only = document_fit::fit_added_panel(
+                self.data.chart.config(),
+                &self.data.series[previous.series.len()..],
+            );
+            self.fit_domain(py, 0.05, active_only, false)
         })();
         if let Err(error) = result {
             self.renderer

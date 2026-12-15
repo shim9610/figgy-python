@@ -158,10 +158,12 @@ class ChartMethods:
         return self._bounded('boxplot', categories, series, direction=orientation.title(), **properties)
 
     @_style_runtime.styled
-    def boxplot(self, x, *, labels=None, whis=1.5, orientation='vertical', **properties):
+    def boxplot(self, x, *, labels=None, whis=1.5, orientation='vertical', color=None,
+                **properties):
         """Compute NumPy linear quartiles and actual IQR whiskers, then call bxp.
 
         A 1-D input is one box; a sequence of arrays is one box per array.
+        Use ``color`` for the shared distribution color.
         No outlier is dropped to fit the renderer's bounded limits.
         """
         if not math.isfinite(float(whis)) or whis < 0:
@@ -185,7 +187,7 @@ class ChartMethods:
             stats.append(dict(q1=float(q1), median=float(median), q3=float(q3), whisker_low=float(low),
                               whisker_high=float(high), mean=float(a.mean()), sample_count=int(a.size),
                               outliers=a[(a < low) | (a > high)].tolist()))
-        return self.bxp(stats, labels=labels, orientation=orientation, **properties)
+        return self.bxp(stats, labels=labels, orientation=orientation, color=color, **properties)
 
     @_style_runtime.styled
     def errorbar(self, x, y, *, xerr=None, yerr=None, color=None, ecolor=None,

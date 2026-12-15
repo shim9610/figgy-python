@@ -207,9 +207,9 @@ PY
 ```
 
 `restore()` recovers the accepted settings and binary source data from the
-checkpoint. Explicit `backend="native"` also permits synchronous PNG export of a
-notebook review; it does not open a window. `savefig()` currently supports `.png`;
-it keeps the checkpoint's DPI unless an explicit `dpi=` or `scale=` is requested.
+checkpoint. Explicit `backend="native"` permits synchronous export of a notebook
+review without opening a window. `savefig()` supports PNG, SVG, and PDF and keeps
+the checkpoint's DPI unless you request an explicit `dpi=` or `scale=`.
 Do not rerun the source builder just to export, call `present()`/`show()`, or
 reopen an approved Figure. Use this export recipe only for a sealed, approved
 batch. `restore()` claims editing ownership by replacing the checkpoint's Figure

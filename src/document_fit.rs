@@ -2,6 +2,17 @@
 use super::*;
 use renderer::FitExtent;
 
+pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {
+    let active = config.active_layer();
+    matches!(
+        active,
+        renderer::LayerRef::Base | renderer::LayerRef::Subplot(_)
+    ) && !added.is_empty()
+        && added
+            .iter()
+            .all(|spec| config.layer_of_series(&spec.series_id) == active)
+}
+
 pub(super) fn energy_extent(spec: &SeriesConfig, series: &[SeriesConfig]) -> FitExtent {
     let Some(diagram) = spec.render_type.energy_levels() else {
         return FitExtent::EMPTY;

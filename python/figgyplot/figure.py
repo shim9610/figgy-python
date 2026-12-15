@@ -996,7 +996,13 @@ class Figure(FigureMethods):
         else:Path(filename).write_bytes(data)
 
     def set_theme(self, name='gallery', *, preserve_series=False):
-        """Apply a theme. Keep series styles and color scales with preserve_series=True."""
+        """Apply a renderer theme from :meth:`theme_names` to the current figure.
+
+        For example, use ``set_theme('midnight')`` for a dark renderer theme.
+        The Python preset named ``dark`` is available through ``apply_style('dark')``.
+        Pass ``preserve_series=True`` to keep series styles and color scales.
+        Use ``set_style(...)`` to set Python style defaults for future artists.
+        """
         from ._native import transform_settings_json
         with self._lock:
             operation = 'theme_chrome' if preserve_series else 'theme'

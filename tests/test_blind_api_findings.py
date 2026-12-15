@@ -74,6 +74,24 @@ def test_fit_keeps_single_point_visible_beside_range_bars(backend):
         assert ranges.get_ylim() == pytest.approx([32.85, 36.15])
 
 
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+@pytest.mark.parametrize('chart', ['boxplot', 'plot'])
+def test_adding_to_an_independent_panel_preserves_other_axis_limits(backend, chart):
+    with fg.Figure(backend=backend, grid=[['left', 'right']]) as fig:
+        left, right = fig.axes
+        if chart == 'boxplot':
+            left.boxplot([[4.3, 5.1, 5.9], [4.9, 6.1, 7.9]], color='red')
+        else:
+            left.plot([1, 2], [4.3, 7.9])
+        left.set_ylim(4, 8)
+        if chart == 'boxplot':
+            right.boxplot([[12, 13, 20]])
+        else:
+            right.plot([1, 2], [12, 20])
+        assert right.get_ylim()[0] < 12 < 20 < right.get_ylim()[1]
+        assert left.get_ylim() == (4, 8)
+
+
 def populate(ax, method, **kwargs):
     if method in ('bar', 'barh'):
         getattr(ax, method)(['A', 'B'], [2, 4], **kwargs)

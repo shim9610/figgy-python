@@ -1505,9 +1505,11 @@ class AxesMethods:
         return SecondaryAxes(self, "y", location)
 
     def set_xticks(self, ticks, labels=None, *, minor=False, **kwargs):
+        """Set regular, zero-aligned major ticks spanning the current x view."""
         return self._set_ticks("x", ticks, labels, minor, kwargs)
 
     def set_yticks(self, ticks, labels=None, *, minor=False, **kwargs):
+        """Set regular, zero-aligned major ticks spanning the current y view."""
         return self._set_ticks("y", ticks, labels, minor, kwargs)
 
     def _set_ticks(self, dim, ticks, labels, minor, kwargs):
@@ -1538,7 +1540,9 @@ class AxesMethods:
         )
         if values.shape != expected.shape or not np.allclose(values, expected):
             raise NotImplementedError(
-                "tick positions must cover the view; arbitrary tick clipping needs renderer support"
+                f"tick positions must cover the view; adjust set_{dim}lim first "
+                f"or use {dim}axis.set_major_locator(MultipleLocator({steps[0]:g})) "
+                "to request spacing"
             )
         getattr(self, dim + "axis").set_major_locator(MultipleLocator(steps[0]))
 
