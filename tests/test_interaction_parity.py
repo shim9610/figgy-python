@@ -2785,8 +2785,11 @@ def test_anchor_mode_controls_preserve_the_prepared_annotation_rectangle(tmp_pat
         assert not page.locator('.figgy-error').inner_text()
 
 
-@pytest.mark.skipif(NEEDS_UI, reason='requires real native and Jupyter inputs')
-@pytest.mark.parametrize('backend',['native','webgpu'])
+@pytest.mark.parametrize('backend', [
+    pytest.param('native', marks=pytest.mark.skipif(NEEDS_UI, reason='requires real native input')),
+    pytest.param('webgpu', marks=pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1',
+                                                 reason='requires real Jupyter WebGPU input')),
+])
 def test_reset_button_restores_the_presented_chart_and_can_be_undone(tmp_path,backend):
     setup="ax=fig.axes[0];ax.plot([0,1,2],[1,3,2],id='signal');ax.set_title('Original')"
     if backend=='native':
@@ -2808,7 +2811,14 @@ def test_reset_button_restores_the_presented_chart_and_can_be_undone(tmp_path,ba
         initial=page.evaluate(ROOT+'.snapshot()')['series'][0]['render_type']['Line']['line']['line_width']
         click_button(page, '[data-properties]');ObjectNavigator(page).choose('signal')
         field=page.locator('[data-property=line_width]');field.fill('8');field.press('Tab');page.evaluate(ROOT+'.flush()')
-        ObjectNavigator(page).choose('figure',node='figure/reset-ui');click_button(page, '[data-reset-edits]');page.evaluate(ROOT+'.flush()')
+        ObjectNavigator(page).choose('figure',node='figure/reset-ui')
+        button = page.locator('[data-reset-edits]')
+        assert button.evaluate('''button => {
+            const panel = button.closest('.figgy-inspector-scroll').getBoundingClientRect();
+            const bounds = button.getBoundingClientRect();
+            return bounds.top >= panel.top && bounds.bottom <= panel.bottom;
+        }''')
+        click_button(page, '[data-reset-edits]');page.evaluate(ROOT+'.flush()')
         assert page.evaluate(ROOT+'.snapshot()')['series'][0]['render_type']['Line']['line']['line_width']==initial
         assert not json.loads(execute('print(json.dumps(fig.edit_history))'))['can_reset']
         click_button(page, '[data-undo]');page.evaluate(ROOT+'.flush()')

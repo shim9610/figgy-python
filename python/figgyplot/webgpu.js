@@ -1041,6 +1041,7 @@ export function render({model,el}) {
     if(!object)return;
     const primary=object.id.startsWith('series/')||object.id.startsWith('bounded/series/slice_')||object.id.startsWith('figure/')||target.split(':').at(-1).startsWith('colorbar'),covered=new Set([...fields.querySelectorAll('[data-property]')].map(v=>v.dataset.property));
     const container=document.createElement('div');container.dataset.catalog='';
+    for(const action of object.actions??[]){const button=document.createElement('button');button.textContent='Reset edits';button.dataset.resetEdits='';button.title='Restore the document at the start of this edit history. Undo restores the current edits.';button.disabled=historyBusy||!!inflight||!!pending||!editHistory.can_reset;button.addEventListener('click',()=>replayEdit(action));container.append(button);}
     const groups=new Map();
     for(const field of object.fields){
       const key=field.path.split('/').at(-1);
@@ -1097,7 +1098,6 @@ export function render({model,el}) {
       }
       container.append(section);
     }
-    for(const action of object.actions??[]){const button=document.createElement('button');button.textContent='Reset edits';button.dataset.resetEdits='';button.title='Restore the document at the start of this edit history. Undo restores the current edits.';button.disabled=!editHistory.can_reset;button.addEventListener('click',()=>replayEdit(action));container.append(button);}
     for(const text of object.notices){const note=document.createElement('p');note.className='figgy-property-note';note.textContent=text;container.append(note);}
     fields.append(container);
   }
