@@ -1,0 +1,217 @@
+{
+  "method": "isolated workers; identical float64 arrays; completed RGBA readback at 960x600; no figgy downsampling; medians of repeated calls; PNG includes render and encoding",
+  "python": "3.12.16 (main, Oct 25 2026, 18:24:37) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "processor": "arm",
+  "cpu_affinity": null,
+  "cpu_quota": null,
+  "versions": {
+    "figgy-python": null,
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": null,
+    "PySide6": null,
+    "psutil": "7.2.2",
+    "fastplotlib": null,
+    "pygfx": null,
+    "wgpu": null,
+    "vispy": null
+  },
+  "environment": {
+    "WGPU_BACKEND": null,
+    "VK_DRIVER_FILES": null,
+    "QT_QPA_PLATFORM": null,
+    "LP_NUM_THREADS": null,
+    "QT_SCALE_FACTOR": null,
+    "QT_AUTO_SCREEN_SCALE_FACTOR": null,
+    "QT_ENABLE_HIGHDPI_SCALING": null,
+    "QT_SCREEN_SCALE_FACTORS": null,
+    "WAYLAND_DISPLAY": null
+  },
+  "rows": [
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 99856,
+      "input_bytes": 801376,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.01666583400219679,
+      "register_and_fit_s": 0.019394041039049625,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.09101412491872907,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        708.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.12707399995997548,
+      "redraw_samples_s": [
+        0.0021214999724179506,
+        0.0014535000082105398,
+        0.001600499963387847,
+        0.0015225830720737576,
+        0.0013451670529320836
+      ],
+      "redraw_median_s": 0.0015225830720737576,
+      "view_change_samples_s": [
+        0.003198999911546707,
+        0.0028137080371379852,
+        0.0025982919614762068,
+        0.0023673330433666706,
+        0.0022437500301748514
+      ],
+      "view_change_median_s": 0.0025982919614762068,
+      "png_s": 0.019653125084005296,
+      "png_bytes": 127526,
+      "peak_rss_mb": 119.359375,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 318,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 814080,
+      "known_gpu_bytes": 17607820
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 1000000,
+      "input_bytes": 8008000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.016892791027203202,
+      "register_and_fit_s": 0.06348891695961356,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.0056422080378979445,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        708.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.08602391602471471,
+      "redraw_samples_s": [
+        0.0016466669039800763,
+        0.0010611660545691848,
+        0.0010773340472951531,
+        0.0010430419351905584,
+        0.001155041973106563
+      ],
+      "redraw_median_s": 0.0010773340472951531,
+      "view_change_samples_s": [
+        0.002605541958473623,
+        0.002636166987940669,
+        0.0021712089655920863,
+        0.0021015829406678677,
+        0.0020812079310417175
+      ],
+      "view_change_median_s": 0.0021712089655920863,
+      "png_s": 0.043377584079280496,
+      "png_bytes": 227916,
+      "peak_rss_mb": 136.65625,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 1002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 8208384,
+      "known_gpu_bytes": 17613292
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 4000000,
+      "input_bytes": 32016000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.01656929193995893,
+      "register_and_fit_s": 0.17271629197057337,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.0055825000163167715,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        708.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.19486808392684907,
+      "redraw_samples_s": [
+        0.001760333077982068,
+        0.0012937909923493862,
+        0.0013214999344199896,
+        0.0012392910430207849,
+        0.001190916053019464
+      ],
+      "redraw_median_s": 0.0012937909923493862,
+      "view_change_samples_s": [
+        0.002961207996122539,
+        0.0027231250423938036,
+        0.0027208341052755713,
+        0.00291983294300735,
+        0.002732749911956489
+      ],
+      "view_change_median_s": 0.002732749911956489,
+      "png_s": 0.04288741701748222,
+      "png_bytes": 213824,
+      "peak_rss_mb": 191.953125,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 2002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 32288256,
+      "known_gpu_bytes": 42787116
+    }
+  ],
+  "reference_plot_areas_px": {
+    "heatmap": [
+      115.0,
+      62.0,
+      708.0,
+      453.0
+    ]
+  },
+  "reference_colorbar_areas_px": {
+    "heatmap": [
+      877.0,
+      118.625,
+      18.0,
+      339.75
+    ]
+  }
+}

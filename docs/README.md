@@ -34,6 +34,7 @@ integration. It describes planned APIs, not additional released functionality.
 | [Randomized validation](RANDOMIZED_VALIDATION.md) | Invalid state, recovery, concurrency and real-host campaigns |
 | [Linux GPU benchmarks](../benchmarks/LINUX_GPU_RESULTS.md) | Radeon 8060S / Vulkan and OpenGL |
 | [Windows GPU comparison](../benchmarks/WINDOWS_GPU_RESULTS.md) | RTX 4070 Ti, Figgy and other GPU plotting paths |
+| [macOS GPU comparison](../benchmarks/MACOS_GPU_RESULTS.md) | Apple M4 / Metal, 0.4.0 candidate versus other GPU paths and 0.3.0 |
 | [Earlier Windows benchmarks](../benchmarks/WINDOWS_RESULTS.md) | RTX 4070 Ti, Agg and QPainter comparison |
 | [Software Vulkan benchmarks](../benchmarks/RESULTS.md) | llvmpipe campaign and historical package checks |
 | [First-frame reuse](../benchmarks/FIRST_FRAME_REUSE_RESULTS.md) | Process-local shared context versus reset |
