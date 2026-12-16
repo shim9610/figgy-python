@@ -178,7 +178,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             execute('exec('+repr(copied)+')')
             assert page.evaluate(root+'.stats.png_exports')==0
             assert page.evaluate(root+'.stats.column_uploads')==2
-            with page.expect_download() as download:page.locator('[data-save]').click()
+            with page.expect_download() as download:
+                page.get_by_role('button', name='Save PNG', exact=True).click()
+            assert download.value.suggested_filename == 'figure.png'
             download.value.save_as(tmp_path/'download.png');assert Image.open(tmp_path/'download.png').size==(960,600)
             path=tmp_path/'kernel-export.png';execute(f"await fig.savefig_async({str(path)!r})")
             assert Image.open(path).size==(960,600)
@@ -190,6 +192,18 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             page.screenshot(path=str(tmp_path/'webgpu.png'));assert not errors
             assert page.locator('.figgy-error').inner_text()==''
             if auto_prepare and os.environ.get('FIGGY_FUZZ_BROWSER') != '1':
+                formats = page.get_by_role('combobox', name='Export format', exact=True)
+                for extension, signature in [('svg', b'<svg'), ('pdf', b'%PDF-')]:
+                    formats.select_option(extension)
+                    label = f'Save {extension.upper()}'
+                    save_button = page.get_by_role('button', name=label, exact=True)
+                    assert save_button.get_attribute('title') == label
+                    with page.expect_download() as download:
+                        save_button.click()
+                    assert download.value.suggested_filename == f'figure.{extension}'
+                    assert signature in download.value.path().read_bytes()[:1024]
+                formats.select_option('png')
+                assert page.get_by_role('button', name='Save PNG', exact=True).get_attribute('title') == 'Save PNG'
                 full = json.loads(execute("print(json.dumps(await fig.prepare_async(full=True)))"))
                 assert full['ready'] and full['prewarm_scope'] == 'all'
                 assert len(full['stages']) > 1 and full['stages'][-1]['stage'] == 'first-frame'

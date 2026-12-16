@@ -1268,7 +1268,6 @@ export function render({model,el}) {
   // Apply interaction selection in event order so older keys/picks keep their
   // original target and cannot overwrite a newer pending inspector choice.
   root.querySelector('[data-copy]').addEventListener('click',async()=>{try{await controlQueue;await queue;await flush();await enqueue(async()=>{const value=code();root.querySelector('[data-code]').value=value;root.querySelector('[data-code-panel]').open=true;try{await navigator.clipboard.writeText(value);}catch{root.querySelector('[data-code]').select();}},true);}catch(e){fail(e);}});
-  root.querySelector('[data-save]').addEventListener('click',()=>{const format=exportFormat.value;exporting(1,format).then(data=>{const url=URL.createObjectURL(new Blob([data],{type:{png:'image/png',svg:'image/svg+xml',pdf:'application/pdf'}[format]}));const a=document.createElement('a');a.href=url;a.download='figure.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}).catch(fail);});
   function needsRadiusLabels(){
     if(kind)return false;
     const subplots=local.config.subplots??[];
@@ -1394,6 +1393,25 @@ export function render({model,el}) {
     enqueue(async()=>{if(kind){const doc=JSON.parse(chart.getDocumentJson());doc.decorations.data_area=null;chart.setDocumentJson(JSON.stringify(doc),local.config.chart_area.width,local.config.chart_area.height);}else{chart.fitLayout();if(needsRadiusLabels())await chart.fit_host_radial_labels();}dirty=true;commit();});
   });
   const exportFormat=document.createElement('select');exportFormat.dataset.exportFormat='';exportFormat.setAttribute('aria-label','Export format');exportFormat.innerHTML=['png','svg','pdf'].map(n=>`<option value="${n}">${n.toUpperCase()}</option>`).join('');toolbar.append(exportFormat);
+  const saveButton=root.querySelector('[data-save]');
+  exportFormat.addEventListener('change',()=>{
+    const label=`Save ${exportFormat.value.toUpperCase()}`;
+    saveButton.title=label;
+    saveButton.setAttribute('aria-label',label);
+  });
+  saveButton.addEventListener('click',async()=>{
+    const format=exportFormat.value;
+    try{
+      const data=await exporting(1,format);
+      const type={png:'image/png',svg:'image/svg+xml',pdf:'application/pdf'}[format];
+      const url=URL.createObjectURL(new Blob([data],{type}));
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=`figure.${format}`;
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){fail(error);}
+  });
   const localPoint=position;
   function bounds(){const value=chart.decorationBounds(elementName('data_area'));return value?.rect??[0,0,canvas.width,canvas.height];}
   function selectPanelAt(point){
