@@ -1222,6 +1222,7 @@ class AdvancedMethods:
         """
         with self.figure._lock:
             if calendar:
+                from ._charts import _bar_palette
                 from .figure import _numeric_array
                 from .ticker import _calendar_seconds
 
@@ -1229,7 +1230,8 @@ class AdvancedMethods:
                 if dates is None:
                     raise ValueError("calendar bars require date-like positions")
                 if mode != "grouped" or label_format is not None or colors is not None:
-                    raise ValueError("calendar bars use a single color and grouped mode")
+                    raise ValueError("bar(calendar=True) uses one color= and grouped mode")
+                _bar_palette(1, self.figure._next_series, color, None)
                 height = _numeric_array(height)
                 if height.dtype.kind == "O":
                     height = height.astype(float)
@@ -1252,7 +1254,8 @@ class AdvancedMethods:
         colors=None, color=None, mode="grouped", orientation="vertical",
         label_format=None, projection=None, properties=None,
     ):
-        from .figure import _color, _COLORS, _float_dtype, _numeric_array
+        from ._charts import _bar_palette
+        from .figure import _float_dtype, _numeric_array
         from ._chart_artist import _category_format
 
         properties = {} if properties is None else properties
@@ -1309,6 +1312,14 @@ class AdvancedMethods:
             raise ValueError("bar heights must be numeric")
         if mode == "percent_stacked" and (values < 0).any():
             raise ValueError("percent_stacked bars require nonnegative values")
+        names = (
+            [label]
+            if isinstance(label, str)
+            else list(label) if label is not None else [None] * len(values)
+        )
+        palette = _bar_palette(len(values), self.figure._next_series, color, colors)
+        if len(names) != len(values):
+            raise ValueError("bar() expects one label per series")
         state = self.figure.get_settings()
         cfg = projection if projection is not None else copy.deepcopy(self._config(state))
         axis = "bottom_x" if orientation == "vertical" else "left_y"
@@ -1385,27 +1396,12 @@ class AdvancedMethods:
             bar_gap=2.0,
         )
         specs = []
-        names = (
-            [label]
-            if isinstance(label, str)
-            else list(label) if label is not None else [None] * len(values)
-        )
-        palette = (
-            list(colors)
-            if colors is not None
-            else [
-                color or _COLORS[(self.figure._next_series + i) % len(_COLORS)]
-                for i in range(len(values))
-            ]
-        )
-        if len(names) != len(values) or len(palette) != len(values):
-            raise ValueError("label/colors must match series count")
         for i, row in enumerate(values):
             sid = f"series_{self.figure._next_series+i}"
             s = template("category_bars")
             s.update(series_id=sid, x_column=sid + "/x", y_column=sid + "/y")
             b = s["render_type"]["CategoryBars"]
-            b["color"] = _color(palette[i])
+            b["color"] = palette[i]
             if label_format is not None:
                 b["label_format"] = label_format
             _style_update(b["style"], style_patch)

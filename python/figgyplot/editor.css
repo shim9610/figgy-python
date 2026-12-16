@@ -18,6 +18,7 @@
 /* Shared chart-first interaction layout for the browser host. */
 .figgy-webgpu .figgy-toolbar { background: white; padding: 8px; gap: 6px; }
 .figgy-webgpu .figgy-toolbar strong { color: #1e5ba6; font-size: 19px; margin-right: 12px; }
+.figgy-webgpu .figgy-export-controls { display: inline-flex; gap: 4px; align-items: center; }
 .figgy-webgpu .figgy-toolbar button:has(svg) { border-color: transparent; background: transparent; width: 36px; height: 36px; padding: 7px; }
 .figgy-webgpu .figgy-toolbar button:hover, .figgy-webgpu .figgy-toolbar button[aria-pressed=true] { background: #ddeafa; }
 .figgy-webgpu svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

@@ -7,6 +7,27 @@ import figgyplot as fg
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_matplotlib_feedback_histogram_opacity_and_public_errors(backend):
+    with fg.Figure(backend=backend, style='paper') as fig:
+        ax = fig.axes[0]
+        with pytest.raises(ValueError, match=r'hist\(\) alpha'):
+            ax.hist([0, 1, 2], alpha=1.5)
+        with pytest.raises(TypeError, match=r'hist\(\).*histtype'):
+            ax.hist([0, 1, 2], histtype='step')
+        with pytest.raises(ValueError, match=r'bar\(\).*one named color'):
+            ax.bar(list('abc'), [1, 2, 3], color=['C0', 'C1', 'C2'])
+        with pytest.raises(ValueError, match=r'bar\(\).*per series'):
+            ax.bar(list('abc'), [1, 2, 3], colors=['C0', 'C1', 'C2'])
+        with pytest.raises(TypeError, match=r'pie\(\).*label_format'):
+            ax.pie([1, 2, 3], labels=list('abc'), autopct='%1.0f%%')
+        assert not fig.get_settings()['series']
+        ax.hist([0, 1, 2], alpha=0.7, edgecolor='none')
+        bar = fig.get_settings()['series'][0]['render_type']['Histogram']['bar']
+        assert bar['fill_color']['a'] == pytest.approx(0.7)
+        assert bar['border_color']['a'] == 0
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
 @pytest.mark.parametrize('chart,x,y,expected_x,expected_y', [
     ('scatter', [7], [35], [6.23, 7.77], [31.15, 38.85]),
     ('plot', [2, 3, 4], [-35, -35, -35], [1.9, 4.1], [-38.85, -31.15]),

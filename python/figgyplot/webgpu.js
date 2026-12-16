@@ -1392,8 +1392,19 @@ export function render({model,el}) {
     if(!kind&&local.series.some(s=>s.render_type.RangeLinks)){replayEdit('layout');return;}
     enqueue(async()=>{if(kind){const doc=JSON.parse(chart.getDocumentJson());doc.decorations.data_area=null;chart.setDocumentJson(JSON.stringify(doc),local.config.chart_area.width,local.config.chart_area.height);}else{chart.fitLayout();if(needsRadiusLabels())await chart.fit_host_radial_labels();}dirty=true;commit();});
   });
-  const exportFormat=document.createElement('select');exportFormat.dataset.exportFormat='';exportFormat.setAttribute('aria-label','Export format');exportFormat.innerHTML=['png','svg','pdf'].map(n=>`<option value="${n}">${n.toUpperCase()}</option>`).join('');toolbar.append(exportFormat);
+  const exportFormat=document.createElement('select');
+  exportFormat.dataset.exportFormat='';
+  exportFormat.setAttribute('aria-label','Export format');
+  for(const format of ['png','svg','pdf'])exportFormat.add(new Option(format.toUpperCase(),format));
+  const exportScale=document.createElement('select');
+  exportScale.setAttribute('aria-label','Export resolution scale');
+  exportScale.title='Export resolution scale';
+  for(const scale of [1,2,3])exportScale.add(new Option(`${scale}×`,String(scale)));
   const saveButton=root.querySelector('[data-save]');
+  const saveOptions=document.createElement('div');
+  saveOptions.className='figgy-export-controls';
+  saveButton.before(saveOptions);
+  saveOptions.append(saveButton,exportFormat,exportScale);
   exportFormat.addEventListener('change',()=>{
     const label=`Save ${exportFormat.value.toUpperCase()}`;
     saveButton.title=label;
@@ -1402,7 +1413,7 @@ export function render({model,el}) {
   saveButton.addEventListener('click',async()=>{
     const format=exportFormat.value;
     try{
-      const data=await exporting(1,format);
+      const data=await exporting(Number(exportScale.value),format);
       const type={png:'image/png',svg:'image/svg+xml',pdf:'application/pdf'}[format];
       const url=URL.createObjectURL(new Blob([data],{type}));
       const link=document.createElement('a');

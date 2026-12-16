@@ -220,6 +220,9 @@ def _restore_series(body,original,call):
             body['line']['fill_color']['a']=original['line']['fill_color']['a']
     if name=='contourf' and 'linewidth' not in e:
         _copy_path(body,original,('contour','line','line_width'))
+    if name in ('hist', 'stairs') and 'alpha' in protected:
+        for key in ('fill_color', 'border_color'):
+            _copy_path(body, original, ('bar', key, 'a'))
 
 
 def series(fig,document,spec,panel_id):

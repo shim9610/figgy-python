@@ -60,6 +60,18 @@ belong to the parent panel; subplot annotations are rejected.
 
 ## Supported subset and extensions
 
+- The default series color cycle advances across the figure, including across
+  subplots. Pass explicit colors such as `color="C0"` to match colors by panel.
+- Histogram bars accept `alpha` and `edgecolor`. In `bar()`, `color` applies
+  to the whole call and `colors` takes one entry per input series. Edit single
+  bars through `ax.chart.cell(category_id, series_id).set_color(...)`.
+- For regular grid data, use `imshow()` or `contourf()`. For logarithmic plots,
+  use `plot()` and set the scale with `set_xscale("log")` or
+  `set_yscale("log")`.
+- `tight_layout()` fits the margins inside each panel for its decorations.
+  Use `Figure.set_layout(..., gap=...)` to control the grid gutters. Category bar
+  labels use automatic placement, which can put a label inside a tall bar.
+  Hide value labels with `ax.chart.set_value_labels(position="none")`.
 - Tuple, partial and descending Cartesian limits are accepted. Boxplots and radar
   accept an explicit increasing value range. Categorical bars use the renderer's
   automatic range and reject manual limits with `NotImplementedError`; pie/donut

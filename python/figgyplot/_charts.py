@@ -41,6 +41,41 @@ class BoundedArtist:
         return self
 
 
+def _histogram_alpha(value, method):
+    if value is None:
+        return None
+    try:
+        alpha = float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f'{method}() alpha must be between 0 and 1') from error
+    if not 0 <= alpha <= 1:
+        raise ValueError(f'{method}() alpha must be between 0 and 1')
+    return alpha
+
+
+def _bar_palette(count, index, color, colors):
+    from .figure import _color, _COLORS
+
+    if colors is not None:
+        palette = list(colors) if not isinstance(colors, str) else []
+        if len(palette) != count:
+            raise ValueError(
+                f"bar() expects one entry in colors= per series ({count} here). "
+                "To color individual bars, edit the chart's cells."
+            )
+        return [_color(value) for value in palette]
+    if color is not None:
+        try:
+            shared = _color(color)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "bar() expects one named color or RGB(A) tuple in color=. "
+                "Use colors= for series colors or edit the chart's cells for individual bars."
+            ) from error
+        return [shared] * count
+    return [_color(_COLORS[(index + i) % len(_COLORS)]) for i in range(count)]
+
+
 class ChartMethods:
     def _bounded(self, kind, categories, series, **properties):
         from .figure import _text, _merge
@@ -89,7 +124,6 @@ class ChartMethods:
         ``None`` means missing; zero is a real value. Modes are grouped, stacked,
         percent_stacked. Renderer materials and decoration layout are SSOT fields.
         """
-        from .figure import _color, _COLORS
         from ._chart_artist import _category_format
         labels = list(x)
         values = np.asarray(height, dtype=object)
@@ -104,12 +138,12 @@ class ChartMethods:
             raise ValueError('unsupported bar orientation or mode')
         n = values.shape[0]
         names = [str(label)] if isinstance(label, str) else list(label) if label is not None else [f'Series {i+1}' for i in range(n)]
-        palette = list(colors) if colors is not None else [_COLORS[i % len(_COLORS)] if color is None else color for i in range(n)]
-        if len(names) != n or len(palette) != n:
-            raise ValueError('labels and colors must match the number of series')
+        palette = _bar_palette(n, 0, color, colors)
+        if len(names) != n:
+            raise ValueError('bar() expects one label per series')
         categories = [dict(id=f'category_{i}', label=_chart_text.category_label(v)) for i, v in enumerate(labels)]
         series = [dict(id=f'series_{i}', label=names[i], values=[None if v is None else float(v) for v in row],
-                       color=_color(palette[i]), style=None) for i, row in enumerate(values)]
+                       color=palette[i], style=None) for i, row in enumerate(values)]
         if label_format is not None:
             properties['label_format'] = _category_format(label_format)
         elif mode == 'percent_stacked':
@@ -241,7 +275,7 @@ class ChartMethods:
 
     @_style_runtime.styled
     def stairs(self, values, edges, *, orientation='vertical', color=None, edgecolor='black',
-               linewidth=0.5, baseline=0, gap=1, width=1, label=None, id=None):
+               linewidth=0.5, baseline=0, gap=1, width=1, label=None, id=None, alpha=None):
         """Render pre-binned histogram bars; one more edge than values."""
         from .figure import _array, _color, _COLORS
         counts, edges = _array(values), _array(edges)
@@ -251,15 +285,27 @@ class ChartMethods:
             raise ValueError('orientation must be vertical or horizontal')
         if not all(math.isfinite(float(v)) for v in (linewidth, baseline, gap, width)) or linewidth < 0 or gap < 0 or not 0 < width <= 1:
             raise ValueError('invalid histogram style')
-        style = {'Histogram': {'bar': dict(fill_color=_color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)]),
-                 border_color=_color(edgecolor), border_width=float(linewidth)*self.figure.dpi/72,
+        fill = _color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)])
+        border = _color(edgecolor)
+        alpha = _histogram_alpha(alpha, 'stairs')
+        if alpha is not None:
+            fill['a'] *= alpha
+            border['a'] *= alpha
+        style = {'Histogram': {'bar': dict(fill_color=fill,
+                 border_color=border, border_width=float(linewidth)*self.figure.dpi/72,
                  baseline=float(baseline), gap_px=float(gap), width_ratio=float(width), orientation=orientation.title())}}
         return self._add(edges if orientation=='vertical' else counts, counts if orientation=='vertical' else edges, style, label, id)
 
     @_style_runtime.styled
-    def hist(self, x, bins=10, *, range=None, weights=None, density=False, **kwargs):
+    def hist(self, x, bins=10, *, range=None, weights=None, density=False, alpha=None, **kwargs):
         """Bin one finite sample vector with NumPy; return counts, edges, artist."""
         from .figure import _array
+        alpha = _histogram_alpha(alpha, 'hist')
+        from inspect import signature
+        supported = signature(self.stairs).parameters.keys() - {'values', 'edges'}
+        unsupported = kwargs.keys() - supported
+        if unsupported:
+            raise TypeError(f"hist() does not support {', '.join(sorted(unsupported))}")
         x = _array(x)
         if not x.size or not np.isfinite(x).all():
             raise ValueError('hist needs nonempty finite samples')
@@ -267,7 +313,7 @@ class ChartMethods:
         if weights is not None and (weights.size != x.size or not np.isfinite(weights).all()):
             raise ValueError('weights must be finite and match samples')
         counts, edges = np.histogram(x, bins=bins, range=range, weights=weights, density=density)
-        return counts, edges, self.stairs(counts, edges, **kwargs)
+        return counts, edges, self.stairs(counts, edges, alpha=alpha, **kwargs)
 
     @_style_runtime.styled
     def contour(self, *args, levels=7, color='black', linewidth=1, cmap='viridis',

@@ -5,7 +5,10 @@
 Explore lines, scatter, errorbars, histograms, heatmaps, contours, polar and radar
 plots, categorical bars, boxplots, pies and donuts in native windows or Jupyter.
 Adjust the axes, text, colors and layout, then copy executable Python to reuse
-the result across datasets. Export the edited chart to PNG, SVG or PDF.
+the result across datasets. Export the edited chart to PNG, SVG or PDF. SVG and
+PDF embed the chart's data as raster images and draw axes and text glyph outlines
+as vectors. Use `fig.savefig("chart.pdf", scale=2)` or
+`fig.savefig("chart.pdf", dpi=300)` to increase raster resolution at the same page size.
 
 [Examples](https://github.com/shim9610/figgy-python/tree/main/examples) ·
 [Documentation](https://github.com/shim9610/figgy-python/tree/main/docs) ·
@@ -103,10 +106,10 @@ is available.
 
 ```python
 import numpy as np
-import figgyplot as plt
+import figgyplot as fg
 
 x = np.linspace(0, 20, 100_000, dtype=np.float32)
-fig, ax = plt.subplots(backend="native", figsize=(8, 5), dpi=120)
+fig, ax = fg.subplots(backend="native", figsize=(8, 5), dpi=120)
 line, = ax.plot(x, np.sin(x), lw=2, label="Signal", id="signal")
 ax.set(title="Edit, copy Python, and reuse", xlabel="Time (s)", ylabel="Amplitude")
 ax.tick_params(direction="out", labelsize=10)
@@ -126,7 +129,11 @@ and `ax.title.set_fontsize(14)`. Copy Python generates public setters by default
 [API subset and limits](https://github.com/shim9610/figgy-python/blob/main/docs/MATPLOTLIB_API.md).
 Matplotlib itself is not a runtime dependency.
 
-In Jupyter, use `plt.subplots(backend="webgpu")` and display `fig.widget()`.
+Use `import figgyplot.pyplot as plt` for the stateful plotting subset.
+
+In Jupyter, use `fg.subplots(backend="webgpu")` and display `fig.widget()`.
+Choose a format and resolution scale next to the save button or use
+`await fig.savefig_async("chart.pdf", dpi=300)`.
 Selection and editing run in the notebook's browser. Both hosts expose tick
 visibility/direction, numeric notation/significant digits, rich text editing,
 axis/color logarithms and histogram-bin values. Matching opposite axes share

@@ -1863,6 +1863,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         does not imply extrusion: choose tilt/depth explicitly for a 3D view.
         ``startangle=90`` starts at the top; slices proceed clockwise.
         """
+        if 'autopct' in style:
+            raise TypeError("pie() does not support autopct=. Use label_format='percent' or 'name_percent'.")
         fig = self.figure
         fig._require_data_edit()
         if len(fig.subplots) != 1 or self.overlay_id or self._config(fig.get_settings()).get('polar'):

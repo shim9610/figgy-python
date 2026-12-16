@@ -129,7 +129,10 @@ host coverage, materials and draw modes, including the line-only Milkyway restri
   view, drag the legend or titles, and adjust text, colors, line widths and ranges.
 - **Keep the result as code.** Copy Python produces familiar calls such as
   `ax.set_title(...)` and `ax.set_xlim(...)`, plus readable patches for advanced
-  layout and styling. Save the chart as PNG, SVG or PDF.
+  layout and styling. Save the chart as PNG, SVG or PDF. SVG and PDF embed the
+  chart's data as raster images and draw axes and text glyph outlines as vectors.
+  Increase raster resolution with `fig.savefig("chart.pdf", scale=2)` or
+  `fig.savefig("chart.pdf", dpi=300)` while keeping the page size.
 - **Reuse a layout across datasets.** Apply the exported code to figures with
   matching series IDs and DPI. Their data stays independent.
 - **Work in separate windows or Jupyter.** Native figures share a GPU context;
@@ -191,10 +194,10 @@ For a source checkout, add notebook support with
 
 ```python
 import numpy as np
-import figgyplot as figgy
+import figgyplot as fg
 
 x = np.linspace(0, 20, 100_000, dtype=np.float32)
-fig, ax = figgy.subplots(backend="native", figsize=(8, 5), dpi=120)
+fig, ax = fg.subplots(backend="native", figsize=(8, 5), dpi=120)
 ax.plot(x, np.sin(x), color="#2467ad", label="Signal", id="signal")
 ax.set_title("Interactive signal", fontsize=18)
 ax.set_xlabel("Time (s)")
@@ -208,13 +211,13 @@ finally:
     fig.close()
 ```
 
-A small `figgy.pyplot` interface is also available. The API is familiar to
-matplotlib users, but does not implement the full matplotlib API.
+Use `import figgyplot.pyplot as plt` for the stateful plotting subset, including
+`plt.plot()`, `plt.savefig()` and `plt.close()`.
 
 For a shared-X comparison, construct both panels in one Figure:
 
 ```python
-fig, axes = figgy.subplots(2, 1, sharex=True, backend="native")
+fig, axes = fg.subplots(2, 1, sharex=True, backend="native")
 try:
     axes[0].plot(x, np.sin(x), label="Signal")
     axes[1].plot(x, np.cos(x), label="Reference")
@@ -335,7 +338,7 @@ Ranges, ticks and titles:
   applies safety limits; visible tick positions and label counts depend on range.
 - A tick setting the renderer cannot draw as written is replaced: a spacing that
   would draw thousands of ticks falls back to automatic spacing, and `minor_count`
-  is capped at 99. Each change is reported once as a `figgy.RenderWarning` by the next
+  is capped at 99. Each change is reported once as a `fg.RenderWarning` by the next
   native PNG/RGBA render (`render_rgba`, `to_png`, `savefig`, the PNG widget). Desktop
   windows and the browser (webgpu) backend do not report it.
 - `ax.set_title("Line 1\nLine 2", multialignment="center")` aligns the
@@ -397,7 +400,7 @@ run_events()
 
 Each window can close independently. Run window creation and event processing on
 the Python main thread. For an external main-thread loop, call
-`figgy.desktop.poll_events()` regularly. See the complete
+`fg.desktop.poll_events()` regularly. See the complete
 [multiple-window example](examples/multiple_windows.py).
 
 ## Reusable style tokens
@@ -408,21 +411,21 @@ Apply appearance without replacing the destination data, axis ranges or wording:
 fig.apply_style("paper")
 style = fig.extract_style()
 style.save("my-style.json")
-other.apply_style(figgy.StyleToken.load("my-style.json"), size_scale=1.25)
+other.apply_style(fg.StyleToken.load("my-style.json"), size_scale=1.25)
 ```
 
 Declare defaults once within a script; new Figures and later additions inherit
 them, while explicit constructor arguments take precedence:
 
 ```python
-figgy.use_style("dashboard.operations")
-fig, ax = figgy.subplots()
+fg.use_style("dashboard.operations")
+fig, ax = fg.subplots()
 ax.plot(time, latency, style_key="service-a", label="Service A")
 ax.plot([0, 10], [150, 150], style_key="warning", label="Supplied limit")
 
-with figgy.style_context("publication.nature"):
-    paper, paper_ax = figgy.subplots(figsize=(89 / 25.4, 62 / 25.4), dpi=300)
-figgy.use_style(None)
+with fg.style_context("publication.nature"):
+    paper, paper_ax = fg.subplots(figsize=(89 / 25.4, 62 / 25.4), dpi=300)
+fg.use_style(None)
 ```
 
 Twenty presets include fourteen task profiles for publication, measurement,
@@ -441,9 +444,9 @@ jupyter lab examples/interactive.ipynb
 
 ```python
 import numpy as np
-import figgyplot as figgy
+import figgyplot as fg
 
-fig, ax = figgy.subplots(backend="webgpu")
+fig, ax = fg.subplots(backend="webgpu")
 x = np.linspace(0, 20, 100_000, dtype=np.float32)
 ax.plot(x, np.sin(x), id="signal", label="Signal")
 ax.set_title("Edit in the browser")
@@ -464,6 +467,7 @@ code = fig.to_code()
 await fig.savefig_async("edited.png", dpi=240)
 ```
 
+The Jupyter toolbar groups the save button, format and resolution scale.
 Create all series before displaying the widget. Browser export is asynchronous;
 there is no silent fallback when WebGPU is unavailable. An explicit kernel PNG
 fallback is available when a native kernel GPU exists. See
@@ -503,7 +507,7 @@ Native Cartesian arrays are uploaded to a resident GPU column pool and reused du
 Source-array mutations do not change the figure after upload. There is no
 automatic downsampling or streaming fallback; exceeding a device’s allocation
 limit raises an error. `fig.close()` releases a figure’s resources;
-`figgy.release_gpu()` releases the shared native context after all figures close.
+`fg.release_gpu()` releases the shared native context after all figures close.
 
 See the measured [Linux / Radeon 8060S results](benchmarks/LINUX_GPU_RESULTS.md)
 and [Windows results](benchmarks/WINDOWS_GPU_RESULTS.md), including methodology,
