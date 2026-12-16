@@ -1,0 +1,819 @@
+{
+  "method": "isolated workers; identical float64 arrays; completed RGBA readback at 960x600; no figgy downsampling; medians of repeated calls; PNG includes render and encoding",
+  "python": "3.12.16 (main, Oct 25 2026, 18:24:37) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "processor": "arm",
+  "cpu_affinity": null,
+  "cpu_quota": null,
+  "versions": {
+    "figgy-python": null,
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": "0.14.0",
+    "PySide6": "6.12.1",
+    "psutil": "7.2.2",
+    "fastplotlib": "0.7.0",
+    "pygfx": "0.17.0",
+    "wgpu": "0.33.0",
+    "vispy": "0.17.0"
+  },
+  "environment": {
+    "WGPU_BACKEND": null,
+    "VK_DRIVER_FILES": null,
+    "QT_QPA_PLATFORM": null,
+    "LP_NUM_THREADS": null,
+    "QT_SCALE_FACTOR": null,
+    "QT_AUTO_SCREEN_SCALE_FACTOR": null,
+    "QT_ENABLE_HIGHDPI_SCALING": null,
+    "QT_SCREEN_SCALE_FACTORS": null,
+    "WAYLAND_DISPLAY": null
+  },
+  "rows": [
+    {
+      "backend": "figgy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.036609916016459465,
+      "register_and_fit_s": 0.010624416987411678,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.09541541594080627,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.1426497489446774,
+      "redraw_samples_s": [
+        0.0009811670752242208,
+        0.0006500829476863146,
+        0.000662999926134944,
+        0.0008127500768750906,
+        0.0010350000811740756
+      ],
+      "redraw_median_s": 0.0008127500768750906,
+      "view_change_samples_s": [
+        0.0070777089567855,
+        0.005880416021682322,
+        0.005136333988048136,
+        0.005085624987259507,
+        0.005006083054468036
+      ],
+      "view_change_median_s": 0.005136333988048136,
+      "style_change_samples_s": [
+        0.0011073750210925937,
+        0.0032636671094223857,
+        0.0030420420225709677,
+        0.003146750037558377,
+        0.0028823750326409936
+      ],
+      "style_change_median_s": 0.0030420420225709677,
+      "png_s": 0.01011274999473244,
+      "png_bytes": 150225,
+      "peak_rss_mb": 101.921875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true,
+      "column_uploads_after_redraws": 2,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 1600000,
+      "known_gpu_bytes": 22213388
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.0046443329192698,
+      "register_and_fit_s": 0.001455125049687922,
+      "first_draw_s": 0.016846333048306406,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.022945791017264128,
+      "redraw_samples_s": [
+        0.012166333035565913,
+        0.012239624978974462,
+        0.012179084005765617,
+        0.01208466594107449,
+        0.011968375067226589
+      ],
+      "redraw_median_s": 0.012166333035565913,
+      "view_change_samples_s": [
+        0.011825583991594613,
+        0.01196629204787314,
+        0.011906665982678533,
+        0.011713749961927533,
+        0.011931959073990583
+      ],
+      "view_change_median_s": 0.011906665982678533,
+      "style_change_samples_s": [
+        0.011653791996650398,
+        0.011628584004938602,
+        0.011566999950446188,
+        0.011622291058301926,
+        0.011631083092652261
+      ],
+      "style_change_median_s": 0.011628584004938602,
+      "png_s": 0.020109625067561865,
+      "png_bytes": 62929,
+      "peak_rss_mb": 80.625,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "fastplotlib",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.1441377910086885,
+      "register_and_fit_s": 0.003646833007223904,
+      "adapter": {
+        "vendor": "",
+        "architecture": "",
+        "device": "Apple M4",
+        "description": "",
+        "stackgroup_min_size": 4,
+        "stackgroup_max_size": 128,
+        "vendor_id": 0,
+        "device_id": 0,
+        "adapter_type": "IntegratedGPU",
+        "backend_type": "Metal"
+      },
+      "renderer_pixel_scale": 1.0,
+      "postprocess_antialias": "none",
+      "gpu_coordinate_dtype": "float32 (fastplotlib conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "offscreen canvas force_draw + completed GPU readback",
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.5232424580026418,
+      "first_frame_total_s": 0.6710270820185542,
+      "redraw_samples_s": [
+        0.0052328340243548155,
+        0.004113042028620839,
+        0.004130625049583614,
+        0.00417783297598362,
+        0.004120207973755896
+      ],
+      "redraw_median_s": 0.004130625049583614,
+      "view_change_samples_s": [
+        0.004353541065938771,
+        0.004330334020778537,
+        0.002668458968400955,
+        0.002692374982871115,
+        0.0026230840012431145
+      ],
+      "view_change_median_s": 0.002692374982871115,
+      "style_change_samples_s": [
+        0.0024001250276342034,
+        0.0024005420273169875,
+        0.002375582931563258,
+        0.0025367080233991146,
+        0.0024950000224635005
+      ],
+      "style_change_median_s": 0.0024005420273169875,
+      "png_s": 0.010741917067207396,
+      "png_bytes": 22860,
+      "peak_rss_mb": 165.71875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "vispy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.15767920901998878,
+      "canvas_logical_size": [
+        960,
+        600
+      ],
+      "canvas_physical_size": [
+        960.0,
+        600.0
+      ],
+      "canvas_pixel_scale": 1.0,
+      "register_and_fit_s": 0.0034442079486325383,
+      "adapter": {
+        "vendor": "Apple",
+        "renderer": "Apple M4",
+        "version": "2.1 Metal - 91.7"
+      },
+      "gpu_coordinate_dtype": "float32 (timed conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "SceneCanvas.render: draw to framebuffer + RGBA readback",
+      "line_method": "gl",
+      "antialias": 1.0,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.3106430000625551,
+      "first_frame_total_s": 0.4717664170311764,
+      "redraw_samples_s": [
+        0.004404791980050504,
+        0.003393000108189881,
+        0.0033178330631926656,
+        0.0028130419086664915,
+        0.0027267090044915676
+      ],
+      "redraw_median_s": 0.0033178330631926656,
+      "view_change_samples_s": [
+        0.0059501249343156815,
+        0.00465133402030915,
+        0.0042623330373317,
+        0.0041498750215396285,
+        0.004004624905064702
+      ],
+      "view_change_median_s": 0.0042623330373317,
+      "style_change_samples_s": [
+        0.004967625020071864,
+        0.004532249993644655,
+        0.004341791965998709,
+        0.004508833051659167,
+        0.004326583002693951
+      ],
+      "style_change_median_s": 0.004508833051659167,
+      "png_s": 0.015323749976232648,
+      "png_bytes": 393445,
+      "peak_rss_mb": 217.890625,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.03704358299728483,
+      "register_and_fit_s": 0.02066066605038941,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.06437975005246699,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.12208399910014123,
+      "redraw_samples_s": [
+        0.003076207940466702,
+        0.0006077090511098504,
+        0.0005758330225944519,
+        0.0005527499597519636,
+        0.0005447919247671962
+      ],
+      "redraw_median_s": 0.0005758330225944519,
+      "view_change_samples_s": [
+        0.021405416075140238,
+        0.020203833933919668,
+        0.020437874947674572,
+        0.019442708930000663,
+        0.021558124921284616
+      ],
+      "view_change_median_s": 0.020437874947674572,
+      "style_change_samples_s": [
+        0.0012206670362502337,
+        0.017416832968592644,
+        0.020427624927833676,
+        0.018179374979808927,
+        0.01835912500973791
+      ],
+      "style_change_median_s": 0.018179374979808927,
+      "png_s": 0.008729750057682395,
+      "png_bytes": 124983,
+      "peak_rss_mb": 130.828125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true,
+      "column_uploads_after_redraws": 2,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 16000000,
+      "known_gpu_bytes": 30601996
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.004728915984742343,
+      "register_and_fit_s": 0.008912791963666677,
+      "first_draw_s": 0.0839402920100838,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.09758199995849282,
+      "redraw_samples_s": [
+        0.07755491707939655,
+        0.07741062506102026,
+        0.07802154100500047,
+        0.07831529201939702,
+        0.07723954203538597
+      ],
+      "redraw_median_s": 0.07755491707939655,
+      "view_change_samples_s": [
+        0.07759108301252127,
+        0.07757325004786253,
+        0.07649279199540615,
+        0.07661183306481689,
+        0.07721579202916473
+      ],
+      "view_change_median_s": 0.07721579202916473,
+      "style_change_samples_s": [
+        0.07627691596280783,
+        0.07674024999141693,
+        0.07717850001063198,
+        0.07639758300501853,
+        0.0769265410490334
+      ],
+      "style_change_median_s": 0.07674024999141693,
+      "png_s": 0.08499304100405425,
+      "png_bytes": 52940,
+      "peak_rss_mb": 146.359375,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "fastplotlib",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.1435930000152439,
+      "register_and_fit_s": 0.023284457973204553,
+      "adapter": {
+        "vendor": "",
+        "architecture": "",
+        "device": "Apple M4",
+        "description": "",
+        "stackgroup_min_size": 4,
+        "stackgroup_max_size": 128,
+        "vendor_id": 0,
+        "device_id": 0,
+        "adapter_type": "IntegratedGPU",
+        "backend_type": "Metal"
+      },
+      "renderer_pixel_scale": 1.0,
+      "postprocess_antialias": "none",
+      "gpu_coordinate_dtype": "float32 (fastplotlib conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "offscreen canvas force_draw + completed GPU readback",
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.43061341694556177,
+      "first_frame_total_s": 0.5974908749340102,
+      "redraw_samples_s": [
+        0.012682250002399087,
+        0.010244166944175959,
+        0.010117167024873197,
+        0.010097290971316397,
+        0.009998958907090127
+      ],
+      "redraw_median_s": 0.010117167024873197,
+      "view_change_samples_s": [
+        0.010482541983947158,
+        0.010327249998226762,
+        0.010202833102084696,
+        0.010433707968331873,
+        0.010230208979919553
+      ],
+      "view_change_median_s": 0.010327249998226762,
+      "style_change_samples_s": [
+        0.010051125078462064,
+        0.010095334029756486,
+        0.010121250059455633,
+        0.010084750014357269,
+        0.010015874984674156
+      ],
+      "style_change_median_s": 0.010084750014357269,
+      "png_s": 0.018242084071971476,
+      "png_bytes": 21464,
+      "peak_rss_mb": 249.796875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "vispy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.14625954208895564,
+      "canvas_logical_size": [
+        960,
+        600
+      ],
+      "canvas_physical_size": [
+        960.0,
+        600.0
+      ],
+      "canvas_pixel_scale": 1.0,
+      "register_and_fit_s": 0.025573124992661178,
+      "adapter": {
+        "vendor": "Apple",
+        "renderer": "Apple M4",
+        "version": "2.1 Metal - 91.7"
+      },
+      "gpu_coordinate_dtype": "float32 (timed conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "SceneCanvas.render: draw to framebuffer + RGBA readback",
+      "line_method": "gl",
+      "antialias": 1.0,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.24305966694373637,
+      "first_frame_total_s": 0.4148923340253532,
+      "redraw_samples_s": [
+        0.009744332986883819,
+        0.008494624984450638,
+        0.008077540900558233,
+        0.008414709009230137,
+        0.008503166027367115
+      ],
+      "redraw_median_s": 0.008494624984450638,
+      "view_change_samples_s": [
+        0.011756291962228715,
+        0.011509250034578145,
+        0.009682292002253234,
+        0.009340958902612329,
+        0.011289209011010826
+      ],
+      "view_change_median_s": 0.011289209011010826,
+      "style_change_samples_s": [
+        0.030913333990611136,
+        0.02789249992929399,
+        0.02826595795340836,
+        0.027371041011065245,
+        0.02841366606298834
+      ],
+      "style_change_median_s": 0.02826595795340836,
+      "png_s": 0.02384654199704528,
+      "png_bytes": 374569,
+      "peak_rss_mb": 431.53125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.036960249999538064,
+      "register_and_fit_s": 0.06752458296250552,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.43413449998479337,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.538619332946837,
+      "redraw_samples_s": [
+        0.00829154101666063,
+        0.0008427079301327467,
+        0.0006617499748244882,
+        0.0005836250493302941,
+        0.0005617920542135835
+      ],
+      "redraw_median_s": 0.0006617499748244882,
+      "view_change_samples_s": [
+        0.08578341698739678,
+        0.08416904206387699,
+        0.08362879196647555,
+        0.08599991700612009,
+        0.08359824994113296
+      ],
+      "view_change_median_s": 0.08416904206387699,
+      "style_change_samples_s": [
+        0.0011428339639678597,
+        0.08185912505723536,
+        0.08349158300552517,
+        0.09365479100961238,
+        0.09726958407554775
+      ],
+      "style_change_median_s": 0.08349158300552517,
+      "png_s": 0.008023499976843596,
+      "png_bytes": 114325,
+      "peak_rss_mb": 270.015625,
+      "data_visible_after_edits": true,
+      "style_render_validated": true,
+      "column_uploads_after_redraws": 2,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 80000000,
+      "known_gpu_bytes": 93824780
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.0047767499927431345,
+      "register_and_fit_s": 0.042194167035631835,
+      "first_draw_s": 0.374901375034824,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.421872292063199,
+      "redraw_samples_s": [
+        0.36875491705723107,
+        0.3675512080080807,
+        0.364563166978769,
+        0.3663432910107076,
+        0.38403633306734264
+      ],
+      "redraw_median_s": 0.3675512080080807,
+      "view_change_samples_s": [
+        0.36941820790525526,
+        0.36692679091356695,
+        0.36544641701038927,
+        0.3635310420067981,
+        0.3636460000416264
+      ],
+      "view_change_median_s": 0.36544641701038927,
+      "style_change_samples_s": [
+        0.36454079195391387,
+        0.3630387079901993,
+        0.36071333300787956,
+        0.35865554097108543,
+        0.3656191249610856
+      ],
+      "style_change_median_s": 0.3630387079901993,
+      "png_s": 0.3727845420362428,
+      "png_bytes": 47881,
+      "peak_rss_mb": 452.9375,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "fastplotlib",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.14144175010733306,
+      "register_and_fit_s": 0.10929058399051428,
+      "adapter": {
+        "vendor": "",
+        "architecture": "",
+        "device": "Apple M4",
+        "description": "",
+        "stackgroup_min_size": 4,
+        "stackgroup_max_size": 128,
+        "vendor_id": 0,
+        "device_id": 0,
+        "adapter_type": "IntegratedGPU",
+        "backend_type": "Metal"
+      },
+      "renderer_pixel_scale": 1.0,
+      "postprocess_antialias": "none",
+      "gpu_coordinate_dtype": "float32 (fastplotlib conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "offscreen canvas force_draw + completed GPU readback",
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.611829667002894,
+      "first_frame_total_s": 0.8625620011007413,
+      "redraw_samples_s": [
+        0.049258084036409855,
+        0.03912987501826137,
+        0.039101457921788096,
+        0.04053175006993115,
+        0.03894241596572101
+      ],
+      "redraw_median_s": 0.03912987501826137,
+      "view_change_samples_s": [
+        0.03919229202438146,
+        0.040812999941408634,
+        0.04214908403810114,
+        0.040784416953101754,
+        0.05280929210130125
+      ],
+      "view_change_median_s": 0.040812999941408634,
+      "style_change_samples_s": [
+        0.04047925001941621,
+        0.04061516700312495,
+        0.04033716698177159,
+        0.03892595798242837,
+        0.038773708045482635
+      ],
+      "style_change_median_s": 0.04033716698177159,
+      "png_s": 0.04867395805194974,
+      "png_bytes": 21314,
+      "peak_rss_mb": 628.5625,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "vispy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.1411605830071494,
+      "canvas_logical_size": [
+        960,
+        600
+      ],
+      "canvas_physical_size": [
+        960.0,
+        600.0
+      ],
+      "canvas_pixel_scale": 1.0,
+      "register_and_fit_s": 0.1252660839818418,
+      "adapter": {
+        "vendor": "Apple",
+        "renderer": "Apple M4",
+        "version": "2.1 Metal - 91.7"
+      },
+      "gpu_coordinate_dtype": "float32 (timed conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "SceneCanvas.render: draw to framebuffer + RGBA readback",
+      "line_method": "gl",
+      "antialias": 1.0,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.4026441250462085,
+      "first_frame_total_s": 0.6690707920351997,
+      "redraw_samples_s": [
+        0.04037720907945186,
+        0.04526691709179431,
+        0.03814225003588945,
+        0.04033366602379829,
+        0.03717362496536225
+      ],
+      "redraw_median_s": 0.04033366602379829,
+      "view_change_samples_s": [
+        0.04316875000949949,
+        0.036719084018841386,
+        0.04101833305321634,
+        0.04033533297479153,
+        0.03636829205788672
+      ],
+      "view_change_median_s": 0.04033533297479153,
+      "style_change_samples_s": [
+        0.1518591670319438,
+        0.15330674999859184,
+        0.13380087504629046,
+        0.13785058294888586,
+        0.12545116699766368
+      ],
+      "style_change_median_s": 0.13785058294888586,
+      "png_s": 0.04819841601420194,
+      "png_bytes": 356071,
+      "peak_rss_mb": 1431.203125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    }
+  ],
+  "reference_plot_areas_px": {
+    "scatter": [
+      115.0,
+      62.0,
+      815.0,
+      453.0
+    ]
+  },
+  "reference_colorbar_areas_px": {}
+}
