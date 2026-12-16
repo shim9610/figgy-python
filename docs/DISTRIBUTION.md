@@ -8,9 +8,9 @@ pip install 'figgyplot[notebook]'
 ```
 
 ```python
-import figgyplot as plt
+import figgyplot as fg
 # A matplotlib-like subset is also available:
-import figgyplot.pyplot as pyplot
+import figgyplot.pyplot as plt
 ```
 
 Version 0.3.0 is published (registry and sdist checked 2026-10-20); it uses

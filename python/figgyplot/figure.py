@@ -1539,6 +1539,9 @@ class Figure(FigureMethods):
                 from .desktop import poll_events
                 poll_events()
             self._native = None
+            pyplot = sys.modules.get(f'{__package__}.pyplot')
+            if pyplot is not None:
+                pyplot._figures.pop(id(self), None)
             if self.backend == "native":
                 from ._native import collect_gpu
                 collect_gpu()

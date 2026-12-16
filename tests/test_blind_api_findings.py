@@ -7,6 +7,42 @@ import figgyplot as fg
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_pyplot_closes_managed_figures_and_restores_current(backend):
+    import figgyplot.pyplot as plt
+
+    plt.close('all')
+    with fg.Figure(backend=backend) as unmanaged:
+        try:
+            first = plt.figure(backend=backend)
+            second, ax = plt.subplots(backend=backend)
+            third = plt.figure(backend=backend)
+            assert plt.gcf() is third
+            with pytest.raises(TypeError, match=r"close\(\) accepts a Figure, None or 'all'"):
+                plt.close(1)
+            with pytest.raises(TypeError, match=r"close\(\) accepts a Figure, None or 'all'"):
+                plt.close('third')
+            plt.close(first)
+            assert plt.gcf() is third
+            third.close()
+            assert plt.gcf() is second
+            assert plt.gca() is ax
+            plt.close()
+            with pytest.raises(RuntimeError, match='Figure is closed'):
+                second.get_settings()
+            remaining = [plt.figure(backend=backend), plt.subplots(backend=backend)[0]]
+            plt.close('all')
+            for fig in remaining:
+                with pytest.raises(RuntimeError, match='Figure is closed'):
+                    fig.get_settings()
+            assert unmanaged.get_settings()
+            assert not plt._figures
+            plt.close()
+            assert not plt._figures
+        finally:
+            plt.close('all')
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_matplotlib_feedback_histogram_opacity_and_public_errors(backend):
     with fg.Figure(backend=backend, style='paper') as fig:
         ax = fig.axes[0]
@@ -25,6 +61,19 @@ def test_matplotlib_feedback_histogram_opacity_and_public_errors(backend):
         bar = fig.get_settings()['series'][0]['render_type']['Histogram']['bar']
         assert bar['fill_color']['a'] == pytest.approx(0.7)
         assert bar['border_color']['a'] == 0
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_histogram_gap_default_and_explicit_options(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.hist([0, 1, 2])
+        ax.hist([0, 1, 2], gap=2)
+        ax.stairs([2, 1], [0, 1, 2])
+        assert [
+            spec['render_type']['Histogram']['bar']['gap_px']
+            for spec in fig.get_settings()['series']
+        ] == [0, 2, 1]
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])

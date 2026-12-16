@@ -103,11 +103,10 @@ KINDS = [
 ]
 
 
-def test_pyplot_imshow_rgb_adds_an_image_to_the_current_axes(monkeypatch):
+def test_pyplot_imshow_rgb_adds_an_image_to_the_current_axes():
     from figgyplot import pyplot as plt
 
-    with fg.Figure(backend="webgpu") as fig:
-        monkeypatch.setattr(plt, "_current", fig)
+    with plt.figure(backend="webgpu") as fig:
         image = np.array([[[255, 0, 0], [0, 255, 0]]], dtype=np.uint8)
         artist = plt.imshow_rgb(image, id="rgb")
         assert artist.id == "rgb"

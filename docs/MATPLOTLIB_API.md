@@ -60,6 +60,10 @@ belong to the parent panel; subplot annotations are rejected.
 
 ## Supported subset and extensions
 
+Use `import figgyplot.pyplot as plt` for stateful calls such as `plot()`,
+`subplots()`, `savefig()` and `close("all")`. The latter closes figures
+created by pyplot.
+
 - The default series color cycle advances across the figure, including across
   subplots. Pass explicit colors such as `color="C0"` to match colors by panel.
 - Histogram bars accept `alpha` and `edgecolor`. In `bar()`, `color` applies

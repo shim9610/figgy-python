@@ -61,7 +61,7 @@ def _bar_palette(count, index, color, colors):
         if len(palette) != count:
             raise ValueError(
                 f"bar() expects one entry in colors= per series ({count} here). "
-                "To color individual bars, edit the chart's cells."
+                "Use ax.chart.cell(category_id, series_id).set_color(...) for individual bars."
             )
         return [_color(value) for value in palette]
     if color is not None:
@@ -70,7 +70,8 @@ def _bar_palette(count, index, color, colors):
         except (TypeError, ValueError) as error:
             raise ValueError(
                 "bar() expects one named color or RGB(A) tuple in color=. "
-                "Use colors= for series colors or edit the chart's cells for individual bars."
+                "Use colors= for series colors or ax.chart.cell(category_id, series_id).set_color(...) "
+                "for individual bars."
             ) from error
         return [shared] * count
     return [_color(_COLORS[(index + i) % len(_COLORS)]) for i in range(count)]
@@ -313,6 +314,7 @@ class ChartMethods:
         if weights is not None and (weights.size != x.size or not np.isfinite(weights).all()):
             raise ValueError('weights must be finite and match samples')
         counts, edges = np.histogram(x, bins=bins, range=range, weights=weights, density=density)
+        kwargs.setdefault('gap', 0)
         return counts, edges, self.stairs(counts, edges, alpha=alpha, **kwargs)
 
     @_style_runtime.styled

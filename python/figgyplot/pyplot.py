@@ -2,17 +2,18 @@
 from .figure import Figure, subplots as _subplots
 from ._style_runtime import use_style, style_context
 
-_current = None
+_figures = {}
 
 
 def figure(*args, **kwargs):
-    global _current
-    _current = Figure(*args, **kwargs)
-    return _current
+    fig = Figure(*args, **kwargs)
+    _figures[id(fig)] = fig
+    return fig
 
 
 def gcf():
-    return _current if _current is not None else figure()
+    current = next(reversed(_figures.values()), None)
+    return current if current is not None else figure()
 
 
 def gca():
@@ -20,9 +21,9 @@ def gca():
 
 
 def subplots(*args, **kwargs):
-    global _current
-    _current, ax = _subplots(*args, **kwargs)
-    return _current, ax
+    fig, ax = _subplots(*args, **kwargs)
+    _figures[id(fig)] = fig
+    return fig, ax
 
 
 def plot(*args, **kwargs): return gca().plot(*args, **kwargs)
@@ -55,11 +56,18 @@ def show(*args, **kwargs): return gcf().show(*args, **kwargs)
 
 
 def close(fig=None):
-    global _current
-    obj = gcf() if fig is None else fig
-    obj.close()
-    if obj is _current:
-        _current = None
+    """Close the current figure, a given Figure, or all figures created by pyplot."""
+    if fig is None:
+        current = next(reversed(_figures.values()), None)
+        if current is not None:
+            current.close()
+    elif isinstance(fig, Figure):
+        fig.close()
+    elif isinstance(fig, str) and fig == 'all':
+        for opened in reversed(tuple(_figures.values())):
+            opened.close()
+    else:
+        raise TypeError("close() accepts a Figure, None or 'all'")
 
 
 def quiver(*args, **kwargs): return gca().quiver(*args, **kwargs)
