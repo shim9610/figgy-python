@@ -8,7 +8,141 @@ the existing [`compare.py`](compare.py) harness. The same Mac also ran the
 published `figgyplot 0.3.0` wheel so version changes can be separated from
 hardware and operating-system differences.
 
-## Summary
+## Update 2026-12-18: renderer fix for #692 (figgy master `ef1487aa`)
+
+figgy-renderer 0.19.8 is not on crates.io yet. To check it before release,
+figgy-python [`19d591a`](https://github.com/shim9610/figgy-python/commit/19d591ad17007c839177119489e78cceda559e0a)
+(current PR #23 head) was built with this `Cargo.toml` change and no wrapper
+code changes:
+
+```toml
+renderer = { package = "figgy-renderer", version = "=0.19.7", ... }
+model = { package = "figgy-model", version = "=0.13.4", ... }
+
+[patch.crates-io]
+figgy-renderer = { git = "https://github.com/shim9610/figgy", rev = "ef1487aaacb5adb475639cf7701a1e2e3dd6f856" }
+figgy-model = { git = "https://github.com/shim9610/figgy", rev = "ef1487aaacb5adb475639cf7701a1e2e3dd6f856" }
+```
+
+`ef1487aa` is figgy master after PRs #693 and #697. The model is patched too, so
+the renderer and figgyplot share one `figgy-model`. Only the two figgy entries in
+`Cargo.lock` changed. The bundled Jupyter WASM keeps its own pinned revision,
+so this check covers the native path only. Same Mac, harness and library
+versions as below.
+
+### Summary of the update
+
+- **The 0.4.0 regression is gone for lines and scatter.** At five million
+  samples, axis edits fell from 65/114/84 ms to 49/65/65 ms (smooth line,
+  noisy line, scatter), and the first frame roughly halved.
+- **Figgy now matches or beats fastplotlib on lines** (48.8 vs 57.5 ms smooth,
+  65.0 vs 67.4 ms noisy at five million). Scatter is still behind fastplotlib
+  (65.2 vs 48.6 ms).
+- **The first pick after a draw is the one new slowdown:** 51 ms against 5 ms
+  in 0.3.0. See [First pick](#first-pick).
+- **Heatmaps did not improve.** Registration took 220 ms instead of 196 ms at
+  four million cells and the first frame 262 ms instead of 241 ms. matplotlib's
+  heatmap timings also moved by 19–51% between the two campaigns, so this
+  difference is not yet separated from run-to-run noise.
+- The full pytest suite gave 2,022 passed, 7 failed and 232 skipped, the same
+  7 failures as the crates.io 0.19.7 build. They are environment failures on
+  this Mac: three CI tests assume Ubuntu apt, four need DejaVu fonts. Most skips
+  need real Jupyter/WebGPU or X11 input.
+
+### Axis-limit edit + redraw, ef1487aa (ms)
+
+| Workload | Samples | Figgy b756066 | Figgy ef1487aa | fastplotlib | VisPy | pyqtgraph OpenGL | matplotlib default |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Smooth line | 100,000 | 6.06 | 5.58 | 3.02 | 3.58 | 7.34 | 6.17 |
+| Smooth line | 1,000,000 | 15.51 | 12.33 | 7.55 | 4.83 | 6.53 | 22.54 |
+| Smooth line | 5,000,000 | 65.41 | 48.80 | 57.52 | 7.21 | 9.28 | 95.25 |
+| Noisy line | 100,000 | 5.59 | 5.74 | 2.98 | 4.42 | 6.77 | 46.42 |
+| Noisy line | 1,000,000 | 24.80 | 14.88 | 13.58 | 5.74 | 6.70 | 86.06 |
+| Noisy line | 5,000,000 | 114.19 | 65.00 | 67.41 | 11.70 | 10.68 | 178.95 |
+| Scatter | 100,000 | 5.14 | 4.67 | 4.44 | 4.45 | — | 11.76 |
+| Scatter | 1,000,000 | 20.44 | 14.74 | 10.53 | 10.29 | — | 76.99 |
+| Scatter | 5,000,000 | 84.17 | 65.18 | 48.64 | 42.12 | — | 376.15 |
+| Heatmap | 99,856 | 4.87 | 5.04 | — | — | — | 13.40 |
+| Heatmap | 1,000,000 | 5.95 | 6.13 | — | — | — | 26.35 |
+| Heatmap | 4,000,000 | 7.77 | 8.02 | — | — | — | 67.85 |
+
+Other libraries were measured again in this run. Compared with the earlier
+campaign, their line and scatter axis-edit times moved by −9% to +14% (VisPy,
+matplotlib), 4–46% faster (pyqtgraph) and 2–24% slower (fastplotlib; 65% for
+100,000-point scatter). matplotlib heatmap edits were 19–51% slower.
+
+### First frame total, ef1487aa (ms)
+
+| Workload | Samples | Figgy b756066 | Figgy ef1487aa | fastplotlib | VisPy | pyqtgraph OpenGL | matplotlib default |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Smooth line | 1,000,000 | 136.6 | 99.3 | 570.5 | 378.8 | 240.1 | 48.1 |
+| Smooth line | 5,000,000 | 702.5 | 375.0 | 907.9 | 404.8 | 256.1 | 189.9 |
+| Noisy line | 1,000,000 | 171.8 | 112.0 | 609.4 | 374.3 | 218.9 | 108.0 |
+| Noisy line | 5,000,000 | 902.8 | 474.9 | 1021.0 | 408.3 | 281.9 | 270.7 |
+| Scatter | 1,000,000 | 122.1 | 86.9 | 594.7 | 439.6 | — | 99.5 |
+| Scatter | 5,000,000 | 538.6 | 298.8 | 862.5 | 693.5 | — | 451.7 |
+| Heatmap | 4,000,000 | 240.5 | 262.3 | — | — | — | 91.6 |
+
+Initialization without data went from about 37 ms to about 30 ms. 53 of 54
+conditions succeeded; `matplotlib-unsimplified` at five million noisy samples
+hit the same Agg `OverflowError` as before. Results:
+`results/macos-m4-ef1487aa-{line,scatter,heatmap}.{json,csv}`.
+
+### Same Mac: 0.3.0, 0.19.7 and ef1487aa
+
+[`renderer_692_check.py`](renderer_692_check.py): one float64 line of five
+million points at 960×600, one process per run, three interleaved rounds.
+Medians of the three rounds in ms. The y limits are fixed to −1.6..1.6 before
+the first draw so the pick point lies on the line; every pick hit it.
+
+| Stage | figgyplot 0.3.0 (renderer 0.17.0) | 19d591a + renderer 0.19.7 | 19d591a + ef1487aa |
+|---|---:|---:|---:|
+| y column upload | 16.5 | 25.1 | 14.1 |
+| x column upload (linspace) | 15.9 | 27.5 | 16.9 |
+| `ax.plot` total | 39.5 | 64.9 | 42.4 |
+| First figure (`subplots()`) | 17.6 | 37.1 | 33.8 |
+| First draw | 377.2 | 768.8 | 393.2 |
+| xlim edit + redraw | 65.9 | 134.0 | 68.8 |
+| First pick | 5.0 | 6.5 | 51.2 |
+| Repeat pick | 1.1 | 1.5 | 1.4 |
+
+Raw rows: `results/macos-m4-ef1487aa-versions.json`.
+
+Still slower than 0.3.0 with ef1487aa: first pick (10×), `subplots()` (1.9×),
+and within 4–7% x upload, `ax.plot`, first draw and redraw.
+
+### First pick
+
+The wrapper already picks from the last 1× render: with
+`FIGGY_PROFILE_HOST=1`, no `native_pick_prepare` was recorded, so no new view is
+built and `prepare_registered` is not called before the pick. A Metal System
+Trace of one pick after three redraws shows where the 51 ms goes:
+
+| Command buffer / encoder | GPU time |
+|---|---:|
+| `panel composite` (vertex) | 37.0 ms |
+| `panel composite` (fragment) | 14.3 ms |
+| `figgy GPU pick nearest-datum scan` | 1.1 ms |
+| `figgy ink mask` | 0.06 ms |
+
+The scissored ink mask (#697) is cheap, but the pick first submits a
+`panel composite` pass that processes every vertex of the five-million-point
+line. The ink work deferred out of the draw in #693 now runs at the first pick,
+and the scissor reduces fragment work but not vertex work. This needs a
+renderer change; the wrapper cannot avoid it.
+
+### Why VisPy and pyqtgraph stay faster on lines
+
+Figgy stores float64 as f32 hi/lo pairs, which doubles vertex data, but
+precision is not the main gap. fastplotlib converts to float32 and, like Figgy,
+expands each segment into anti-aliased geometry; Figgy now matches or beats it
+on lines. VisPy (`method='gl', antialias=False`) and pyqtgraph
+(`antialias=False`) draw plain OpenGL line strips without anti-aliasing, and
+Apple's OpenGL may clamp their 2.5 px width to 1 px. Their per-sample cost is
+much lower, so the 5–7× gap at five million samples mostly reflects drawing
+method.
+
+## Summary (b756066, 2026-12-17)
 
 - **Figgy 0.4.0 reuses an unchanged frame.** A repeated `render_rgba()` without
   edits takes about 0.6 ms at every size, and `to_png()` drops to 3–8 ms at five
