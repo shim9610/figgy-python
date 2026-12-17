@@ -70,12 +70,17 @@ def test_numeric_format_and_precision_editing_in_both_hosts(tmp_path):
         page.locator('[data-properties]').click()
         for target,key in targets:
             ObjectNavigator(page).choose(target)
+            page.evaluate(ROOT+'.flush()')
             width_before=page.evaluate('async target=>(await '+ROOT+'.decorations())[target].rect[2]',target)
             digits=page.locator('[data-property=significant_digits]')
             digits.fill('2')
-            # A Python update/comm acknowledgement must not replace a focused
-            # uncommitted form input before its normal blur/change event.
-            execute("fig.configure(config={'grid':{'show_minor_x':True}});print('updated')")
+            # Observe the Python update in the widget while the draft is still
+            # focused. Kernel execution can finish before its comm is delivered.
+            minor_ticks = not page.evaluate(ROOT + '.snapshot().config.grid.show_minor_x')
+            execute(f"fig.configure(config={{'grid':{{'show_minor_x':{minor_ticks!r}}}}})")
+            page.wait_for_function(f"value => {ROOT}.snapshot().config.grid.show_minor_x === value",
+                                   arg=minor_ticks)
+            assert digits.evaluate("input => input === document.activeElement")
             assert digits.input_value()=='2'
             digits.press('Tab');page.evaluate(ROOT+'.flush()')
             assert style(page.evaluate(ROOT+'.snapshot()'),key)['significant_digits']==2
@@ -89,6 +94,7 @@ def test_numeric_format_and_precision_editing_in_both_hosts(tmp_path):
             execute('await fig.sync()')
             state=json.loads(execute('print(json.dumps(fig.get_settings()))'))
             assert style(state,key)==native_styles[key]
+            assert state['config']['grid']['show_minor_x'] == minor_ticks
             assert not page.locator('.figgy-error').inner_text()
         execute("copy=fig.to_code(); other,bx=figgy.subplots(backend='webgpu'); bx.imshow(np.array([[0.,.3],[.6,.91475]]),id='field'); exec(copy,{'fig':other}); assert other.get_settings()['config']==fig.get_settings()['config']; other.close()")
         path=tmp_path/'browser-formatted.png'
