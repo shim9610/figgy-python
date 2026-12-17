@@ -1,0 +1,156 @@
+{
+ "measured_at": "2026-12-18 (Asia/Seoul)",
+ "method": "renderer_692_check.py on 19d591a + ef1487aa, float64 input vs the same arrays cast to float32 before timing, three interleaved rounds",
+ "rows": [
+  {
+   "label": "f64",
+   "figgyplot": "0.4.0",
+   "first_figure": 33.427916932851076,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 13.866416993550956,
+   "x_upload_linspace": 16.79741602856666,
+   "plot_total": 43.971957988105714,
+   "first_draw": 400.4162079654634,
+   "xlim_edit_redraw": 66.2829999346286,
+   "first_pick": 54.07091707456857,
+   "picked": true,
+   "repeat_pick": 1.4122499851509929,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "f32",
+   "figgyplot": "0.4.0",
+   "first_figure": 32.580167055130005,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 14.107458991929889,
+   "x_upload_linspace": 15.471166931092739,
+   "plot_total": 40.313958073966205,
+   "first_draw": 371.0758340312168,
+   "xlim_edit_redraw": 72.56929203867912,
+   "first_pick": 49.178041983395815,
+   "picked": true,
+   "repeat_pick": 1.45800004247576,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "f64",
+   "figgyplot": "0.4.0",
+   "first_figure": 32.672791043296456,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 14.220417011529207,
+   "x_upload_linspace": 16.634125029668212,
+   "plot_total": 42.49870800413191,
+   "first_draw": 387.9122920334339,
+   "xlim_edit_redraw": 66.0907089477405,
+   "first_pick": 50.169041962362826,
+   "picked": true,
+   "repeat_pick": 1.419499982148409,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "f32",
+   "figgyplot": "0.4.0",
+   "first_figure": 33.19216694217175,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 13.81375000346452,
+   "x_upload_linspace": 14.898792025633156,
+   "plot_total": 40.64058302901685,
+   "first_draw": 372.4777919705957,
+   "xlim_edit_redraw": 74.90712509024888,
+   "first_pick": 49.09566603600979,
+   "picked": true,
+   "repeat_pick": 1.3973750174045563,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "f64",
+   "figgyplot": "0.4.0",
+   "first_figure": 32.31120901182294,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 14.11487499717623,
+   "x_upload_linspace": 16.66424993891269,
+   "plot_total": 43.39575010817498,
+   "first_draw": 393.1168749695644,
+   "xlim_edit_redraw": 66.40591705217957,
+   "first_pick": 50.19712506327778,
+   "picked": true,
+   "repeat_pick": 1.4588329941034317,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "f32",
+   "figgyplot": "0.4.0",
+   "first_figure": 32.65366691630334,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 13.90362496022135,
+   "x_upload_linspace": 14.980082982219756,
+   "plot_total": 40.7908750930801,
+   "first_draw": 372.88516596890986,
+   "xlim_edit_redraw": 67.01683299615979,
+   "first_pick": 51.04879196733236,
+   "picked": true,
+   "repeat_pick": 1.4900410315021873,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  }
+ ]
+}
