@@ -2374,10 +2374,17 @@ fig.apply_settings(s)
                 assert selected in {'red', 'blue', 'pressure'}
                 # The chooser temporarily removes candidate series at the window
                 # placement. A resize must preserve both kinds of pick.
-                inputs.xdo('windowsize', inputs.wid, 880, 640)
-                inputs.pump()
-                assert inputs.info()['surface_size'] == [880, 640]
-                inputs.click_rect([*native_point(inputs.info(), logical), 0, 0])
+                size = [980, 640]  # The chart window has a 900px minimum width.
+                assert inputs.info()['surface_size'] != size
+                inputs.xdo('windowsize', inputs.wid, *size)
+                deadline = time.monotonic() + 5
+                while True:
+                    inputs.pump()
+                    resized = inputs.info()
+                    if resized['surface_size'] == size:
+                        break
+                    assert time.monotonic() < deadline, resized['surface_size']
+                inputs.click_rect([*native_point(resized, logical), 0, 0])
                 assert {c['key'] for c in inputs.info()['choice_candidates']} == {
                     'series/red', 'series/blue', 'series/pressure',
                 }
