@@ -200,6 +200,9 @@ impl FigureAccess<'_> {
         index: usize,
         request: GpuPickRequest,
     ) -> PyResult<Vec<DataHit>> {
+        // The probes below can replace the document-coordinate ink masks
+        // with masks for a temporary placement or a subset of the series.
+        self.data.pick_stamp = None;
         self.renderer
             .enable_gpu_picking_blocking(renderer::PickingOptions::new())
             .map_err(runtime)?;
@@ -269,8 +272,7 @@ impl FigureAccess<'_> {
                         .chart_mut(self.data.chart_id)
                         .and_then(|mut chart| chart.pick_data(request))
                         .map_err(runtime)?;
-                    self.renderer.wait_idle().map_err(runtime)?;
-                    let Some(pick) = pollster::block_on(ticket.resolve()).map_err(runtime)? else {
+                    let Some(pick) = ticket.resolve_blocking().map_err(runtime)? else {
                         break;
                     };
                     let mut reference = pick.to_ref();

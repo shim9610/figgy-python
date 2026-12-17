@@ -258,6 +258,8 @@ struct FigureCore {
     selection_value_readbacks: u64,
     preparation: Option<Value>,
     target: Option<RenderTarget>,
+    /// Renderer state whose ink masks were prepared at document coordinates.
+    pick_stamp: Option<renderer::ChartRenderStamp>,
     document: Option<bounded::BoundedDocument>,
     /// Warnings from the last raster preparation, and the messages not yet
     /// handed to Python. A changed list is reported once.
@@ -328,22 +330,21 @@ impl FigureAccess<'_> {
         self.renderer.wait_idle().map_err(runtime)?;
         let validation = pollster::block_on(validation.pop());
         let oom = pollster::block_on(oom.pop());
-        if let Some(error) = oom {
+        if oom.is_some() || validation.is_some() || rendered.is_err() {
             self.data.target = None;
+            self.data.pick_stamp = None;
+        }
+        if let Some(error) = oom {
             return Err(PyMemoryError::new_err(format!(
                 "render allocation failed on {}: {error}",
                 self.context.adapter_info["name"]
             )));
         }
         if let Some(error) = validation {
-            self.data.target = None;
             return Err(runtime(format!(
                 "GPU render failed on {}: {error}",
                 self.context.adapter_info["name"]
             )));
-        }
-        if rendered.is_err() {
-            self.data.target = None;
         }
         rendered
     }
@@ -529,12 +530,22 @@ impl FigureAccess<'_> {
                 }])
                 .map_err(runtime)?
         } else {
-            self.renderer
+            let prepared = self
+                .renderer
                 .prepare_registered(&mut [renderer::RegisteredChartDrawItem {
                     chart_id: self.data.chart_id,
                     view: &mut target.view,
                 }])
-                .map_err(runtime)?
+                .map_err(runtime)?;
+            // This branch prepares the registered document at 1×. Scaled
+            // exports and styled draws use separate, unregistered views.
+            self.data.pick_stamp = Some(
+                self.renderer
+                    .chart(self.data.chart_id)
+                    .map_err(runtime)?
+                    .render_stamp(),
+            );
+            prepared
         };
         let texture_view = target.texture.create_view(&Default::default());
         let mut encoder = self
@@ -1153,6 +1164,7 @@ impl FigureCore {
                 selection_value_readbacks: 0,
                 preparation: None,
                 target: None,
+                pick_stamp: None,
                 document: None,
                 render_warnings: Vec::new(),
                 pending_warnings: Vec::new(),
@@ -1475,6 +1487,14 @@ impl FigureAccess<'_> {
         {
             return Ok(());
         }
+        let keep_pick = if !series_changed && self.data.pick_stamp.is_some() {
+            let registered = self.renderer.chart(self.data.chart_id).map_err(runtime)?;
+            let mut previous = self.data.chart.config().clone();
+            previous.picked_data.clone_from(&chart.config().picked_data);
+            Some(registered.render_stamp()) == self.data.pick_stamp && &previous == chart.config()
+        } else {
+            false
+        };
         // Config and series can introduce or remove dependencies together
         // (for example, a point color map and its colorbar). Let the renderer
         // validate and commit the complete state without an invalid interim.
@@ -1487,6 +1507,15 @@ impl FigureAccess<'_> {
                 )
             })
             .map_err(invalid)?;
+        // The selection highlight is drawn separately from the ink mask.
+        if keep_pick {
+            self.data.pick_stamp = Some(
+                self.renderer
+                    .chart(self.data.chart_id)
+                    .map_err(runtime)?
+                    .render_stamp(),
+            );
+        }
         self.data.chart = chart;
         self.refresh_addresses();
         self.data.series = next.series;
@@ -2084,16 +2113,27 @@ impl FigureAccess<'_> {
             self.renderer
                 .enable_gpu_picking_blocking(renderer::PickingOptions::new())
                 .map_err(runtime)?;
-            let chart = Chart::as_given(gpu::config(self.data.figure_id, self.data.chart.config()));
-            let mut view = self
+            let stamp = self
                 .renderer
-                .create_chart_view(
-                    &chart,
-                    chart.config().chart_area.0,
-                    renderer::ViewOptions::new(),
-                )
-                .map_err(runtime)?;
-            self.prepare_pick_view(&mut view)?;
+                .chart(self.data.chart_id)
+                .map_err(runtime)?
+                .render_stamp();
+            if stamp.needs_draw_since(self.data.pick_stamp.as_ref()) {
+                let started = self.data.host_work.start();
+                let chart =
+                    Chart::as_given(gpu::config(self.data.figure_id, self.data.chart.config()));
+                let mut view = self
+                    .renderer
+                    .create_chart_view(
+                        &chart,
+                        chart.config().chart_area.0,
+                        renderer::ViewOptions::new(),
+                    )
+                    .map_err(runtime)?;
+                self.prepare_pick_view(&mut view)?;
+                self.data.pick_stamp = Some(stamp);
+                self.data.host_work.finish("native_pick_prepare", started);
+            }
             let request =
                 GpuPickRequest::new([x, y], self.data.chart.config().document_area(), 1.0, 6.0);
             let ticket = self
@@ -2101,8 +2141,7 @@ impl FigureAccess<'_> {
                 .chart_mut(self.data.chart_id)
                 .and_then(|mut chart| chart.pick_data(request))
                 .map_err(runtime)?;
-            self.renderer.wait_idle().map_err(runtime)?;
-            pollster::block_on(ticket.resolve()).map_err(runtime)
+            ticket.resolve_blocking().map_err(runtime)
         })?;
         let picked = picked.map(|p| {
             let mut reference = p.to_ref();

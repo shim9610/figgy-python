@@ -1,5 +1,6 @@
 import copy
 import io
+import json
 
 import numpy as np
 from PIL import Image
@@ -165,6 +166,56 @@ def test_log_axes_render_and_pick_in_native_coordinates(plot):
     ax.set_xscale("linear")
     ax.set_yscale("linear")
     assert ax.get_xscale() == ax.get_yscale() == "linear"
+
+
+def test_native_pick_reuses_preparation_until_document_changes(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        ax.plot([0, .25, .5, .75, 1], [0] * 5, id="signal")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(-2, 2)
+
+        def pick(x=.5, y=0):
+            left, top, width, height = json_bounds(fig, "data_area")["rect"]
+            low, high = ax.get_ylim()
+            return fig.select(left + x * width, top + (high - y) / (high - low) * height)
+
+        def preparations():
+            return fig.info["host_work"].get("native_pick_prepare", {}).get("count", 0)
+
+        fig.render_rgba()
+        assert pick() == "signal"
+        assert pick(x=.75) == "signal"  # Commit a different selected row.
+        assert pick(y=1) is None
+        assert pick() == "signal"
+        assert preparations() == 0
+
+        ax.set_ylim(-1, 3)
+        assert pick(y=1) is None  # The previous mask was at this pixel.
+        assert pick() == "signal"
+        assert preparations() == 1
+
+        ax.plot([0, .5, 1], [1, 1, 1], id="added")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(-1, 3)
+        assert pick(y=1) == "added"
+        assert preparations() == 2
+
+        # An invalid fit rolls back a series after the renderer added it.
+        temporary = dict(fig.get_settings()["series"][1], series_id="temporary")
+        with pytest.raises(ValueError, match="range must be finite and increasing"):
+            fig._native.add_series_fitted(json.dumps(temporary), None, [0, 1, 3, -1])
+        assert [s["series_id"] for s in fig.get_settings()["series"]] == ["signal", "added"]
+        assert pick(y=1) == "added"
+        assert preparations() == 3
+
+        fig.set_size_inches(6, 3)
+        assert pick() == "signal"
+        assert preparations() == 4
+        fig.render_rgba(scale=2)
+        assert pick(y=1) == "added"
+        assert preparations() == 4
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])

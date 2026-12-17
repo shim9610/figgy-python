@@ -2369,6 +2369,20 @@ fig.apply_settings(s)
                 # Selection stays available through the tree, including duplicate labels.
                 assert fig.info['column_uploads']==uploads
                 assert fig.info['rgba_readbacks']==fig.info['png_encodes']==0
+                logical = point(json.loads(fig._native.bounds_json('data_area'))['rect'])
+                selected = fig.select(*logical)
+                assert selected in {'red', 'blue', 'pressure'}
+                # The chooser temporarily removes candidate series at the window
+                # placement. A resize must preserve both kinds of pick.
+                inputs.xdo('windowsize', inputs.wid, 880, 640)
+                inputs.pump()
+                assert inputs.info()['surface_size'] == [880, 640]
+                inputs.click_rect([*native_point(inputs.info(), logical), 0, 0])
+                assert {c['key'] for c in inputs.info()['choice_candidates']} == {
+                    'series/red', 'series/blue', 'series/pressure',
+                }
+                inputs.key('Escape')
+                assert fig.select(*logical) == selected
                 assert not inputs.info()['error']
             finally:handle.close();Inputs.pump()
         return
