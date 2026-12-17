@@ -44,13 +44,22 @@ def test_multiple_figures_isolate_same_ids_picks_exports_and_close():
 
 
 def test_closed_figures_reuse_context_and_explicit_release_resets_it():
-    code = '''import gc, numpy as np, figgyplot as figgy
+    code = '''import gc, json, numpy as np, figgyplot as figgy
 assert figgy.release_gpu() is False
 fig, ax = figgy.subplots(backend="native", pool_bytes=4096)
-ax.plot(np.arange(4000, dtype=np.float32))
+ax.plot(np.linspace(0, 1, 4000, dtype=np.float32), np.zeros(4000, dtype=np.float32), id="signal")
+ax.set_xlim(0, 1)
+ax.set_ylim(-1, 1)
 assert fig.info["pool_capacity_bytes"] > 4096
 identity = fig.info["gpu_context_id"]
 prepared = fig.prepare()
+capacity = fig.info["pool_capacity_bytes"]
+x, y, w, h = json.loads(fig._native.bounds_json("data_area"))["rect"]
+# Grow the shared pool between the render and the first ink read.
+with figgy.Figure(backend="native") as second:
+    second.data.add("grow", np.ones(capacity // 8 + 1, dtype=np.float64))
+    assert second.info["pool_capacity_bytes"] > capacity
+    assert fig.select(x + w / 2, y + h / 2) == "signal"
 try: figgy.release_gpu()
 except RuntimeError as e: assert "close all" in str(e)
 else: raise AssertionError("released a live Figure")

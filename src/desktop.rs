@@ -1198,9 +1198,7 @@ impl SurfaceWindow {
             return self.frame_bounded(&mut c);
         }
         let frame_started = c.data.host_work.start();
-        c.renderer
-            .ensure_target_format(self.config.format)
-            .map_err(runtime)?;
+        c.ensure_target_format(self.config.format)?;
         let input = self.input.take_egui_input(&self.window);
         let ctx = self.ctx.clone();
         let current_pick = c.selected_data().cloned();
@@ -1437,9 +1435,7 @@ impl SurfaceWindow {
         }
         self.editor.finalize_review(c.data.revision);
         // Explicit export may temporarily select its RGBA target pipelines.
-        c.renderer
-            .ensure_target_format(self.config.format)
-            .map_err(runtime)?;
+        c.ensure_target_format(self.config.format)?;
         if previous_selection != self.selected {
             if c.data
                 .chart

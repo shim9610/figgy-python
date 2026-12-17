@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 mod range_links;
 mod review_images;
 use std::{
+    cell::Cell,
     collections::HashMap,
     sync::{Arc, Mutex},
 };
@@ -222,16 +223,48 @@ impl Number for f32 {
 /// No Python list, temporary Vec, or retained CPU copy of source data.
 struct BorrowedColumn<'a, T> {
     values: &'a [T],
+    bounds: Cell<Result<ColumnBounds, usize>>,
 }
+
+#[derive(Clone, Copy)]
+struct ColumnBounds {
+    min: f64,
+    max: f64,
+    has_infinity: bool,
+}
+
+impl Default for ColumnBounds {
+    fn default() -> Self {
+        Self {
+            min: f64::INFINITY,
+            max: f64::NEG_INFINITY,
+            has_infinity: false,
+        }
+    }
+}
+
 impl<T: Number> HiLoColumnSource for BorrowedColumn<'_, T> {
     fn len(&self) -> usize {
         self.values.len()
     }
     fn write_pairs(&self, dst: &mut ColumnPairWriter<'_>) {
-        for (i, value) in self.values.iter().enumerate() {
-            let (hi, lo) = split_f64_to_f32_pair(value.f64());
-            dst.write_pair(i, hi, lo);
+        let mut bounds = ColumnBounds::default();
+        let mut overflow = None;
+        for (index, value) in self.values.iter().enumerate() {
+            let value = value.f64();
+            let (hi, lo) = split_f64_to_f32_pair(value);
+            if value.is_finite() {
+                if !hi.is_finite() {
+                    overflow.get_or_insert(index);
+                }
+                bounds.min = bounds.min.min(value);
+                bounds.max = bounds.max.max(value);
+            } else {
+                bounds.has_infinity |= value.is_infinite();
+            }
+            dst.write_pair(index, hi, lo);
         }
+        self.bounds.set(overflow.map_or(Ok(bounds), Err));
     }
 }
 
@@ -259,7 +292,7 @@ struct FigureCore {
     preparation: Option<Value>,
     target: Option<RenderTarget>,
     /// Renderer state whose ink masks were prepared at document coordinates.
-    pick_stamp: Option<renderer::ChartRenderStamp>,
+    pick_stamp: Option<PickStamp>,
     document: Option<bounded::BoundedDocument>,
     /// Warnings from the last raster preparation, and the messages not yet
     /// handed to Python. A changed list is reported once.
@@ -276,6 +309,29 @@ struct FigureAccess<'a> {
     renderer: &'a mut Renderer,
     data: &'a mut FigureCore,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PickStamp {
+    chart: renderer::ChartRenderStamp,
+    // Deferred ink can outlive a shared pool relocation or a target format change.
+    pool_generation: u32,
+    target_generation: u64,
+}
+
+impl PickStamp {
+    fn current(
+        context: &gpu::GpuContext,
+        renderer: &Renderer,
+        chart_id: ChartId,
+    ) -> PyResult<Self> {
+        Ok(Self {
+            chart: renderer.chart(chart_id).map_err(runtime)?.render_stamp(),
+            pool_generation: renderer.pool().generation(),
+            target_generation: context.target_generation(),
+        })
+    }
+}
+
 impl<'a> FigureAccess<'a> {
     fn new(
         context: &'a gpu::GpuContext,
@@ -290,6 +346,9 @@ impl<'a> FigureAccess<'a> {
     }
     fn gpu_series(&self, series: &[SeriesConfig]) -> Vec<SeriesConfig> {
         gpu::series(self.data.figure_id, series)
+    }
+    fn ensure_target_format(&mut self, format: wgpu::TextureFormat) -> PyResult<()> {
+        self.context.ensure_target_format(self.renderer, format)
     }
 }
 impl Drop for FigureCore {
@@ -367,9 +426,7 @@ impl FigureAccess<'_> {
         if self.data.document.is_some() {
             return self.render_document(scale);
         }
-        self.renderer
-            .ensure_target_format(wgpu::TextureFormat::Rgba8Unorm)
-            .map_err(runtime)?;
+        self.ensure_target_format(wgpu::TextureFormat::Rgba8Unorm)?;
         let styled = !matches!(
             self.data.chart.config().draw_style,
             renderer::config::DrawStyle::Precise
@@ -539,12 +596,11 @@ impl FigureAccess<'_> {
                 .map_err(runtime)?;
             // This branch prepares the registered document at 1×. Scaled
             // exports and styled draws use separate, unregistered views.
-            self.data.pick_stamp = Some(
-                self.renderer
-                    .chart(self.data.chart_id)
-                    .map_err(runtime)?
-                    .render_stamp(),
-            );
+            self.data.pick_stamp = Some(PickStamp::current(
+                self.context,
+                self.renderer,
+                self.data.chart_id,
+            )?);
             prepared
         };
         let texture_view = target.texture.create_view(&Default::default());
@@ -626,27 +682,30 @@ impl FigureAccess<'_> {
         if values.is_empty() {
             return Err(invalid("data must contain at least one value"));
         }
-        let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
-        for (index, v) in values.iter().enumerate() {
-            let v = v.f64();
-            if v.is_finite() {
-                if !(v as f32).is_finite() {
-                    return Err(invalid(format!(
-                        "column {id:?} value at index {index} exceeds the f32 hi/lo representation range"
-                    )));
-                }
-                min = min.min(v);
-                max = max.max(v);
-            }
-        }
-        if !(min.is_finite() || allow_missing && values.iter().all(|v| v.f64().is_nan())) {
-            return Err(invalid("data has no finite values"));
-        }
-        let source = BorrowedColumn { values };
-        if let Err(error) = self
+        let source = BorrowedColumn {
+            values,
+            bounds: Cell::new(Ok(ColumnBounds::default())),
+        };
+        // Publish the column only after validating what the staging writer saw.
+        let result = match self
             .renderer
-            .add_hilo_column(gpu::column_id(self.data.figure_id, id), &source)
+            .begin_upsert_hilo_column(gpu::column_id(self.data.figure_id, id), &source)
         {
+            Ok(upload) => {
+                let bounds = source.bounds.get().map_err(|index| {
+                    invalid(format!(
+                        "column {id:?} value at index {index} exceeds the f32 hi/lo representation range"
+                    ))
+                })?;
+                if !(bounds.min.is_finite() || allow_missing && !bounds.has_infinity) {
+                    return Err(invalid("data has no finite values"));
+                }
+                upload.commit();
+                Ok(bounds)
+            }
+            Err(error) => Err(error),
+        };
+        let bounds = result.map_err(|error| {
             let message = format!(
                 "upload failed: column={id:?}, values={}, requested_gpu_bytes={}, pool_used_bytes={}, pool_capacity_bytes={}, adapter_column_pool_limit_bytes={}, adapter={}; {error}",
                 values.len(),
@@ -656,7 +715,7 @@ impl FigureAccess<'_> {
                 self.context.adapter_info["maximum_column_pool_bytes"],
                 self.context.adapter_info["name"]
             );
-            return Err(match error {
+            match error {
                 renderer::FiggyError::Pool(
                     renderer::AllocError::OutOfSpace { .. }
                     | renderer::AllocError::ResourceLimit { .. }
@@ -666,11 +725,11 @@ impl FigureAccess<'_> {
                 | renderer::FiggyError::GpuResourceAllocationFailed { .. }
                 | renderer::FiggyError::GpuResourceLimit { .. } => PyMemoryError::new_err(message),
                 _ => runtime(message),
-            });
-        }
+            }
+        })?;
         self.data
             .columns
-            .insert(id.to_owned(), (values.len(), min, max));
+            .insert(id.to_owned(), (values.len(), bounds.min, bounds.max));
         if T::SINGLE_PRECISION {
             self.data.single_precision.insert(id.into(), Vec::new());
         }
@@ -1184,7 +1243,7 @@ impl FigureAccess<'_> {
                     "target_format":"Rgba8Unorm", "stages":[{"scope":family, "stage":"first-frame", "phase":"Ready"}],
                     "persistent_cache_supported":false}));
             }
-            self.renderer.ensure_target_format(wgpu::TextureFormat::Rgba8Unorm).map_err(runtime)?;
+            self.ensure_target_format(wgpu::TextureFormat::Rgba8Unorm)?;
             let device = self.renderer.device().clone();
             let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
             let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -1488,10 +1547,10 @@ impl FigureAccess<'_> {
             return Ok(());
         }
         let keep_pick = if !series_changed && self.data.pick_stamp.is_some() {
-            let registered = self.renderer.chart(self.data.chart_id).map_err(runtime)?;
+            let registered = PickStamp::current(self.context, self.renderer, self.data.chart_id)?;
             let mut previous = self.data.chart.config().clone();
             previous.picked_data.clone_from(&chart.config().picked_data);
-            Some(registered.render_stamp()) == self.data.pick_stamp && &previous == chart.config()
+            Some(registered) == self.data.pick_stamp && &previous == chart.config()
         } else {
             false
         };
@@ -1509,12 +1568,11 @@ impl FigureAccess<'_> {
             .map_err(invalid)?;
         // The selection highlight is drawn separately from the ink mask.
         if keep_pick {
-            self.data.pick_stamp = Some(
-                self.renderer
-                    .chart(self.data.chart_id)
-                    .map_err(runtime)?
-                    .render_stamp(),
-            );
+            self.data.pick_stamp = Some(PickStamp::current(
+                self.context,
+                self.renderer,
+                self.data.chart_id,
+            )?);
         }
         self.data.chart = chart;
         self.refresh_addresses();
@@ -2113,12 +2171,8 @@ impl FigureAccess<'_> {
             self.renderer
                 .enable_gpu_picking_blocking(renderer::PickingOptions::new())
                 .map_err(runtime)?;
-            let stamp = self
-                .renderer
-                .chart(self.data.chart_id)
-                .map_err(runtime)?
-                .render_stamp();
-            if stamp.needs_draw_since(self.data.pick_stamp.as_ref()) {
+            let stamp = PickStamp::current(self.context, self.renderer, self.data.chart_id)?;
+            if Some(stamp) != self.data.pick_stamp {
                 let started = self.data.host_work.start();
                 let chart =
                     Chart::as_given(gpu::config(self.data.figure_id, self.data.chart.config()));
@@ -2131,7 +2185,11 @@ impl FigureAccess<'_> {
                     )
                     .map_err(runtime)?;
                 self.prepare_pick_view(&mut view)?;
-                self.data.pick_stamp = Some(stamp);
+                self.data.pick_stamp = Some(PickStamp::current(
+                    self.context,
+                    self.renderer,
+                    self.data.chart_id,
+                )?);
                 self.data.host_work.finish("native_pick_prepare", started);
             }
             let request =

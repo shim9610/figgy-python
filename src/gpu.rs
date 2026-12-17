@@ -11,6 +11,7 @@ pub(crate) struct GpuContext {
     pub adapter: wgpu::Adapter,
     pub adapter_info: Value,
     pub renderer: Mutex<Renderer>,
+    target_generation: AtomicU64,
     pending: Mutex<Vec<(ChartId, Vec<String>)>>,
 }
 
@@ -67,6 +68,7 @@ pub fn context(pool_bytes: u64) -> PyResult<Arc<GpuContext>> {
         instance,
         adapter,
         renderer: Mutex::new(renderer),
+        target_generation: AtomicU64::new(0),
         pending: Mutex::new(Vec::new()),
         adapter_info: json!({"name":info.name,"backend":format!("{:?}",info.backend),
             "device_type":format!("{:?}",info.device_type),"driver":info.driver,
@@ -77,6 +79,21 @@ pub fn context(pool_bytes: u64) -> PyResult<Arc<GpuContext>> {
 }
 
 impl GpuContext {
+    pub fn target_generation(&self) -> u64 {
+        self.target_generation.load(Ordering::Relaxed)
+    }
+
+    pub fn ensure_target_format(
+        &self,
+        renderer: &mut Renderer,
+        format: wgpu::TextureFormat,
+    ) -> PyResult<()> {
+        if renderer.ensure_target_format(format).map_err(runtime)? {
+            self.target_generation.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
     pub fn retire(&self, chart: ChartId, columns: Vec<String>) {
         self.pending
             .lock()
