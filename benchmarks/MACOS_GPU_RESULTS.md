@@ -133,14 +133,32 @@ renderer change; the wrapper cannot avoid it.
 
 ### Why VisPy and pyqtgraph stay faster on lines
 
-Figgy stores float64 as f32 hi/lo pairs, which doubles vertex data, but
-precision is not the main gap. fastplotlib converts to float32 and, like Figgy,
-expands each segment into anti-aliased geometry; Figgy now matches or beats it
-on lines. VisPy (`method='gl', antialias=False`) and pyqtgraph
-(`antialias=False`) draw plain OpenGL line strips without anti-aliasing, and
-Apple's OpenGL may clamp their 2.5 px width to 1 px. Their per-sample cost is
-much lower, so the 5–7× gap at five million samples mostly reflects drawing
-method.
+**float64 is not the cause.** Figgy keeps float64 as f32 hi/lo pairs. A float32
+input only halves the upload: the renderer's single-lane path (#317) stages 4
+bytes per value, but the pool layout and the values the shaders read are the
+same. The same five-million-point line with float32 instead of float64 input
+(19d591a + ef1487aa, median of three interleaved rounds, ms):
+
+| Stage | float64 | float32 |
+|---|---:|---:|
+| y / x column upload | 14.1 / 16.7 | 13.9 / 15.0 |
+| `ax.plot` total | 43.4 | 40.6 |
+| First draw | 393.1 | 372.5 |
+| xlim edit + redraw | 66.3 | 72.6 |
+| First pick | 50.2 | 49.2 |
+
+Drawing does not get faster with float32 (the edit difference is within the
+float32 runs' 67.0–74.9 ms spread). Results:
+`results/macos-m4-ef1487aa-dtype.json`.
+
+**The gap is the line primitive.** fastplotlib converts to float32 and, like
+Figgy, builds each line segment as shader-expanded geometry; Figgy now matches
+or beats it on lines. VisPy (`method='gl'`) and pyqtgraph draw OpenGL line
+strips that the driver rasterizes. In the saved 100,000-point images all five
+backends draw a line of similar width, so this is not a thinner line. Turning
+on VisPy's anti-aliasing (`vispy-aa`) did not change its cost at five million
+samples (7.1 vs 7.0 ms smooth, 11.5 vs 11.6 ms noisy) next to Figgy's 55.0 and
+66.2 ms in the same run. Results: `results/macos-m4-ef1487aa-vispy-aa.json`.
 
 ## Summary (b756066, 2026-12-17)
 
