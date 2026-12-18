@@ -159,7 +159,7 @@ class ChartMethods:
         return self.bar(y, width, orientation='horizontal', **kwargs)
 
     @_style_runtime.styled
-    def bxp(self, stats, *, labels=None, color=None, orientation='vertical', **properties):
+    def bxp(self, stats, *, labels=None, label=None, color=None, orientation='vertical', **properties):
         """Plot precomputed boxes without recomputing statistics.
 
         Each dictionary supplies q1, median (or med), q3, whisker_low (whislo),
@@ -189,11 +189,13 @@ class ChartMethods:
             s['outliers'] = [float(v) for v in s.get('outliers', [])]
             values.append(s)
         categories = [dict(id=f'category_{i}', label=_chart_text.category_label(v)) for i, v in enumerate(names)]
-        series = [dict(id='series_0', label='Distribution', values=values, color=_color(_COLORS[0] if color is None else color), style=None)]
+        series_label = 'Distribution' if label is None else _chart_text.category_label(label)
+        series = [dict(id='series_0', label=series_label, values=values, color=_color(_COLORS[0] if color is None else color), style=None)]
+        properties.setdefault('legend', label is not None)
         return self._bounded('boxplot', categories, series, direction=orientation.title(), **properties)
 
     @_style_runtime.styled
-    def boxplot(self, x, *, labels=None, whis=1.5, orientation='vertical', color=None,
+    def boxplot(self, x, *, labels=None, label=None, whis=1.5, orientation='vertical', color=None,
                 **properties):
         """Compute NumPy linear quartiles and actual IQR whiskers, then call bxp.
 
@@ -222,7 +224,7 @@ class ChartMethods:
             stats.append(dict(q1=float(q1), median=float(median), q3=float(q3), whisker_low=float(low),
                               whisker_high=float(high), mean=float(a.mean()), sample_count=int(a.size),
                               outliers=a[(a < low) | (a > high)].tolist()))
-        return self.bxp(stats, labels=labels, orientation=orientation, color=color, **properties)
+        return self.bxp(stats, labels=labels, label=label, orientation=orientation, color=color, **properties)
 
     @_style_runtime.styled
     def errorbar(self, x, y, *, xerr=None, yerr=None, color=None, ecolor=None,

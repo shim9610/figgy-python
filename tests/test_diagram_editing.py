@@ -106,6 +106,34 @@ def test_diagram_creation_uses_selected_theme_and_explicit_overrides(backend):
         assert fig.get_settings() == midnight
 
 
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_bulk_transition_labels_keep_unlabelled_arrows_and_wavelengths(backend):
+    with fg.Figure(backend=backend) as fig:
+        diagram = fig.axes[0].energy_levels(
+            [dict(id="g", column="S", energy=0), dict(id="e", column="P", energy=3)],
+            transitions=[
+                dict(id="one", lower="g", upper="e", wavelength=500),
+                dict(id="two", lower="g", upper="e", wavelength=600),
+                dict(id="note", lower="g", upper="e", label="Custom"),
+            ],
+        )
+        before = fig.get_settings()
+        diagram.set_transition_labels({"one": fg.TextRun("500 nm", color="blue")})
+        assert diagram.get_elements()["transitions"] == ("one", "two", "note")
+        assert "label" not in diagram.transition("two").get()
+        assert diagram.transition("two").get()["wavelength"] == 600
+        assert diagram.transition("note").get()["label"]["segments"][0]["text"] == "C"
+        assert diagram.transition("one").get()["label"]["segments"][0]["color"]["b"] == 1
+        labelled = fig.get_settings()
+        exec(fig.to_code(mode="exact"), {"fig": fig})
+        assert fig.get_settings() == labelled
+        with pytest.raises(ValueError, match="unknown transition IDs"):
+            diagram.set_transition_labels({"one": None, "missing": "No such line"})
+        assert fig.get_settings() == labelled
+        diagram.set_transition_labels({"one": None})
+        assert fig.get_settings() == before
+
+
 def test_number_transitions_keeps_existing_numeric_data():
     with fg.Figure(backend="webgpu") as fig:
         diagram = fig.axes[0].energy_levels(

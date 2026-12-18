@@ -113,6 +113,22 @@ def test_pyplot_imshow_rgb_adds_an_image_to_the_current_axes():
         assert "RgbImage" in fig.get_settings()["series"][0]["render_type"]
 
 
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_surface_uses_grid_indices_and_accepts_box_aspect(backend):
+    z = np.arange(15, dtype=np.float32).reshape(3, 5)
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        with pytest.raises(ValueError, match="both X and Y"):
+            ax.plot_surface(np.arange(5), Z=z)
+        ax.plot_surface(z, box_aspect=(2, 1, .6), id="surface")
+        assert fig.get_settings()["config"]["view_3d"]["box_aspect"] == [2, 1, .6]
+        extents = json.loads(fig._native.column_extents_json())
+        assert extents["surface/x"] == [0, 4]
+        assert extents["surface/y"] == [0, 2]
+        ax.view_init(box_aspect=(1, 2, .8))
+        assert fig.get_settings()["config"]["view_3d"]["box_aspect"] == [1, 2, .8]
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_chart_themes_layout_and_renderer_exports(kind, tmp_path):
     with fg.Figure(figsize=(4, 3), dpi=72, backend="native") as fig:

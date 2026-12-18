@@ -226,6 +226,22 @@ def test_tick_substitution_warns_once_per_change(plot):
     assert not [w for w in caught if issubclass(w.category, figgy.RenderWarning)], "reported once"
 
 
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_boxplot_legend_is_opt_in(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.boxplot([[1, 2, 3], [2, 4, 5]], labels=["A", "B"])
+        assert not ax.legend_handle.get_visible()
+        ax.legend()
+        assert ax.legend_handle.get_visible()
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.boxplot([1, 2, 3], label="Measurements")
+        assert ax.legend_handle.get_visible()
+        segments = fig.get_settings()["config"]["legend"]["content"]["segments"]
+        assert "Measurements" in "".join(segment["text"] for segment in segments)
+
+
 def test_native_legend_warnings_use_public_series_ids(plot):
     fig, ax = plot
     box = ax.boxplot([[1, 2, 3], [2, 4, 5]], legend=True)

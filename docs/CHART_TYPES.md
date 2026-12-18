@@ -223,6 +223,9 @@ is missing, zero is a real value. Modes are `grouped`, `stacked` and
 array and uses NumPy linear quartiles. It computes sample whiskers within
 `whis * IQR` (default 1.5) and includes every outlier. `bxp` uses supplied
 statistics.
+Boxplots use their category labels by default. Pass `label="Measurements"`
+to show a named series in the legend, or call `ax.legend()` to show the
+default series name.
 Axis names may be set before or after `bar`/`barh`/`boxplot`/`bxp`. Horizontal
 charts map the X name to the value axis and the Y name to the category axis.
 Explicit `category_title`/`value_title` constructor properties override inherited

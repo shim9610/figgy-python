@@ -14,6 +14,15 @@ def template(kind):
     return json.loads(series_template_json(kind))
 
 
+def _box_aspect(value):
+    from ._validation import number
+
+    lengths = [number(length, "box_aspect length", positive=True) for length in value]
+    if len(lengths) != 3:
+        raise ValueError("box_aspect requires three lengths (X, Y, Z)")
+    return lengths
+
+
 def _style_update(target, properties):
     unknown = set(properties) - set(target)
     if unknown:
@@ -1100,7 +1109,8 @@ class AdvancedMethods:
         _diagram_style_update(body["style"], plain(style))
         return self._install_series([s])
 
-    def view_init(self, elev=30, azim=-60, *, projection=None):
+    def view_init(self, elev=30, azim=-60, *, projection=None, box_aspect=None):
+        """Set the camera angles and optionally the relative X, Y, Z box lengths."""
         cfg = self._projection_config("3d")
         cfg["view_3d"].update(
             elevation_degrees=float(elev), azimuth_degrees=float(azim)
@@ -1110,6 +1120,8 @@ class AdvancedMethods:
                 "ortho": "Orthographic",
                 "persp": "Perspective",
             }.get(projection, projection)
+        if box_aspect is not None:
+            cfg["view_3d"]["box_aspect"] = _box_aspect(box_aspect)
         return self.configure(**cfg)
 
     def _install_legacy_chart(self, kind, chart):
@@ -1806,12 +1818,24 @@ class AdvancedMethods:
         )
 
     def plot_surface(
-        self, X, Y, Z, *, cmap="viridis", vmin=None, vmax=None, id=None, **style
+        self, X=None, Y=None, Z=None, *, cmap="viridis", vmin=None, vmax=None,
+        box_aspect=None, id=None, **style
     ):
+        """Draw Z on a rectilinear grid. A lone Z uses column and row indices."""
         from ._features import colorbar
         from .figure import _numeric_array
 
-        x, y, z = np.asarray(X), np.asarray(Y), _numeric_array(Z)
+        if Z is None and Y is None:
+            Z, X = X, None
+        z = _numeric_array(Z)
+        if z.ndim != 2 or not z.size:
+            raise ValueError("plot_surface() requires a nonempty two-dimensional Z grid")
+        if X is None and Y is None:
+            x, y = np.arange(z.shape[1]), np.arange(z.shape[0])
+        elif X is None or Y is None:
+            raise ValueError("plot_surface() requires both X and Y when using explicit coordinates")
+        else:
+            x, y = np.asarray(X), np.asarray(Y)
         if x.ndim == 2 and y.ndim == 2:
             if (
                 x.shape != z.shape
@@ -1845,6 +1869,8 @@ class AdvancedMethods:
             render_type={"Heatmap": b},
         )
         cfg = self._projection_config("3d")
+        if box_aspect is not None:
+            cfg["view_3d"]["box_aspect"] = _box_aspect(box_aspect)
         colorbar(cfg, z, cmap, vmin, vmax)
         return self._install_series(
             [s], [(sid + "/x", x), (sid + "/y", y), *zip(names, z)],

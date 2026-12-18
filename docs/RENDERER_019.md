@@ -233,6 +233,12 @@ to display the stored wavelengths of transitions that have no explicit label.
 Use `levels.set_wavelength_labels()` or the editor's **Wavelength labels**
 properties to change the suffix, decimals or typography. The suffix uses the
 source unit as supplied, and values keep their original units.
+On a dense diagram, keep automatic labels off and call
+`diagram.set_transition_labels({"line-id": "501.6 nm"})` to label selected
+arrows. This preserves all transitions and their stored wavelengths.
+Explicit labels can use `TextRun` for custom colors. Automatic labels follow
+the arrow colors when enabled. Unlabelled wavelengths remain available in the
+selected transition details.
 Use `diagram.transition(id).set_label_offset((dx, dy))` to separate nearby
 labels when needed. Offsets are in points.
 
@@ -272,9 +278,8 @@ fine structure into centroids.
 
 For NIST diagrams sharing one energy axis, normalize energies and their
 uncertainties to a common unit before adding the datasets.
-For dense spectra, the default keeps automatic wavelength labels off. Enable
-labels on individual transitions you want to highlight, or use
-`wavelength_labels=` on a subset of transitions.
+For dense spectra, the default keeps automatic wavelength labels off. Use
+`set_transition_labels()` to label the transitions you want to highlight.
 
 Run this from the repository root with the included He I exports.
 The files supply the energy-axis unit and the original transition wavelengths.
@@ -288,7 +293,16 @@ data_dir = Path("tests/data/nist")
 data = fg.read_nist(data_dir / "he_i_levels.csv", data_dir / "he_i_lines.csv")
 with fg.Figure(backend="native") as fig:
     ax = fig.axes[0]
-    ax.energy_levels(data, wavelength_labels={"unit": data.wavelength_unit, "decimals": 1})
+    diagram = ax.energy_levels(data)
+    strongest = sorted(
+        (row for row in data.transitions if row.get("wavelength") is not None),
+        key=lambda row: row.get("aki") or 0,
+        reverse=True,
+    )[:5]
+    diagram.set_transition_labels({
+        row["id"]: f"{row['wavelength']:.1f} {data.wavelength_unit}"
+        for row in strongest
+    })
     fig.set_theme("warm-paper").tight_layout()
     fig.savefig("helium.pdf")
 ```
@@ -377,6 +391,12 @@ paper are available through `set_axis_unit`, `set_axis_breaks` and
 `set_zlim`, `set_zlabel` and `set_zscale` edit the height axis. In the desktop
 and Jupyter editors, drag inside a 3D plot to rotate and use the wheel to zoom.
 Select the plot area in Properties to enter exact values under **3D camera**.
+Use `ax.plot_surface(Z)` for a regular grid with column and row indices. For
+physical coordinates, pass `ax.plot_surface(X, Y, Z)`. To fit a wider plot
+box, pass the relative X, Y and Z lengths as
+`ax.plot_surface(Z, box_aspect=(2, 1, 0.6))` or change them afterwards with
+`ax.view_init(box_aspect=(2, 1, 0.6))`. This changes the box proportions
+while the renderer fits its axes inside the chart.
 
 `ax.set_line_offsets([first, second], y=5)` places successive line series five
 units apart in Y. Pass artists or series IDs in the desired order. X and Y

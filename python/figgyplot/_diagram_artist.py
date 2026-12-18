@@ -4,6 +4,7 @@ Lengths are points; positions and energies remain diagram data coordinates.
 No topology, scientific metadata or source arrays are inferred or cached here.
 """
 
+from collections.abc import Mapping
 import copy
 import json
 from .figure import Artist, _color, _segments
@@ -25,7 +26,6 @@ def _defaults(tag):
 
 
 def _set_wavelength_labels(style, settings, figure):
-    from collections.abc import Mapping
     from .figure import _merge
     from ._native import wavelength_labels_json
     from ._diagram_input import plain
@@ -59,6 +59,23 @@ def _set_wavelength_labels(style, settings, figure):
     if unknown:
         raise TypeError("unknown wavelength label options: " + ", ".join(sorted(unknown)))
     style["wavelength_labels"] = _merge(labels, options)
+
+
+def _write_label(row, text, figure, template, *, fontsize=None, color=None, fontfamily=None):
+    if text is None:
+        if any(value is not None for value in (fontsize, color, fontfamily)):
+            raise ValueError("a cleared label has no typography")
+        row.pop("label", None)
+        return
+    rich = copy.deepcopy(row.get("label") or template())
+    rich["segments"] = _segments(text, dpi=figure.dpi)
+    if fontsize is not None:
+        rich["font_size"] = number(fontsize, "fontsize", positive=True) * figure.dpi / 72
+    if color is not None:
+        rich["color"] = _color(color)
+    if fontfamily is not None:
+        rich["font"] = figure._check_font(fontfamily)
+    row["label"] = rich
 
 
 class DiagramArtist(Artist):
@@ -156,6 +173,31 @@ class DiagramArtist(Artist):
         if not isinstance(visible, bool):
             raise TypeError("wavelength label visibility must be boolean")
         return self.set_style(wavelength_labels=options if visible else False)
+
+    def _label_template(self):
+        state = self.figure.get_settings()
+        return self._panel_axes(state)._config(state)["legend"]["content"]
+
+    def set_transition_labels(self, labels):
+        """Set explicit labels by transition ID in one edit. None clears a label.
+
+        Omitted transitions keep their existing labels and wavelengths.
+        """
+        if not isinstance(labels, Mapping) or any(not isinstance(key, str) for key in labels):
+            raise TypeError("labels must be a mapping from transition IDs to text")
+
+        def edit(body, tag):
+            if tag != "EnergyLevels":
+                raise AttributeError("transition labels require an energy-level diagram")
+            rows = {row["id"]: row for row in body.get("transitions", [])}
+            unknown = labels.keys() - rows.keys()
+            if unknown:
+                raise ValueError("unknown transition IDs: " + ", ".join(sorted(unknown)))
+            template = self._label_template()
+            for key, value in labels.items():
+                _write_label(rows[key], value, self.figure, lambda: template)
+
+        return self._edit_diagram(edit)
 
     def set_wavelength_colors(self, unit="nm", *, ultraviolet=None, infrared=None):
         """Color transition arrows by wavelength. Pass None to restore series colors."""
@@ -372,29 +414,10 @@ class DiagramElement:
 
     def set_label(self, text, *, fontsize=None, color=None, fontfamily=None):
         def edit(row, body, tag):
-            if text is None:
-                if any(v is not None for v in (fontsize, color, fontfamily)):
-                    raise ValueError("a cleared label has no typography")
-                row.pop("label", None)
-                return
-            rich = copy.deepcopy(
-                row.get("label")
-                or self.artist._panel_axes(self.artist.figure.get_settings())._config(
-                    self.artist.figure.get_settings()
-                )["legend"]["content"]
+            _write_label(
+                row, text, self.artist.figure, self.artist._label_template,
+                fontsize=fontsize, color=color, fontfamily=fontfamily,
             )
-            rich["segments"] = _segments(text, dpi=self.artist.figure.dpi)
-            if fontsize is not None:
-                rich["font_size"] = (
-                    number(fontsize, "fontsize", positive=True)
-                    * self.artist.figure.dpi
-                    / 72
-                )
-            if color is not None:
-                rich["color"] = _color(color)
-            if fontfamily is not None:
-                rich["font"] = self.artist.figure._check_font(fontfamily)
-            row["label"] = rich
 
         return self._edit(edit)
 
