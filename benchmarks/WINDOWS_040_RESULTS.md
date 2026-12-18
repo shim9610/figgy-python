@@ -217,6 +217,53 @@ first 0.4.0 round's 140 ms; the medians above exclude neither. `ef1487aa` was
 On this RTX 4070 Ti the first pick costs less than on the M4 (51 ms), but it
 is the same deferred ink composite described in the macOS report.
 
+### Why heatmaps are still slower
+
+Profiled with `ef1487aa` against 0.3.0 on the same PC. In-process timings are
+medians of 15 calls after a warm-up render.
+
+**Axis-limit edits: the wrapper's settings round trip (0.4.0, not the
+renderer).** 0.3.0's `set_xlim` called the native `set_range` once (0.15–0.3
+ms). In 0.4.0 it goes through `_matplotlib._limits` → `Axes._set_bounds` →
+`Figure.apply_settings` inside `batch_update`. One call reads the whole
+settings document four times (`get_settings`, JSON decode or `deepcopy` of
+the batch), deep-copies it seven times in total and validates it once in the
+native `apply_settings`. A heatmap's document holds one entry per matrix
+column (`series[0].render_type.Heatmap.matrix.columns`: 316, 1,000 and 2,000
+entries), so each pass grows with the column count:
+
+| Cells | One `deepcopy` | Native `apply_settings` | `set_xlim` 0.3.0 | `set_xlim` `ef1487aa` | Render after it, 0.3.0 → `ef1487aa` |
+|---:|---:|---:|---:|---:|---:|
+| 99,856 | 0.16 | 0.35 | 0.15 | 3.44 | 3.24 → 3.73 |
+| 1,000,000 | 0.24 | 0.63 | 0.20 | 4.38 | 3.62 → 4.01 |
+| 4,000,000 | 0.33 | 0.99 | 0.30 | 6.43 | 3.51 → 4.57 |
+
+The same edit through the native `set_range`, which 0.4.0 still exposes, plus
+a render took 3.8, 4.5 and 5.5 ms (through `set_xlim`: 6.2, 7.9 and 10.5 ms).
+This was only a timing experiment: `set_range` skips the layer targeting,
+batch and revision handling the Python path adds, so it is not a drop-in fix.
+The render after an edit is also 0.5–1 ms slower than in 0.3.0; that part was
+not traced further.
+
+**First draw: a one-time shader compile moved out of `subplots()`.** In a fresh
+process the first 4M-cell heatmap draw takes about 15 ms (0.3.0: about 6 ms),
+independent of whether a psutil sampler or idle time precedes it. A second
+heatmap in the same process draws its first frame in 5.4 ms (0.3.0: 3.9 ms),
+and a 16 × 16 heatmap drawn first in a fresh process is just as slow (13.4
+ms vs 6.4 ms), so the extra is a per-process cost, not per cell. renderer
+#692 (in `ef1487aa`) stopped compiling all nine data shader modules when the
+`Renderer` is created; each is now compiled when a pipeline first needs it
+(CHANGELOG, *Shader modules*). The field module that heatmaps use is
+therefore compiled by the first heatmap draw. `subplots()` got faster by about
+the same amount (≈475 → ≈435 ms), and the 4M-cell first frame total is lower
+than with the 0.19.6 build (714 vs 773 ms), although still above 0.3.0 (632
+ms). The renderer's pipeline contract grew from 116 pipelines / 28 sources
+(0.18.1) to 241 / 36 (0.19.x), and its WGSL from 490 KB to 844 KB, which makes
+each lazily compiled module larger than in 0.3.0.
+
+**Registration** (`imshow` of 4M cells) is unchanged within noise (252 → 261
+ms).
+
 Results: `results/windows-rtx4070ti-ef1487aa-{gpu-line,gpu-scatter,heatmap}.{json,csv}`,
 `results/windows-rtx4070ti-version-{030,040,0198}[-heatmap]-r{1,2,3}.json`,
 `results/windows-rtx4070ti-renderer692-check.jsonl`.
