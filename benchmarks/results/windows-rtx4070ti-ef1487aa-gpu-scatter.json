@@ -1,0 +1,820 @@
+{
+  "method": "isolated workers; identical float64 arrays; completed RGBA readback at 960x600; no figgy downsampling; medians of repeated calls; PNG includes render and encoding",
+  "python": "3.13.1 (tags/v3.13.1:0671451, Dec  3 2024, 19:06:28) [MSC v.1942 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cpu_affinity": null,
+  "cpu_quota": null,
+  "versions": {
+    "figgyplot": "0.4.0",
+    "figgy-python": null,
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": "0.14.0",
+    "PySide6": "6.12.1",
+    "psutil": "7.2.2",
+    "fastplotlib": "0.7.0",
+    "pygfx": "0.17.0",
+    "wgpu": "0.33.0",
+    "vispy": "0.17.0"
+  },
+  "environment": {
+    "WGPU_BACKEND": null,
+    "VK_DRIVER_FILES": null,
+    "QT_QPA_PLATFORM": null,
+    "LP_NUM_THREADS": null,
+    "QT_SCALE_FACTOR": null,
+    "QT_AUTO_SCREEN_SCALE_FACTOR": null,
+    "QT_ENABLE_HIGHDPI_SCALING": null,
+    "QT_SCREEN_SCALE_FACTORS": null,
+    "WAYLAND_DISPLAY": null
+  },
+  "rows": [
+    {
+      "backend": "figgy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.4475075000000288,
+      "register_and_fit_s": 0.022365799999988667,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.009543399999984103,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.4794167000000016,
+      "redraw_samples_s": [
+        0.001368200000001707,
+        0.0011905999999726191,
+        0.001025700000013785,
+        0.001351500000055239,
+        0.001246499999979278
+      ],
+      "redraw_median_s": 0.001246499999979278,
+      "view_change_samples_s": [
+        0.006470199999967008,
+        0.00520619999997507,
+        0.005156700000043202,
+        0.0052733999999645675,
+        0.0053298000000268075
+      ],
+      "view_change_median_s": 0.0052733999999645675,
+      "style_change_samples_s": [
+        0.0020643000000291067,
+        0.0026123999999754233,
+        0.0026086999999961336,
+        0.002491999999961081,
+        0.0025270999999520427
+      ],
+      "style_change_median_s": 0.0025270999999520427,
+      "png_s": 0.030105000000048676,
+      "png_bytes": 238498,
+      "peak_rss_mb": 207.85546875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true,
+      "column_uploads_after_redraws": 2,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 1600000,
+      "known_gpu_bytes": 22213388
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.0075817000000597545,
+      "register_and_fit_s": 0.003425999999990381,
+      "first_draw_s": 0.049980499999946915,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.06098819999999705,
+      "redraw_samples_s": [
+        0.039145000000075925,
+        0.037756900000090354,
+        0.0383295999999973,
+        0.03787529999999606,
+        0.038060500000028696
+      ],
+      "redraw_median_s": 0.038060500000028696,
+      "view_change_samples_s": [
+        0.03785479999999097,
+        0.037457300000028226,
+        0.037510999999994965,
+        0.037478200000009565,
+        0.03776700000003075
+      ],
+      "view_change_median_s": 0.037510999999994965,
+      "style_change_samples_s": [
+        0.037036100000023,
+        0.03778790000001209,
+        0.037520900000004076,
+        0.0373323999999684,
+        0.03849049999996623
+      ],
+      "style_change_median_s": 0.037520900000004076,
+      "png_s": 0.05233870000006391,
+      "png_bytes": 62929,
+      "peak_rss_mb": 75.89453125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "fastplotlib",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.36577280000005885,
+      "register_and_fit_s": 0.006525900000042384,
+      "adapter": {
+        "vendor": "NVIDIA",
+        "architecture": "",
+        "device": "NVIDIA GeForce RTX 4070 Ti",
+        "description": "617.14",
+        "stackgroup_min_size": 4,
+        "stackgroup_max_size": 128,
+        "vendor_id": 4318,
+        "device_id": 10114,
+        "adapter_type": "DiscreteGPU",
+        "backend_type": "Vulkan"
+      },
+      "renderer_pixel_scale": 1.0,
+      "postprocess_antialias": "none",
+      "gpu_coordinate_dtype": "float32 (fastplotlib conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "offscreen canvas force_draw + completed GPU readback",
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.5726246000000401,
+      "first_frame_total_s": 0.9449233000001414,
+      "redraw_samples_s": [
+        0.003648400000088259,
+        0.0026008999999476146,
+        0.0030108999999356456,
+        0.002573399999960202,
+        0.002646300000037627
+      ],
+      "redraw_median_s": 0.002646300000037627,
+      "view_change_samples_s": [
+        0.0032756000000517815,
+        0.0034597999999732565,
+        0.003021399999965979,
+        0.0030936999999084946,
+        0.002896799999916766
+      ],
+      "view_change_median_s": 0.0030936999999084946,
+      "style_change_samples_s": [
+        0.002668700000072022,
+        0.0023961000000554122,
+        0.002441799999928662,
+        0.002916700000014316,
+        0.002408500000001368
+      ],
+      "style_change_median_s": 0.002441799999928662,
+      "png_s": 0.019596799999931136,
+      "png_bytes": 22827,
+      "peak_rss_mb": 265.07421875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "vispy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 100000,
+      "input_bytes": 1600000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.4095601000000215,
+      "canvas_logical_size": [
+        960,
+        600
+      ],
+      "canvas_physical_size": [
+        960.0,
+        600.0
+      ],
+      "canvas_pixel_scale": 1.0,
+      "register_and_fit_s": 0.006456099999923026,
+      "adapter": {
+        "vendor": "NVIDIA Corporation",
+        "renderer": "NVIDIA GeForce RTX 4070 Ti/PCIe/SSE2",
+        "version": "4.6.0 NVIDIA 617.14"
+      },
+      "gpu_coordinate_dtype": "float32 (timed conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "SceneCanvas.render: draw to framebuffer + RGBA readback",
+      "line_method": "gl",
+      "antialias": 1.0,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.4150709000000461,
+      "first_frame_total_s": 0.8310870999999906,
+      "redraw_samples_s": [
+        0.0042516999999406835,
+        0.004618399999912981,
+        0.004258199999981116,
+        0.0038068000000066604,
+        0.004884400000037203
+      ],
+      "redraw_median_s": 0.004258199999981116,
+      "view_change_samples_s": [
+        0.008376600000019607,
+        0.0065140000000383225,
+        0.006235199999991892,
+        0.0056939999999485735,
+        0.005982799999969757
+      ],
+      "view_change_median_s": 0.006235199999991892,
+      "style_change_samples_s": [
+        0.00875810000002275,
+        0.008678099999997357,
+        0.008753200000001016,
+        0.008535599999959231,
+        0.009574300000053881
+      ],
+      "style_change_median_s": 0.008753200000001016,
+      "png_s": 0.025627700000086406,
+      "png_bytes": 378424,
+      "peak_rss_mb": 223.48828125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.4361129000000119,
+      "register_and_fit_s": 0.030040199999916695,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.010562899999968067,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.47671599999989667,
+      "redraw_samples_s": [
+        0.0012941999999611653,
+        0.0012590999999702035,
+        0.0011048000000073444,
+        0.0013653999999405642,
+        0.001184200000011515
+      ],
+      "redraw_median_s": 0.0012590999999702035,
+      "view_change_samples_s": [
+        0.007592599999952654,
+        0.006576699999982338,
+        0.006422100000008868,
+        0.006474300000036237,
+        0.006529699999987315
+      ],
+      "view_change_median_s": 0.006529699999987315,
+      "style_change_samples_s": [
+        0.0021672999999964304,
+        0.003733799999963594,
+        0.003944999999930587,
+        0.003681700000015553,
+        0.0038891000000376152
+      ],
+      "style_change_median_s": 0.003733799999963594,
+      "png_s": 0.03425819999995383,
+      "png_bytes": 258748,
+      "peak_rss_mb": 222.1796875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true,
+      "column_uploads_after_redraws": 2,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 16000000,
+      "known_gpu_bytes": 30601996
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.00788030000001072,
+      "register_and_fit_s": 0.02602400000000671,
+      "first_draw_s": 0.28775400000006357,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.321658300000081,
+      "redraw_samples_s": [
+        0.2770957999999837,
+        0.28020600000002105,
+        0.27974959999994553,
+        0.2801273999999694,
+        0.2796683999999914
+      ],
+      "redraw_median_s": 0.27974959999994553,
+      "view_change_samples_s": [
+        0.2793967000000066,
+        0.2808171000000357,
+        0.2792329000000109,
+        0.2782448000000386,
+        0.276815000000056
+      ],
+      "view_change_median_s": 0.2792329000000109,
+      "style_change_samples_s": [
+        0.27829880000001594,
+        0.27857459999995626,
+        0.28038949999995566,
+        0.27800179999997,
+        0.27762540000003355
+      ],
+      "style_change_median_s": 0.27829880000001594,
+      "png_s": 0.29209689999993316,
+      "png_bytes": 52940,
+      "peak_rss_mb": 117.3125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "fastplotlib",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.38388499999996384,
+      "register_and_fit_s": 0.04493909999996504,
+      "adapter": {
+        "vendor": "NVIDIA",
+        "architecture": "",
+        "device": "NVIDIA GeForce RTX 4070 Ti",
+        "description": "617.14",
+        "stackgroup_min_size": 4,
+        "stackgroup_max_size": 128,
+        "vendor_id": 4318,
+        "device_id": 10114,
+        "adapter_type": "DiscreteGPU",
+        "backend_type": "Vulkan"
+      },
+      "renderer_pixel_scale": 1.0,
+      "postprocess_antialias": "none",
+      "gpu_coordinate_dtype": "float32 (fastplotlib conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "offscreen canvas force_draw + completed GPU readback",
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.5758694999999534,
+      "first_frame_total_s": 1.0046935999998823,
+      "redraw_samples_s": [
+        0.0044513000000279135,
+        0.003631599999948776,
+        0.0035957000000053085,
+        0.003291999999987638,
+        0.0035022999999227977
+      ],
+      "redraw_median_s": 0.0035957000000053085,
+      "view_change_samples_s": [
+        0.003966600000012477,
+        0.004278300000009949,
+        0.0038872999999739477,
+        0.0037693000000444954,
+        0.0039624999999432475
+      ],
+      "view_change_median_s": 0.0039624999999432475,
+      "style_change_samples_s": [
+        0.003524599999991551,
+        0.0034431000000267886,
+        0.003475500000035936,
+        0.003669199999990269,
+        0.003782400000091002
+      ],
+      "style_change_median_s": 0.003524599999991551,
+      "png_s": 0.021557700000016666,
+      "png_bytes": 21246,
+      "peak_rss_mb": 293.7109375,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "vispy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 1000000,
+      "input_bytes": 16000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.41119639999999436,
+      "canvas_logical_size": [
+        960,
+        600
+      ],
+      "canvas_physical_size": [
+        960.0,
+        600.0
+      ],
+      "canvas_pixel_scale": 1.0,
+      "register_and_fit_s": 0.05475330000001577,
+      "adapter": {
+        "vendor": "NVIDIA Corporation",
+        "renderer": "NVIDIA GeForce RTX 4070 Ti/PCIe/SSE2",
+        "version": "4.6.0 NVIDIA 617.14"
+      },
+      "gpu_coordinate_dtype": "float32 (timed conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "SceneCanvas.render: draw to framebuffer + RGBA readback",
+      "line_method": "gl",
+      "antialias": 1.0,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.4350099999999202,
+      "first_frame_total_s": 0.9009596999999303,
+      "redraw_samples_s": [
+        0.005693500000006679,
+        0.004860500000063439,
+        0.004824299999995674,
+        0.005645300000082898,
+        0.00501140000005762
+      ],
+      "redraw_median_s": 0.00501140000005762,
+      "view_change_samples_s": [
+        0.00772200000005796,
+        0.007616299999995135,
+        0.0077552999999852545,
+        0.008214000000066335,
+        0.0074735999999120395
+      ],
+      "view_change_median_s": 0.00772200000005796,
+      "style_change_samples_s": [
+        0.06464410000000953,
+        0.06434060000003683,
+        0.06446210000001429,
+        0.06756089999998949,
+        0.06465260000004491
+      ],
+      "style_change_median_s": 0.06464410000000953,
+      "png_s": 0.027125400000045374,
+      "png_bytes": 346341,
+      "peak_rss_mb": 442.171875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.4385583000000679,
+      "register_and_fit_s": 0.06559820000006766,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.017559900000037487,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.521716400000173,
+      "redraw_samples_s": [
+        0.0014155000000073414,
+        0.0012118999999302105,
+        0.0012108999999327352,
+        0.0010608000000047468,
+        0.0010387999999466047
+      ],
+      "redraw_median_s": 0.0012108999999327352,
+      "view_change_samples_s": [
+        0.014970500000003995,
+        0.013623099999904298,
+        0.013850300000058269,
+        0.013980800000013005,
+        0.013559900000018388
+      ],
+      "view_change_median_s": 0.013850300000058269,
+      "style_change_samples_s": [
+        0.002409899999975096,
+        0.010754000000019914,
+        0.010763900000029025,
+        0.011213699999984783,
+        0.010906999999974687
+      ],
+      "style_change_median_s": 0.010763900000029025,
+      "png_s": 0.03518229999997402,
+      "png_bytes": 278599,
+      "peak_rss_mb": 282.71484375,
+      "data_visible_after_edits": true,
+      "style_render_validated": true,
+      "column_uploads_after_redraws": 2,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 80000000,
+      "known_gpu_bytes": 93824780
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.007455499999991844,
+      "register_and_fit_s": 0.12544630000002144,
+      "first_draw_s": 1.362778100000014,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_frame_total_s": 1.4956799000000274,
+      "redraw_samples_s": [
+        1.3527473999999984,
+        1.3546883000000207,
+        1.350262300000054,
+        1.3411324999999579,
+        1.3392145999999912
+      ],
+      "redraw_median_s": 1.350262300000054,
+      "view_change_samples_s": [
+        1.3492392000000564,
+        1.3481149999998934,
+        1.4053956000000198,
+        1.3424784000000045,
+        1.354135299999939
+      ],
+      "view_change_median_s": 1.3492392000000564,
+      "style_change_samples_s": [
+        1.3619436999999834,
+        1.3440845000000081,
+        1.3440246999999772,
+        1.3476162000000613,
+        1.3458566000000474
+      ],
+      "style_change_median_s": 1.3458566000000474,
+      "png_s": 1.362429200000065,
+      "png_bytes": 47881,
+      "peak_rss_mb": 395.96484375,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "fastplotlib",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.3920246000000134,
+      "register_and_fit_s": 0.21133679999991273,
+      "adapter": {
+        "vendor": "NVIDIA",
+        "architecture": "",
+        "device": "NVIDIA GeForce RTX 4070 Ti",
+        "description": "617.14",
+        "stackgroup_min_size": 4,
+        "stackgroup_max_size": 128,
+        "vendor_id": 4318,
+        "device_id": 10114,
+        "adapter_type": "DiscreteGPU",
+        "backend_type": "Vulkan"
+      },
+      "renderer_pixel_scale": 1.0,
+      "postprocess_antialias": "none",
+      "gpu_coordinate_dtype": "float32 (fastplotlib conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "offscreen canvas force_draw + completed GPU readback",
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.579161900000031,
+      "first_frame_total_s": 1.182523299999957,
+      "redraw_samples_s": [
+        0.012307600000099228,
+        0.010948200000029829,
+        0.011208699999997407,
+        0.011162800000079187,
+        0.010864200000014534
+      ],
+      "redraw_median_s": 0.011162800000079187,
+      "view_change_samples_s": [
+        0.0112599000000273,
+        0.01198639999995521,
+        0.011315700000068318,
+        0.011316800000031435,
+        0.01320259999999962
+      ],
+      "view_change_median_s": 0.011316800000031435,
+      "style_change_samples_s": [
+        0.011368000000061329,
+        0.010817199999905824,
+        0.011167699999987235,
+        0.010634399999958077,
+        0.010919499999999971
+      ],
+      "style_change_median_s": 0.010919499999999971,
+      "png_s": 0.029055100000050516,
+      "png_bytes": 20736,
+      "peak_rss_mb": 541.32421875,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    },
+    {
+      "backend": "vispy",
+      "kind": "scatter",
+      "signal": "noisy",
+      "size": 5000000,
+      "input_bytes": 80000000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.4497404999999617,
+      "canvas_logical_size": [
+        960,
+        600
+      ],
+      "canvas_physical_size": [
+        960.0,
+        600.0
+      ],
+      "canvas_pixel_scale": 1.0,
+      "register_and_fit_s": 0.2619452999999794,
+      "adapter": {
+        "vendor": "NVIDIA Corporation",
+        "renderer": "NVIDIA GeForce RTX 4070 Ti/PCIe/SSE2",
+        "version": "4.6.0 NVIDIA 617.14"
+      },
+      "gpu_coordinate_dtype": "float32 (timed conversion from supplied float64)",
+      "auto_downsample": false,
+      "render_path": "SceneCanvas.render: draw to framebuffer + RGBA readback",
+      "line_method": "gl",
+      "antialias": 1.0,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        815.0,
+        453.0
+      ],
+      "first_draw_s": 0.5294129000000112,
+      "first_frame_total_s": 1.2410986999999523,
+      "redraw_samples_s": [
+        0.01295269999991433,
+        0.012143399999899884,
+        0.013015299999892704,
+        0.01307639999993171,
+        0.012210999999979322
+      ],
+      "redraw_median_s": 0.01295269999991433,
+      "view_change_samples_s": [
+        0.014245700000060424,
+        0.014974300000062613,
+        0.015395199999943543,
+        0.014839599999959319,
+        0.01485349999995833
+      ],
+      "view_change_median_s": 0.01485349999995833,
+      "style_change_samples_s": [
+        0.30885799999998653,
+        0.3117482000000109,
+        0.3150653999999804,
+        0.34953120000000126,
+        0.30184829999996055
+      ],
+      "style_change_median_s": 0.3117482000000109,
+      "png_s": 0.03192480000006981,
+      "png_bytes": 321691,
+      "peak_rss_mb": 1402.203125,
+      "data_visible_after_edits": true,
+      "style_render_validated": true
+    }
+  ],
+  "reference_plot_areas_px": {
+    "scatter": [
+      115.0,
+      62.0,
+      815.0,
+      453.0
+    ]
+  },
+  "reference_colorbar_areas_px": {}
+}

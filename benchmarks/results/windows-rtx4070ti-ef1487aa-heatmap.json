@@ -1,0 +1,353 @@
+{
+  "method": "isolated workers; identical float64 arrays; completed RGBA readback at 960x600; no figgy downsampling; medians of repeated calls; PNG includes render and encoding",
+  "python": "3.13.1 (tags/v3.13.1:0671451, Dec  3 2024, 19:06:28) [MSC v.1942 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cpu_affinity": null,
+  "cpu_quota": null,
+  "versions": {
+    "figgyplot": "0.4.0",
+    "figgy-python": null,
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": "0.14.0",
+    "PySide6": "6.12.1",
+    "psutil": "7.2.2",
+    "fastplotlib": "0.7.0",
+    "pygfx": "0.17.0",
+    "wgpu": "0.33.0",
+    "vispy": "0.17.0"
+  },
+  "environment": {
+    "WGPU_BACKEND": null,
+    "VK_DRIVER_FILES": null,
+    "QT_QPA_PLATFORM": null,
+    "LP_NUM_THREADS": null,
+    "QT_SCALE_FACTOR": null,
+    "QT_AUTO_SCREEN_SCALE_FACTOR": null,
+    "QT_ENABLE_HIGHDPI_SCALING": null,
+    "QT_SCREEN_SCALE_FACTORS": null,
+    "WAYLAND_DISPLAY": null
+  },
+  "rows": [
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 99856,
+      "input_bytes": 801376,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.4604305000000295,
+      "register_and_fit_s": 0.026646300000038536,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.013303799999903276,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.5003805999999713,
+      "redraw_samples_s": [
+        0.0013468999999304287,
+        0.0011213999999881707,
+        0.0012021999999660693,
+        0.001298900000051617,
+        0.001222399999960544
+      ],
+      "redraw_median_s": 0.001222399999960544,
+      "view_change_samples_s": [
+        0.007184800000004543,
+        0.006093700000064928,
+        0.006193800000005467,
+        0.005970199999978831,
+        0.005925000000047476
+      ],
+      "view_change_median_s": 0.006093700000064928,
+      "png_s": 0.022146199999951932,
+      "png_bytes": 115492,
+      "peak_rss_mb": 208.26171875,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 318,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 814080,
+      "known_gpu_bytes": 22216152
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 99856,
+      "input_bytes": 801376,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.007628699999941091,
+      "register_and_fit_s": 0.008923100000060913,
+      "first_draw_s": 0.04211459999999079,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.05866639999999279,
+      "redraw_samples_s": [
+        0.030584000000089873,
+        0.028856200000063836,
+        0.03683750000004693,
+        0.029158599999959733,
+        0.03249819999996362
+      ],
+      "redraw_median_s": 0.030584000000089873,
+      "view_change_samples_s": [
+        0.03804189999993923,
+        0.03478829999994559,
+        0.03211590000000797,
+        0.03203509999991638,
+        0.02893589999996493
+      ],
+      "view_change_median_s": 0.03211590000000797,
+      "png_s": 0.04911360000005516,
+      "png_bytes": 103798,
+      "peak_rss_mb": 98.48046875,
+      "data_visible_after_edits": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 1000000,
+      "input_bytes": 8008000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.45398420000003625,
+      "register_and_fit_s": 0.08957619999989674,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.014857200000051307,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.5584175999999843,
+      "redraw_samples_s": [
+        0.001714300000003277,
+        0.0015319000000317828,
+        0.0014113999999381122,
+        0.0014193000000659595,
+        0.001559499999984837
+      ],
+      "redraw_median_s": 0.0015319000000317828,
+      "view_change_samples_s": [
+        0.009326900000019123,
+        0.00843859999997676,
+        0.009657999999944877,
+        0.008489700000041012,
+        0.009171600000058788
+      ],
+      "view_change_median_s": 0.009171600000058788,
+      "png_s": 0.05768639999996594,
+      "png_bytes": 234898,
+      "peak_rss_mb": 221.7265625,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 1002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 8208384,
+      "known_gpu_bytes": 22221624
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 1000000,
+      "input_bytes": 8008000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.00613450000003013,
+      "register_and_fit_s": 0.010003900000015165,
+      "first_draw_s": 0.06805719999999837,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.08419560000004367,
+      "redraw_samples_s": [
+        0.05469499999992422,
+        0.05018280000001596,
+        0.04926069999999072,
+        0.04986830000007103,
+        0.051496900000074675
+      ],
+      "redraw_median_s": 0.05018280000001596,
+      "view_change_samples_s": [
+        0.054813899999999194,
+        0.05191709999996874,
+        0.05023970000002009,
+        0.04929489999994985,
+        0.05541389999996227
+      ],
+      "view_change_median_s": 0.05191709999996874,
+      "png_s": 0.08823510000001988,
+      "png_bytes": 211744,
+      "peak_rss_mb": 155.76953125,
+      "data_visible_after_edits": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 4000000,
+      "input_bytes": 32016000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.5992512999999917,
+      "register_and_fit_s": 0.2936165000000983,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.018498600000043552,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.9113664000001336,
+      "redraw_samples_s": [
+        0.002460700000028737,
+        0.0020905999999740743,
+        0.002333000000021457,
+        0.00225779999993847,
+        0.0019634999999880165
+      ],
+      "redraw_median_s": 0.00225779999993847,
+      "view_change_samples_s": [
+        0.012621999999964828,
+        0.011950600000091072,
+        0.011143699999934142,
+        0.010992200000032426,
+        0.011162099999978636
+      ],
+      "view_change_median_s": 0.011162099999978636,
+      "png_s": 0.057265700000016295,
+      "png_bytes": 228106,
+      "peak_rss_mb": 249.890625,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 2002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 32288256,
+      "known_gpu_bytes": 47395448
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 4000000,
+      "input_bytes": 32016000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.0056157000000212065,
+      "register_and_fit_s": 0.01743080000005648,
+      "first_draw_s": 0.13846479999995154,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.16151130000002922,
+      "redraw_samples_s": [
+        0.12954500000000735,
+        0.12883349999992788,
+        0.13339919999998529,
+        0.12901420000002872,
+        0.13068920000000617
+      ],
+      "redraw_median_s": 0.12954500000000735,
+      "view_change_samples_s": [
+        0.13533270000004904,
+        0.13021619999994982,
+        0.1334166000000323,
+        0.134360700000002,
+        0.14755649999995057
+      ],
+      "view_change_median_s": 0.134360700000002,
+      "png_s": 0.1595098999999891,
+      "png_bytes": 198592,
+      "peak_rss_mb": 385.40234375,
+      "data_visible_after_edits": true
+    }
+  ],
+  "reference_plot_areas_px": {
+    "heatmap": [
+      115.0,
+      62.0,
+      724.0,
+      453.0
+    ]
+  },
+  "reference_colorbar_areas_px": {
+    "heatmap": [
+      877.0,
+      118.625,
+      18.0,
+      339.75
+    ]
+  }
+}

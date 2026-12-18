@@ -1,0 +1,218 @@
+{
+  "method": "isolated workers; identical float64 arrays; completed RGBA readback at 960x600; no figgy downsampling; medians of repeated calls; PNG includes render and encoding",
+  "python": "3.13.1 (tags/v3.13.1:0671451, Dec  3 2024, 19:06:28) [MSC v.1942 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cpu_affinity": null,
+  "cpu_quota": null,
+  "versions": {
+    "figgyplot": "0.3.0",
+    "figgy-python": null,
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": "0.14.0",
+    "PySide6": "6.12.1",
+    "psutil": "7.2.2",
+    "fastplotlib": "0.7.0",
+    "pygfx": "0.17.0",
+    "wgpu": "0.33.0",
+    "vispy": "0.17.0"
+  },
+  "environment": {
+    "WGPU_BACKEND": null,
+    "VK_DRIVER_FILES": null,
+    "QT_QPA_PLATFORM": null,
+    "LP_NUM_THREADS": null,
+    "QT_SCALE_FACTOR": null,
+    "QT_AUTO_SCREEN_SCALE_FACTOR": null,
+    "QT_ENABLE_HIGHDPI_SCALING": null,
+    "QT_SCREEN_SCALE_FACTORS": null,
+    "WAYLAND_DISPLAY": null
+  },
+  "rows": [
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 99856,
+      "input_bytes": 801376,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.36945249999996577,
+      "register_and_fit_s": 0.015190500000016982,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.005481800000097792,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        708.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.39012480000008054,
+      "redraw_samples_s": [
+        0.0012982000000647531,
+        0.0011297999999442254,
+        0.0010801000000810745,
+        0.0014153999999280131,
+        0.0012603000000126485
+      ],
+      "redraw_median_s": 0.0012603000000126485,
+      "view_change_samples_s": [
+        0.003309200000103374,
+        0.0033641999999645122,
+        0.0031316999999262407,
+        0.0033319000000346932,
+        0.0030762000000095213
+      ],
+      "view_change_median_s": 0.003309200000103374,
+      "png_s": 0.024389499999983855,
+      "png_bytes": 127728,
+      "peak_rss_mb": 196.4453125,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 318,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 814080,
+      "known_gpu_bytes": 17607820
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 1000000,
+      "input_bytes": 8008000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.3756554999999935,
+      "register_and_fit_s": 0.07191239999997379,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.006605000000035943,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        708.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.4541729000000032,
+      "redraw_samples_s": [
+        0.0016190999999707856,
+        0.0013276999999334294,
+        0.0013046999999914988,
+        0.00143639999998868,
+        0.001600299999950039
+      ],
+      "redraw_median_s": 0.00143639999998868,
+      "view_change_samples_s": [
+        0.003597000000013395,
+        0.0037055999999893174,
+        0.0034227999999529857,
+        0.003775300000029347,
+        0.003546700000015335
+      ],
+      "view_change_median_s": 0.003597000000013395,
+      "png_s": 0.05437389999997322,
+      "png_bytes": 228546,
+      "peak_rss_mb": 205.4140625,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 1002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 8208384,
+      "known_gpu_bytes": 17613292
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 4000000,
+      "input_bytes": 32016000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.37380690000009054,
+      "register_and_fit_s": 0.25180359999990287,
+      "adapter": {
+        "backend": "Vulkan",
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 2147483644,
+        "name": "NVIDIA GeForce RTX 4070 Ti"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.006711100000075021,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        708.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.6323216000000684,
+      "redraw_samples_s": [
+        0.0016646999999920808,
+        0.0015051000000312342,
+        0.0016620000000102664,
+        0.0016021000000137064,
+        0.0014017000000876578
+      ],
+      "redraw_median_s": 0.0016021000000137064,
+      "view_change_samples_s": [
+        0.004014200000028723,
+        0.0037370000000009895,
+        0.003967500000044311,
+        0.0036799000000655724,
+        0.0037244999999757056
+      ],
+      "view_change_median_s": 0.0037370000000009895,
+      "png_s": 0.051807899999971596,
+      "png_bytes": 214533,
+      "peak_rss_mb": 234.87890625,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 2002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 32288256,
+      "known_gpu_bytes": 42787116
+    }
+  ],
+  "reference_plot_areas_px": {
+    "heatmap": [
+      115.0,
+      62.0,
+      708.0,
+      453.0
+    ]
+  },
+  "reference_colorbar_areas_px": {
+    "heatmap": [
+      877.0,
+      118.625,
+      18.0,
+      339.75
+    ]
+  }
+}
