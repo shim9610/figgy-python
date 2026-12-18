@@ -15,7 +15,7 @@ import figgyplot.pyplot as plt
 
 Version 0.3.0 is published (registry and sdist checked 2026-10-20); it uses
 renderer 0.17.0 and model 0.11.0. The 0.4.0 integration uses renderer
-0.19.6 and model 0.13.3. The coordinated release uses the
+0.19.8 and model 0.13.4. The coordinated release uses the
 published renderer and model pins and the distribution installation checks.
 See the [publishing guide](PUBLISHING.md).
 The GitHub repository remains `shim9610/figgy-python`.

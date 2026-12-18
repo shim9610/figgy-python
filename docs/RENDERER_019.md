@@ -4,9 +4,9 @@ This integration uses the published upstream 0.19 release. See the
 [migration validation](RENDERER_019_AUDIT.md).
 
 The native extension and bundled WebAssembly module use the same upstream
-[0.19.6 release revision](https://github.com/shim9610/figgy/commit/c5642d2db7fd9aa976a68e1be3c318d0a51acadf)
-for renderer `0.19.6`. Model `0.13.3` was published from an
-[earlier tag](https://github.com/shim9610/figgy/commit/95ab670cf16fb655c3a1bf04f56ec45e84b60445)
+[0.19.8 release revision](https://github.com/shim9610/figgy/commit/594d732fe5d1abc8cde0e3f878c46d7d304835e2)
+for renderer `0.19.8`. Model `0.13.4` was published from an
+[earlier tag](https://github.com/shim9610/figgy/commit/2434c9a38667cba529c11902dc1801d9556c511c)
 and its model tree is identical at the renderer tag. The native binding uses the
 renderer constructors for extensible model types. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`

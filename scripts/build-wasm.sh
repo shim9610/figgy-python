@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Rebuild the public web host plus the recorded, bridge-only host patch.
 set -euo pipefail
-revision=c5642d2db7fd9aa976a68e1be3c318d0a51acadf
-model_revision=95ab670cf16fb655c3a1bf04f56ec45e84b60445
+revision=594d732fe5d1abc8cde0e3f878c46d7d304835e2
+model_revision=2434c9a38667cba529c11902dc1801d9556c511c
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 wasm_source=${FIGGY_WASM_SOURCE:-${TMPDIR:-/tmp}/figgy-web-kernel-$revision}
 if ! git -C "$wasm_source" rev-parse --git-dir >/dev/null 2>&1; then
