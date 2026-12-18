@@ -15,6 +15,9 @@ Actual Windows/RTX 4070 Ti measurements are recorded in
 actual pyqtgraph OpenGL rendering. The
 [macOS Apple M4 report](MACOS_GPU_RESULTS.md) repeats that comparison on Metal
 and compares `figgyplot 0.3.0` with the 0.4.0 candidate on the same machine.
+The [Windows 0.4.0 report](WINDOWS_040_RESULTS.md) repeats the Windows GPU
+comparison for the 0.4.0 candidate and the renderer 0.19.8 candidate
+(figgy master `ef1487aa`), with 0.3.0 measured on the same PC.
 
 Report charts are rendered with Figgy one panel at a time, then arranged as
 images. SVG embeds the finished PNG.
