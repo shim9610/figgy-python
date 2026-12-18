@@ -1,5 +1,6 @@
 import copy
 import io
+import json
 
 import numpy as np
 from PIL import Image
@@ -39,7 +40,7 @@ def test_exported_python_replays_layout_and_style(plot):
     artist.set_linewidth(3)
     state = fig.get_settings()
     image = fig.render_rgba().copy()
-    code = fig.to_code("restored")
+    code = fig.to_code("restored", mode='exact')
     with figgy.Figure(figsize=(6, 4), dpi=100, pool_bytes=8 * 1024**2) as restored:
         restored.axes[0].plot(x, np.sin(x), id="signal", label="Signal")
         exec(code, {"restored": restored})
@@ -167,6 +168,56 @@ def test_log_axes_render_and_pick_in_native_coordinates(plot):
     assert ax.get_xscale() == ax.get_yscale() == "linear"
 
 
+def test_native_pick_reuses_preparation_until_document_changes(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        ax.plot([0, .25, .5, .75, 1], [0] * 5, id="signal")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(-2, 2)
+
+        def pick(x=.5, y=0):
+            left, top, width, height = json_bounds(fig, "data_area")["rect"]
+            low, high = ax.get_ylim()
+            return fig.select(left + x * width, top + (high - y) / (high - low) * height)
+
+        def preparations():
+            return fig.info["host_work"].get("native_pick_prepare", {}).get("count", 0)
+
+        fig.render_rgba()
+        assert pick() == "signal"
+        assert pick(x=.75) == "signal"  # Commit a different selected row.
+        assert pick(y=1) is None
+        assert pick() == "signal"
+        assert preparations() == 0
+
+        ax.set_ylim(-1, 3)
+        assert pick(y=1) is None  # The previous mask was at this pixel.
+        assert pick() == "signal"
+        assert preparations() == 1
+
+        ax.plot([0, .5, 1], [1, 1, 1], id="added")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(-1, 3)
+        assert pick(y=1) == "added"
+        assert preparations() == 2
+
+        # An invalid fit rolls back a series after the renderer added it.
+        temporary = dict(fig.get_settings()["series"][1], series_id="temporary")
+        with pytest.raises(ValueError, match="range must be finite and increasing"):
+            fig._native.add_series_fitted(json.dumps(temporary), None, [0, 1, 3, -1])
+        assert [s["series_id"] for s in fig.get_settings()["series"]] == ["signal", "added"]
+        assert pick(y=1) == "added"
+        assert preparations() == 3
+
+        fig.set_size_inches(6, 3)
+        assert pick() == "signal"
+        assert preparations() == 4
+        fig.render_rgba(scale=2)
+        assert pick(y=1) == "added"
+        assert preparations() == 4
+
+
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize("values,limits", [
     ([-10, 0, 2, 20], (2, 20)),
@@ -238,6 +289,13 @@ def test_log_axes_fit_positive_errorbar_endpoints_with_nonpositive_centers(backe
         for key in keys:
             axis = fig.get_settings()["config"][key]
             assert (axis["min"], axis["max"]) == pytest.approx((1, 10))
+        # Replaying the original settings must recover the matching endpoints
+        # even when the kernel has already released all source snapshots.
+        fig.apply_settings(before)
+        getattr(ax, "set_" + dimension + "scale")("log")
+        for key in keys:
+            axis = fig.get_settings()["config"][key]
+            assert (axis["min"], axis["max"]) == pytest.approx((100, 200))
         np.testing.assert_array_equal(other, [1., 2.])
 
 

@@ -1,0 +1,236 @@
+{
+ "measured_at": "2026-12-18 (Asia/Seoul)",
+ "method": "bench692: one process per run, one float64 line of 5,000,000 points at 960x600, y limits fixed to -1.6..1.6 before the first draw, three interleaved rounds (0.3.0, 0.19.7, ef1487aa); times in ms; xlim_edit_redraw and repeat_pick are medians of 5 inside a run",
+ "builds": {
+  "0.3.0": "figgyplot 0.3.0 PyPI macOS arm64 wheel (figgy-renderer 0.17.0)",
+  "0.19.7": "figgy-python 19d591a with figgy-renderer =0.19.7 / figgy-model =0.13.4 from crates.io",
+  "ef1487aa": "figgy-python 19d591a with figgy-renderer and figgy-model patched to figgy master ef1487aaacb5adb475639cf7701a1e2e3dd6f856 ([patch.crates-io], no wrapper code changes)"
+ },
+ "rows": [
+  {
+   "label": "0.3.0",
+   "figgyplot": "0.3.0",
+   "first_figure": 31.641290988773108,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 17.65133300796151,
+   "x_upload_linspace": 15.754083986394107,
+   "plot_total": 41.54854197986424,
+   "first_draw": 377.5528750848025,
+   "xlim_edit_redraw": 65.44383300933987,
+   "first_pick": 7.243374944664538,
+   "picked": true,
+   "repeat_pick": 1.1248750379309058,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "0.19.7",
+   "figgyplot": "0.4.0",
+   "first_figure": 55.90804200619459,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 24.452207959257066,
+   "x_upload_linspace": 27.546375058591366,
+   "plot_total": 66.38879096135497,
+   "first_draw": 768.7637079507113,
+   "xlim_edit_redraw": 135.27558301575482,
+   "first_pick": 8.135917014442384,
+   "picked": true,
+   "repeat_pick": 1.4027500292286277,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "ef1487aa",
+   "figgyplot": "0.4.0",
+   "first_figure": 43.84037503041327,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 13.991000014357269,
+   "x_upload_linspace": 16.86195796355605,
+   "plot_total": 44.44520908873528,
+   "first_draw": 395.4984999727458,
+   "xlim_edit_redraw": 69.2524160258472,
+   "first_pick": 51.290374947711825,
+   "picked": true,
+   "repeat_pick": 1.4284159988164902,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "0.3.0",
+   "figgyplot": "0.3.0",
+   "first_figure": 17.420666990801692,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 16.50737493764609,
+   "x_upload_linspace": 15.913291950710118,
+   "plot_total": 39.488667040131986,
+   "first_draw": 377.1747919963673,
+   "xlim_edit_redraw": 68.68050002958626,
+   "first_pick": 5.019292002543807,
+   "picked": true,
+   "repeat_pick": 1.1109169572591782,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "0.19.7",
+   "figgyplot": "0.4.0",
+   "first_figure": 37.11895796004683,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 25.0749159604311,
+   "x_upload_linspace": 26.735750027000904,
+   "plot_total": 62.40399996750057,
+   "first_draw": 767.2269999748096,
+   "xlim_edit_redraw": 134.03324992395937,
+   "first_pick": 6.492082960903645,
+   "picked": true,
+   "repeat_pick": 1.458332990296185,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "ef1487aa",
+   "figgyplot": "0.4.0",
+   "first_figure": 33.80670794285834,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 14.38279205467552,
+   "x_upload_linspace": 17.086083069443703,
+   "plot_total": 42.422167025506496,
+   "first_draw": 390.5557079706341,
+   "xlim_edit_redraw": 68.81179194897413,
+   "first_pick": 51.24400008935481,
+   "picked": true,
+   "repeat_pick": 1.397291081957519,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "0.3.0",
+   "figgyplot": "0.3.0",
+   "first_figure": 17.569374991580844,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 16.488125082105398,
+   "x_upload_linspace": 16.13704103510827,
+   "plot_total": 39.37829099595547,
+   "first_draw": 376.64420902729034,
+   "xlim_edit_redraw": 65.88429200928658,
+   "first_pick": 4.961875034496188,
+   "picked": true,
+   "repeat_pick": 1.1415830813348293,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "0.19.7",
+   "figgyplot": "0.4.0",
+   "first_figure": 36.70570894610137,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 25.847582961432636,
+   "x_upload_linspace": 27.870084042660892,
+   "plot_total": 64.86120901536196,
+   "first_draw": 773.5928749898449,
+   "xlim_edit_redraw": 130.10329101234674,
+   "first_pick": 6.487625068984926,
+   "picked": true,
+   "repeat_pick": 1.4663339825347066,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  },
+  {
+   "label": "ef1487aa",
+   "figgyplot": "0.4.0",
+   "first_figure": 33.57354202307761,
+   "adapter": {
+    "backend": "Metal",
+    "device_type": "IntegratedGpu",
+    "driver": "",
+    "initial_pool_capacity_bytes": 8388608,
+    "maximum_column_pool_bytes": 4294967292,
+    "name": "Apple M4"
+   },
+   "y_upload": 14.149334048852324,
+   "x_upload_linspace": 16.935791936703026,
+   "plot_total": 42.27737500332296,
+   "first_draw": 393.210707930848,
+   "xlim_edit_redraw": 65.21341705229133,
+   "first_pick": 50.05887500010431,
+   "picked": true,
+   "repeat_pick": 1.4600830618292093,
+   "info": {
+    "column_uploads": 4,
+    "rgba_readbacks": 6
+   }
+  }
+ ]
+}

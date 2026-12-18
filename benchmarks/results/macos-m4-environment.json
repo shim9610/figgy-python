@@ -1,0 +1,56 @@
+{
+  "measured_at": "2026-12-17 (Asia/Seoul)",
+  "figgyplot_source_commit": "b756066ca5ea63967409bb9f2be29633f1689ba3",
+  "figgyplot_source": "PR #23 head (0.4.0 candidate), installed from source with pip install '.[benchmark,benchmark-gpu]'",
+  "comparison_figgyplot_0_3_0": "PyPI wheel figgyplot-0.3.0-cp312-cp312-macosx_11_0_arm64.whl in a separate venv",
+  "harness_commit": "b756066 benchmarks/compare.py and gpu_backends.py (identical to main cc379a1)",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.12.16 (main, Oct 25 2026, 18:24:37) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "machine": {
+    "machine_name": "Mac mini",
+    "machine_model": "Mac16,10",
+    "chip_type": "Apple M4",
+    "number_processors": "proc 10:0:4:6",
+    "physical_memory": "16 GB"
+  },
+  "gpu": {
+    "sppci_model": "Apple M4",
+    "sppci_cores": "10",
+    "spdisplays_mtlgpufamilysupport": "spdisplays_metal4"
+  },
+  "power": "AC (Mac mini); default energy settings; no other benchmark load",
+  "versions": {
+    "figgyplot": "0.4.0",
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": "0.14.0",
+    "PySide6": "6.12.1",
+    "PyOpenGL": "4.0.0",
+    "psutil": "7.2.2",
+    "fastplotlib": "0.7.0",
+    "pygfx": "0.17.0",
+    "wgpu": "0.33.0",
+    "rendercanvas": "3.1.2",
+    "vispy": "0.17.0",
+    "pillow": "13.0.0"
+  },
+  "graphics_apis": {
+    "figgy": "wgpu Metal",
+    "fastplotlib": "wgpu-py Metal",
+    "vispy": "OpenGL 2.1 Metal compatibility context (Apple)",
+    "pyqtgraph-opengl": "OpenGL 2.1 Metal compatibility context (Apple)",
+    "matplotlib": "Agg (CPU)"
+  },
+  "commands": [
+    "python benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds line --signals smooth noisy --backends figgy matplotlib-default matplotlib-unsimplified pyqtgraph-opengl fastplotlib vispy --repeats 5 --timeout 120 --output benchmarks/results/macos-m4-gpu-line.json",
+    "python benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds scatter --signals noisy --backends figgy matplotlib-default fastplotlib vispy --repeats 5 --timeout 120 --output benchmarks/results/macos-m4-gpu-scatter.json",
+    "python benchmarks/compare.py --sizes 100000 1000000 4000000 --kinds heatmap --backends figgy matplotlib-default --repeats 5 --timeout 120 --output benchmarks/results/macos-m4-heatmap.json",
+    "(figgyplot 0.3.0 venv) python benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds line scatter --signals smooth noisy --backends figgy --repeats 5 --timeout 120 --output benchmarks/results/macos-m4-figgy030-line-scatter.json",
+    "(figgyplot 0.3.0 venv) python benchmarks/compare.py --sizes 100000 1000000 4000000 --kinds heatmap --backends figgy --repeats 5 --timeout 120 --output benchmarks/results/macos-m4-figgy030-heatmap.json",
+    "3 interleaved rounds x {0.3.0, 0.4.0}: python benchmarks/compare.py --sizes 1000000 5000000 --kinds line scatter --signals noisy --backends figgy --repeats 5 --timeout 120"
+  ],
+  "notes": [
+    "Result JSON 'versions.figgy-python' is null because the distribution is named figgyplot; this branch adds figgyplot to the recorded versions.",
+    "One error traceback path in macos-m4-gpu-line.json was shortened to <venv>/ to remove local directories."
+  ]
+}

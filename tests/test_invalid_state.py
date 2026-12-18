@@ -1,6 +1,7 @@
 """Minimized regressions discovered by seeded mutation/state fuzzing."""
 
 import copy
+import json
 
 import numpy as np
 import pytest
@@ -106,6 +107,31 @@ def test_unrepresentable_source_data_and_all_nonfinite_arrays_are_atomic(backend
             assert figure.get_settings() == before and figure.revision == revision
             assert figure.info["columns"] == 0
         ax.plot([0, 1], [0, 1])
+
+
+def test_native_column_upload_validates_staged_data_before_publishing():
+    with figgy.Figure(backend="native") as figure:
+        native = figure._native
+        before = figure.info
+        for values, allow_missing, message in (
+            ([1.0, 1e300], False, "index 1 exceeds the f32"),
+            ([np.nan, np.inf], True, "no finite values"),
+            ([np.nan, np.nan], False, "no finite values"),
+        ):
+            with pytest.raises(ValueError, match=message):
+                native.upload_column("values", np.array(values), allow_missing=allow_missing)
+            assert json.loads(native.column_extents_json()) == {}
+            for key in ("columns", "column_uploads", "pool_used_bytes"):
+                assert figure.info[key] == before[key]
+
+        values = np.array([0.1, np.nan, 0.3], dtype=np.float64)
+        native.upload_column("values", values)
+        native.upload_column("missing", np.full(2, np.nan, dtype=np.float32), allow_missing=True)
+        assert json.loads(native.column_extents_json()) == {
+            "values": [0.1, 0.3],
+            "missing": [None, None],
+        }
+        assert figure.info["column_uploads"] == before["column_uploads"] + 2
 
 
 def test_heatmap_allocation_failure_preserves_existing_chart_and_pool():

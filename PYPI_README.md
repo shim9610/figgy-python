@@ -2,10 +2,13 @@
 
 **Plot NumPy data on the GPU. Edit directly. Reuse the settings in Python.**
 
-Explore lines, scatter, errorbars, histograms, heatmaps, contours, categorical
-bars, boxplots, pies and donuts in native windows or Jupyter.
+Explore lines, scatter, errorbars, histograms, heatmaps, contours, polar and radar
+plots, categorical bars, boxplots, pies and donuts in native windows or Jupyter.
 Adjust the axes, text, colors and layout, then copy executable Python to reuse
-the result across datasets. Export the edited chart directly to PNG.
+the result across datasets. Export the edited chart to PNG, SVG or PDF. SVG and
+PDF embed the chart's data as raster images and draw axes and text glyph outlines
+as vectors. Use `fig.savefig("chart.pdf", scale=2)` or
+`fig.savefig("chart.pdf", dpi=300)` to increase raster resolution at the same page size.
 
 [Examples](https://github.com/shim9610/figgy-python/tree/main/examples) ·
 [Documentation](https://github.com/shim9610/figgy-python/tree/main/docs) ·
@@ -76,9 +79,12 @@ separately. These measurements include RGBA readback and do not measure UI FPS.
 
 ## Install
 
-This description covers the published **figgyplot 0.3.0** release. The
-[source checkout](https://github.com/shim9610/figgy-python#install) may contain
-subsequent changes; its renderer migration does not update installed wheels.
+This distribution is **figgyplot 0.4.0**, using Figgy renderer 0.19.2. It includes
+SVG and PDF export, Gantt timelines, energy levels, Feynman diagrams, and
+reusable styles. See the
+[renderer 0.19 API](https://github.com/shim9610/figgy-python/blob/main/docs/RENDERER_019.md),
+[style guide](https://github.com/shim9610/figgy-python/blob/main/docs/STYLE_TOKENS.md)
+and [review guide](https://github.com/shim9610/figgy-python/blob/main/docs/REVIEW_FEEDBACK_VIEWS.md).
 
 Install from PyPI:
 
@@ -100,12 +106,15 @@ is available.
 
 ```python
 import numpy as np
-import figgyplot as plt
+import figgyplot as fg
 
 x = np.linspace(0, 20, 100_000, dtype=np.float32)
-fig, ax = plt.subplots(backend="native", figsize=(8, 5), dpi=120)
-ax.plot(x, np.sin(x), id="signal")
-ax.set_title("Edit, copy Python, and reuse")
+fig, ax = fg.subplots(backend="native", figsize=(8, 5), dpi=120)
+line, = ax.plot(x, np.sin(x), lw=2, label="Signal", id="signal")
+ax.set(title="Edit, copy Python, and reuse", xlabel="Time (s)", ylabel="Amplitude")
+ax.tick_params(direction="out", labelsize=10)
+ax.spines["top"].set_visible(False)
+ax.legend(loc="upper right")
 try:
     fig.show()                  # Edit; close the window to continue.
     fig.savefig("edited.png")  # Save the edited chart without the UI.
@@ -113,7 +122,18 @@ finally:
     fig.close()
 ```
 
-In Jupyter, use `plt.subplots(backend="webgpu")` and display `fig.widget()`.
+The supported plotting API follows Matplotlib's object and unit conventions.
+Existing objects remain editable through handles such as `line.set(color="C2")`
+and `ax.title.set_fontsize(14)`. Copy Python generates public setters by default;
+`fig.to_code(mode="exact")` retains full document recovery. See the
+[API subset and limits](https://github.com/shim9610/figgy-python/blob/main/docs/MATPLOTLIB_API.md).
+Matplotlib itself is not a runtime dependency.
+
+Use `import figgyplot.pyplot as plt` for the stateful plotting subset.
+
+In Jupyter, use `fg.subplots(backend="webgpu")` and display `fig.widget()`.
+Choose a format and resolution scale next to the save button or use
+`await fig.savefig_async("chart.pdf", dpi=300)`.
 Selection and editing run in the notebook's browser. Both hosts expose tick
 visibility/direction, numeric notation/significant digits, rich text editing,
 axis/color logarithms and histogram-bin values. Matching opposite axes share
