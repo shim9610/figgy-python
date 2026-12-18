@@ -348,3 +348,55 @@ def test_tick_options_convert_once_and_do_not_alias_per_axis_colors(monkeypatch)
         state["config"]["grid"]["major_x_color"]["a"] = 0.3
         assert state["config"]["top_x"]["label_style"]["color"]["a"] == 1
         assert state["config"]["grid"]["minor_x_color"]["a"] == 1
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_axis_limits_read_and_commit_the_document_once(monkeypatch, backend):
+    # A heatmap's settings hold one entry per matrix column, so every extra
+    # read, copy or validation of the document made set_xlim slower on
+    # larger images. One read, one commit, one history step.
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.imshow([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]], extent=(0, 3, 0, 2))
+        get, apply = fig.get_settings, fig.apply_settings
+        reads, commits = [], []
+
+        def counted_get():
+            reads.append(None)
+            return get()
+
+        def counted_apply(*args, **kwargs):
+            commits.append(None)
+            return apply(*args, **kwargs)
+
+        monkeypatch.setattr(fig, "get_settings", counted_get)
+        monkeypatch.setattr(fig, "apply_settings", counted_apply)
+        revision = fig.revision
+        assert ax.set_xlim(2.5, 0.5) == (2.5, 0.5)
+        assert len(commits) == 1
+        assert len(reads) <= 2  # the edit's read and apply_settings' rollback copy
+        assert fig.revision == revision + 1
+        assert ax.get_xlim() == (2.5, 0.5) and ax.xaxis_inverted()
+        monkeypatch.undo()
+        fig.undo(expected_revision=fig.revision)
+        assert not ax.xaxis_inverted()
+
+
+def test_axis_limits_inside_a_batch_commit_with_the_batch():
+    with fg.Figure() as fig:
+        ax = fig.axes[0]
+        ax.plot([0.0, 1.0, 2.0], [1.0, 3.0, 2.0])
+        revision = fig.revision
+        with fig.batch_update():
+            ax.set_xlim(0.25, 1.75)
+            ax.set_ylim(4.0, 0.0)
+            assert fig.revision == revision
+        assert fig.revision == revision + 1
+        assert ax.get_xlim() == (0.25, 1.75)
+        assert ax.get_ylim() == (4.0, 0.0) and ax.yaxis_inverted()
+        before = fig.get_settings()
+        with pytest.raises(RuntimeError):
+            with fig.batch_update():
+                ax.set_xlim(-5.0, 5.0)
+                raise RuntimeError("roll back")
+        assert fig.get_settings() == before

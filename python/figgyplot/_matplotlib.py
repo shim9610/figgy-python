@@ -1774,36 +1774,40 @@ class AxesMethods:
             old = getattr(self, "get_" + dimension + "lim")()
             first = old[0] if first is None else first
             second = old[1] if second is None else second
-        state = self.figure.get_settings()
-        kind = family(state)
-        formatter = None if kind else self._axis_node(state, dimension)["label_style"]["format"]
-        timestamp = formatter.get("Timestamp") if isinstance(formatter, dict) else None
-        if timestamp is not None:
-            multiplier = {"Seconds": 1, "Milliseconds": 1_000, "Microseconds": 1_000_000,
-                          "Nanoseconds": 1_000_000_000}[timestamp["unit"]]
+        # Read, edit and commit under the Figure lock, as batch_update did.
+        with self.figure._lock:
+            state = self.figure.get_settings()
+            kind = family(state)
+            formatter = None if kind else self._axis_node(state, dimension)["label_style"]["format"]
+            timestamp = formatter.get("Timestamp") if isinstance(formatter, dict) else None
+            if timestamp is not None:
+                multiplier = {"Seconds": 1, "Milliseconds": 1_000, "Microseconds": 1_000_000,
+                              "Nanoseconds": 1_000_000_000}[timestamp["unit"]]
 
-            def axis_number(value):
-                if not isinstance(value, (date, np.datetime64)):
-                    try:
-                        return _number(value, "limit")
-                    except ValueError:
-                        if not isinstance(value, str):
-                            raise
-                return _number(_calendar_seconds([value])[0] * multiplier, "limit")
+                def axis_number(value):
+                    if not isinstance(value, (date, np.datetime64)):
+                        try:
+                            return _number(value, "limit")
+                        except ValueError:
+                            if not isinstance(value, str):
+                                raise
+                    return _number(_calendar_seconds([value])[0] * multiplier, "limit")
 
-            first, second = axis_number(first), axis_number(second)
-        else:
-            first, second = _number(first, "limit"), _number(second, "limit")
-        if first == second:
-            raise ValueError("limits must be different")
-        if kind and first > second:
-            raise NotImplementedError(
-                "this bounded renderer does not support reversed value axes"
-            )
-        with self.figure.batch_update():
-            self._set_bounds(dimension, min(first, second), max(first, second))
+                first, second = axis_number(first), axis_number(second)
+            else:
+                first, second = _number(first, "limit"), _number(second, "limit")
+            if first == second:
+                raise ValueError("limits must be different")
+            if kind and first > second:
+                raise NotImplementedError(
+                    "this bounded renderer does not support reversed value axes"
+                )
+            # One document, one commit: the bounds, their automatic ticks and the
+            # inversion flag are validated and applied together. A heatmap's
+            # document grows with its matrix columns, so each extra settings
+            # read, copy or validation here costs more on larger images.
+            self._bounds_into(state, dimension, min(first, second), max(first, second))
             if not kind:
-                state = self.figure.get_settings()
                 cfg = self._config(state)
                 keys = (
                     ("bottom_x", "top_x") if dimension == "x" else ("left_y", "right_y")
@@ -1813,7 +1817,7 @@ class AxesMethods:
                 for key in keys:
                     node = self._axis_node(state, dimension) if self.overlay_id else cfg[key]
                     node["inverted"] = first > second
-                self.figure.apply_settings(state)
+            self.figure.apply_settings(state)
         return first, second
 
     def tick_params(self, axis="both", which="major", reset=False, **kwargs):

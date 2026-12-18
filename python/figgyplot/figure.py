@@ -1876,11 +1876,22 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         return [spec for spec in state['series'] if spec['series_id'] in owned]
 
     def _set_bounds(self, dimension, low, high):
+        state = self.figure.get_settings()
+        low, high = self._bounds_into(state, dimension, low, high)
+        self.figure.apply_settings(state)
+        return low, high
+
+    def _bounds_into(self, state, dimension, low, high):
+        """Write fitted bounds and automatic ticks into ``state``; commit nothing.
+
+        Callers that edit more of the same document (``set_xlim`` also writes
+        the inversion flag) commit it once, instead of reading and validating
+        the whole settings document per step.
+        """
         from ._native import fitted_range_json
         low, high = float(low), float(high)
         if not math.isfinite(low) or not math.isfinite(high) or low >= high:
             raise ValueError('range must be finite and increasing')
-        state = self.figure.get_settings()
         kind = _family(state)
         if kind:
             if kind == 'categorical':
@@ -1891,7 +1902,6 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             if kind not in ('boxplot','radar') or dimension != value_axis:
                 raise ValueError(f'{kind} does not support an adjustable {dimension} value axis')
             state[kind]['value_range'] = [low, high]
-            self.figure.apply_settings(state)
             return low, high
         state['config']['active_layer'] = _document.target_layer(state, self.subplot_id, self.overlay_id)
         state['config'] = json.loads(fitted_range_json(json.dumps(state['config']), dimension, low, high))
@@ -1903,7 +1913,6 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             keys = ('right_y',) if self.overlay_id else ('left_y', 'right_y')
         for key in keys:
             _document.set_tick_mode(state, self.subplot_id, self.overlay_id, key, True)
-        self.figure.apply_settings(state)
         return low, high
 
     def set_draw_style(self, mode="precise", **options):
