@@ -35,6 +35,5 @@ sha2 = "0.10"
 lto = "thin"
 codegen-units = 1
 
-# During 0.19 integration, Cargo.lock and bundled WASM pin the same upstream Git
-# revision. Switch to the exact published registry version for the final release;
-# see python/figgyplot/assets/provenance.json and docs/PUBLISHING.md.
+# Match the exact registry pins to the bundled WASM source.
+# See python/figgyplot/assets/provenance.json and docs/PUBLISHING.md.

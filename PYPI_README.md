@@ -79,7 +79,7 @@ separately. These measurements include RGBA readback and do not measure UI FPS.
 
 ## Install
 
-This distribution is **figgyplot 0.4.0**, using Figgy renderer 0.19.2. It includes
+This distribution is **figgyplot 0.4.0**, using Figgy renderer 0.19.8. It includes
 SVG and PDF export, Gantt timelines, energy levels, Feynman diagrams, and
 reusable styles. See the
 [renderer 0.19 API](https://github.com/shim9610/figgy-python/blob/main/docs/RENDERER_019.md),
@@ -130,6 +130,9 @@ and `ax.title.set_fontsize(14)`. Copy Python generates public setters by default
 Matplotlib itself is not a runtime dependency.
 
 Use `import figgyplot.pyplot as plt` for the stateful plotting subset.
+`plt.subplot(2, 1, 2)` selects the lower panel, and `plt.colorbar()` uses the
+most recent scalar-mapped artist on the selected panel.
+Pass `transparent=True` to `savefig()` to clear the background for one export.
 
 In Jupyter, use `fg.subplots(backend="webgpu")` and display `fig.widget()`.
 Choose a format and resolution scale next to the save button or use

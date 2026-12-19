@@ -229,27 +229,17 @@ passing all nine production-index installation jobs. PyPI's public JSON metadata
 also confirms version 0.2.1 with 75 distribution files.
 
 The published 0.3.0 release uses figgy-renderer 0.17.0 and includes the fixes
-reported against 0.2.1; it also carries the installation instructions prepared
-as 0.2.2, which was never uploaded. The renderer 0.18 migration targets Python
-0.4.0 and needs its own TestPyPI build/upload and installation
-checks before promotion. Follow the coordinated version order above while
-retaining the native/WASM source pins.
-Future description changes are package metadata: committing `PYPI_README.md`
-does not replace the uploaded release's description. Publish a new version to
-include an updated description; this documentation change does not upload one.
+reported against 0.2.1. It also carries the installation instructions prepared
+as 0.2.2, which was never uploaded. Python 0.4.0 uses the published 0.19
+renderer and needs its own TestPyPI build, upload and installation checks before
+promotion. The PyPI description comes from `PYPI_README.md` at build time.
+The preflight checks its versions and `THIRD_PARTY_NOTICES.md` against the
+package metadata and bundled renderer provenance.
 
-
-Renderer 0.19 integration release checks include EnergyLevels, Ternary and
-Parallel subplots beside a Cartesian root. The beta.2 pin with the upstream
-[figgy #325](https://github.com/shim9610/figgy/issues/325) fix passes the native and
-notebook model cases and the actual Jupyter widget render.
-The energy stroke and transition selection fix from
-[figgy #321](https://github.com/shim9610/figgy/issues/321) is included in beta.2.
-The browser calls public
-`selection_details()` directly; native resolves record sources with public
-`energy_level_records`, without retaining numerical arrays.
-
-Re-run the real browser radar pointer scenario after resolving
-[figgy #327](https://github.com/shim9610/figgy/issues/327), related to #299.
-The November 18 software WebGPU measurement exceeded 300 seconds on the previous
-pin. Recheck the first click on the exact release source.
+For every new pin, run the native and notebook tests for energy levels,
+ternary and parallel subplots beside a Cartesian root
+([figgy #325](https://github.com/shim9610/figgy/issues/325)). Verify transition
+selection and stroke editing ([figgy #321](https://github.com/shim9610/figgy/issues/321))
+and run the radar pointer scenario in both real hosts
+([figgy #327](https://github.com/shim9610/figgy/issues/327)). Check the first
+pick and subsequent picks separately on the same adapter.

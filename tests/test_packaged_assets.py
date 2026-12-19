@@ -362,3 +362,20 @@ def test_webgpu_host_calls_exist_in_packaged_wasm_api():
     calls=set(re.findall(r"\bchart\.([A-Za-z_][A-Za-z_0-9]*)\s*\(", (ROOT / "python/figgyplot/webgpu.js").read_text()))
     exported=set(re.findall(r"^\s*(\w+)\(", (ASSETS / "figgy.d.ts").read_text(), re.M))
     assert calls <= exported, "Unavailable packaged WASM methods: " + ", ".join(sorted(calls-exported))
+
+
+def test_distribution_descriptions_match_bundled_versions():
+    """Catch stale release descriptions before building the distribution matrix."""
+    import json
+
+    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    version = re.search(r'^version = "([^"]+)"', cargo, re.MULTILINE).group(1)
+    provenance = json.loads((ASSETS / "provenance.json").read_text(encoding="utf-8"))
+    renderer = provenance["renderer_version"]
+    description = (ROOT / "PYPI_README.md").read_text(encoding="utf-8")
+    assert f"figgyplot {version}" in description
+    assert f"Figgy renderer {renderer}" in description
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert f"`figgy-renderer` `{renderer}`" in notices
+    assert f"web package `{provenance['web_package_version']}`" in notices
+    assert provenance["upstream_revision"] in notices
