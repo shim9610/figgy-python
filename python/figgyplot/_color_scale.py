@@ -4,7 +4,7 @@ import json
 import math
 from functools import lru_cache
 
-import numpy as np
+from ._validation import finite_range
 
 
 def has_scalar_mapping(render_type):
@@ -27,11 +27,11 @@ def color_palettes():
 
 
 def colorbar(config, values, cmap, vmin, vmax):
-    finite = np.asarray(values)[np.isfinite(values)]
-    if not finite.size:
+    limits = finite_range(values)
+    if limits is None:
         raise ValueError("mapped values need at least one finite value")
-    low = float(finite.min()) if vmin is None else float(vmin)
-    high = float(finite.max()) if vmax is None else float(vmax)
+    low = limits[0] if vmin is None else float(vmin)
+    high = limits[1] if vmax is None else float(vmax)
     if low == high:
         high = low + max(1.0, abs(low) * 0.01)
     _set_colorbar(config, cmap, low, high)

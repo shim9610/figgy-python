@@ -3,17 +3,38 @@
 import json
 import numpy as np
 from ._native import NotebookFigure
+from ._validation import composite_tokens, finite_range
 
 
 def _finite_extent(values, valid=None):
-    finite = values[np.isfinite(values) if valid is None else valid]
-    if not finite.size:
+    limits = finite_range(values, valid)
+    if limits is None:
         return None
-    positive = finite[finite > 0]
+    low, high = limits
+    positive = low if low > 0 else None
+    if low <= 0 < high:
+        mask = values > 0
+        if valid is not None:
+            mask &= valid
+        positive = float(np.minimum.reduce(values, where=mask, initial=np.inf, dtype=np.float64))
+    return low, high, positive
+
+
+def _combined_extent(extents):
+    """Union already reduced domains so the samples never need concatenation."""
+    present = [extent for extent in extents if extent is not None]
+    if not present:
+        return None
     return (
-        float(finite.min()), float(finite.max()),
-        float(positive.min()) if positive.size else None,
+        min(low for low, _, _ in present),
+        max(high for _, high, _ in present),
+        min((p for _, _, p in present if p is not None), default=None),
     )
+
+
+def _snapshot(array):
+    little = np.asarray(array, dtype=array.dtype.newbyteorder("<"))
+    return str(array.dtype), little.tobytes(order="C")
 
 
 class NotebookData:
@@ -33,10 +54,7 @@ class NotebookData:
             record = self.composites.get(id)
             if record is None: return None
             id = record[1].get(field)
-        entry = self.columns.get(id)
-        if entry is None: return None
-        dtype, data = entry
-        return np.frombuffer(data, dtype=np.dtype(dtype).newbyteorder('<'))
+        return self._array(id) if id in self.columns else None
 
     def _cache_range_endpoints(self, series):
         # Share the existing binary snapshots. Only figures with a link need
@@ -65,34 +83,39 @@ class NotebookData:
             raise RuntimeError(
                 "Notebook columns are sealed after display; create a new Figure to change source data"
             )
+        if id in self.columns:
+            raise ValueError(f"column ID already exists: {id!r}")
+        # Register only after taking an independent copy for the browser.
+        snapshot = _snapshot(array)
         self.model.upload_column(id, array, allow_missing=allow_missing)
-        # Independent snapshot: later user mutations must not alter transferred data.
-        little = np.asarray(array, dtype=array.dtype.newbyteorder("<"))
-        self.columns[id] = (str(array.dtype), little.tobytes(order="C"))
+        self.columns[id] = snapshot
 
     def upload_composite(self, kind, id, fields):
         if self.sealed:
             raise RuntimeError("Notebook data is sealed after display")
         if kind not in ("record", "ragged", "triangles"):
             raise ValueError("unknown composite kind")
-        entries = {}
+        if not fields:
+            raise ValueError("composite data needs at least one field")
+        entries = composite_tokens(id, fields, self.columns)
+        # Do not publish any field until the entire resource has been accepted.
+        snapshots = {}
+        ranges = []
         for key, array in fields.items():
             a = np.ascontiguousarray(array)
-            token = id + "::" + key
-            self.columns[token] = (
-                str(a.dtype),
-                a.astype(a.dtype.newbyteorder("<"), copy=False).tobytes(),
-            )
-            entries[key] = token
-        flat = np.concatenate([np.asarray(a, dtype=float) for a in fields.values()])
-        finite = flat[np.isfinite(flat)]
-        lo, hi = (
-            (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
-        )
-        self.model.register_composite_metadata(
-            id, len(next(iter(fields.values()))), lo, hi
-        )
+            snapshots[entries[key]] = _snapshot(a)
+            limits = finite_range(a)
+            if limits is not None:
+                ranges.append(limits)
+        lo = min((r[0] for r in ranges), default=0.0)
+        hi = max((r[1] for r in ranges), default=1.0)
+        self.model.register_composite_metadata(id, len(next(iter(fields.values()))), lo, hi)
+        self.columns.update(snapshots)
         self.composites[id] = (kind, entries)
+
+    def _array(self, name):
+        dtype, data = self.columns[name]
+        return np.frombuffer(data, dtype=np.dtype(dtype).newbyteorder("<"))
 
     def cache_series_extents(self, spec_json):
         # Only bounded extent metadata survives transfer release, never sample arrays.
@@ -116,13 +139,14 @@ class NotebookData:
                         [_finite_extent(x[:rows], valid), _finite_extent(y[:rows], valid)],
                         [_finite_extent(x[:rows], drawn), _finite_extent(y[:rows], drawn)],
                     )
+                if has_errors:
+                    self.model.cache_errorbar_extents(
+                        spec_json,
+                        self._error_extent(x, valid, style.get("err_x")),
+                        self._error_extent(y, valid, style.get("err_y")),
+                    )
         if style.get("matrix", {}).get("grid_layout") == "Hexagonal":
-
-            def grid_array(name):
-                dtype, data = self.columns[name]
-                return np.frombuffer(data, dtype=np.dtype(dtype).newbyteorder("<"))
-
-            x, y = grid_array(spec["x_column"]), grid_array(spec["y_column"])
+            x, y = self._array(spec["x_column"]), self._array(spec["y_column"])
             dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
             bounds = [
                 (float(x.min()) - abs(dx) * 2 / 3, float(x.max()) + abs(dx) * 2 / 3),
@@ -140,58 +164,40 @@ class NotebookData:
             and "Data" in style["style"]["scale"]
             and "Points" in style["components"]
         ):
-
-            def vector_array(name):
-                dtype, data = self.columns[name]
-                return np.frombuffer(
-                    data, dtype=np.dtype(dtype).newbyteorder("<")
-                ).astype(np.float64)
-
-            x, y = vector_array(spec["x_column"]), vector_array(spec["y_column"])
-            u, v = (
-                vector_array(style["components"]["Points"][key]) for key in ("u", "v")
-            )
+            x, y = self._array(spec["x_column"]), self._array(spec["y_column"])
+            u, v = (self._array(style["components"]["Points"][key]) for key in ("u", "v"))
             factor = style["style"]["scale"]["Data"]["factor"]
             pivot = style["style"].get("pivot", "Tail")
             start, end = {"Tail": (0, 1), "Middle": (-0.5, 0.5), "Tip": (-1, 0)}[pivot]
             valid = np.isfinite(x) & np.isfinite(y) & np.isfinite(u) & np.isfinite(v)
             extents = []
+
+            def endpoint(origin, component, offset):
+                if offset == 0:
+                    return _finite_extent(origin, valid)
+                delta = np.multiply(component, offset * factor, dtype=np.float64)
+                np.add(delta, origin, out=delta)
+                return _finite_extent(delta, valid)
+
             for origin, component in ((x, u), (y, v)):
-                values = np.concatenate(
-                    (
-                        (origin + start * factor * component)[valid],
-                        (origin + end * factor * component)[valid],
-                    )
-                )
-                extents.append(_finite_extent(values))
+                extents.append(_combined_extent(
+                    endpoint(origin, component, offset) for offset in (start, end)
+                ))
             self.model.cache_fit_extent(spec["series_id"], *extents)
-        if has_errors:
 
-            def array(name):
-                dtype, data = self.columns[name]
-                return np.frombuffer(
-                    data, dtype=np.dtype(dtype).newbyteorder("<")
-                ).astype(np.float64)
-
-            x, y = array(spec["x_column"]), array(spec["y_column"])
-            valid = np.isfinite(x) & np.isfinite(y)
-            extents = []
-            for axis, values in [("x", x), ("y", y)]:
-                ref = style.get("err_" + axis)
-                if ref is None:
-                    values = values[valid]
-                else:
-                    if "Symmetric" in ref:
-                        lo = hi = array(ref["Symmetric"]["column"])
-                    else:
-                        lo, hi = (
-                            array(ref["Asymmetric"][k]) for k in ("lower", "upper")
-                        )
-                    values = np.concatenate(
-                        (values[valid], (values - lo)[valid], (values + hi)[valid])
-                    )
-                extents.append(_finite_extent(values))
-            self.model.cache_errorbar_extents(spec_json, *extents)
+    def _error_extent(self, values, valid, ref):
+        center = _finite_extent(values, valid)
+        if ref is None:
+            return center
+        if "Symmetric" in ref:
+            lo = hi = self._array(ref["Symmetric"]["column"])
+        else:
+            lo, hi = (self._array(ref["Asymmetric"][key]) for key in ("lower", "upper"))
+        return _combined_extent([
+            center,
+            _finite_extent(np.subtract(values, lo, dtype=np.float64), valid),
+            _finite_extent(np.add(values, hi, dtype=np.float64), valid),
+        ])
 
     def add_series_fitted(self, spec_json, config=None, bounds=None):
         self.cache_series_extents(spec_json)
@@ -207,23 +213,9 @@ class NotebookData:
         specs = json.loads(spec_json)
         config = json.loads(config_json)
 
-        def array(name):
-            dtype, data = self.columns[name]
-            return np.frombuffer(data, dtype=np.dtype(dtype).newbyteorder("<"))
-
-        def extent(values):
-            values = np.asarray(values)
-            finite = values[np.isfinite(values)]
-            if not finite.size:
-                return (0.0, 0.0, None)
-            positive = finite[finite > 0]
-            return (
-                float(finite.min()),
-                float(finite.max()),
-                float(positive.min()) if positive.size else None,
-            )
-
-        all_specs = json.loads(self.model.settings_json())["series"] + specs
+        previous = self.model.settings_json()
+        candidate = json.loads(previous)
+        all_specs = candidate["series"] + specs
         if category_columns is not None:
             bindings = json.loads(category_columns)
             for spec in all_specs:
@@ -250,7 +242,7 @@ class NotebookData:
                 record = self.composites.get(spec["y_column"])
                 if record:
                     vals.extend(
-                        array(token)
+                        self._array(token)
                         for name, token in record[1].items()
                         if name != "sample_count"
                     )
@@ -265,35 +257,28 @@ class NotebookData:
 
                 for ref in [style.get("outliers"), *curves(style.get("violin"))]:
                     if ref in self.composites:
-                        vals.append(array(self.composites[ref][1]["values"]))
+                        vals.append(self._array(self.composites[ref][1]["values"]))
                 if not vals:
                     continue
                 position = (0.0, 0.0, None)
-                pair = (
-                    [position, extent(np.concatenate(vals))]
-                    if direction == "Vertical"
-                    else [extent(np.concatenate(vals)), position]
-                )
+                value = _combined_extent(map(_finite_extent, vals)) or (0.0, 0.0, None)
             elif kind == "RangeBars":
-                values = [array(spec["y_column"]), array(style["start"])]
+                values = [self._array(spec["y_column"]), self._array(style["start"])]
                 if style.get("whiskers"):
                     values.extend(
-                        array(style["whiskers"][key]) for key in ("low", "high")
+                        self._array(style["whiskers"][key]) for key in ("low", "high")
                     )
-                positions = array(spec["x_column"])
+                positions = self._array(spec["x_column"])
                 width = style.get("slot_width") or 0.0
-                pos = extent(np.r_[positions - width / 2, positions + width / 2])
-                pair = (
-                    [pos, extent(np.concatenate(values))]
-                    if direction == "Vertical"
-                    else [extent(np.concatenate(values)), pos]
-                )
+                position = _combined_extent([
+                    _finite_extent(positions - width / 2), _finite_extent(positions + width / 2)
+                ]) or (0.0, 0.0, None)
+                value = _combined_extent(map(_finite_extent, values)) or (0.0, 0.0, None)
             else:
                 continue
+            pair = (position, value) if direction == "Vertical" else (value, position)
             self.model.cache_fit_extent(spec["series_id"], *pair)
         from ._native import format_value_labels_json
-        previous = self.model.settings_json()
-        candidate = json.loads(previous)
         candidate.update(config=config, series=all_specs)
         formatted = json.loads(format_value_labels_json(json.dumps(candidate, allow_nan=False), self._label_column, previous))
         result = self.model.add_series_batch(

@@ -383,3 +383,21 @@ def test_runner_timeout_preserves_approved_work(tmp_path):
         with pytest.raises(subprocess.TimeoutExpired):session.regenerate(work,timeout=.1)
         assert session.events()[0]['work_id']==work
         assert session.status['error']['type']=='TimeoutExpired'
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_checkpoint_does_not_replace_columns_with_composite_fields(tmp_path, backend):
+    with Session(tmp_path, backend=backend) as session:
+        fig = session.figure(id='dist')
+        fig.data.add('d/record::median', [5, 7, 9])
+        with pytest.raises(ValueError, match='already exists'):
+            fig.axes[0].violinplot([1, 2, 3], id='d')
+        assert fig.data.keys() == ('d/record::median',)
+        fig.axes[0].violinplot([1, 2, 3], id='v')
+        with pytest.raises(ValueError, match='already exists'):
+            fig.data.add('v/record::median', [5, 7, 9])
+        session.start()
+        session.submit('dist', 'request_changes', comments='Check samples')
+        checkpoint = session.feedback(session.events()[0]['work_id'])['round']['documents']['dist']
+        for key, expected in [('d/record::median', [5, 7, 9]), ('v/record::median', [2])]:
+            np.testing.assert_array_equal(np.load(tmp_path / checkpoint['columns'][key]['file']), expected)

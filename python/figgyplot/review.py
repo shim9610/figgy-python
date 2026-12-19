@@ -19,6 +19,7 @@ import numpy as np
 
 from ._review_diff import changes, persistent, preserved
 from ._review_store import Store, digest
+from ._validation import composite_tokens
 
 
 def _id():
@@ -102,6 +103,8 @@ class _CapturedData:
             if state['rounds'][-1]['id']!=self.round_id:raise ValueError('Stale Figure from a previous review round')
             doc = self.session._mutable(state, self.figure_id)
             if doc['instance_id']!=self.instance_id:raise ValueError('Stale Figure instance; restore the current checkpoint')
+            if name in doc['columns']:
+                raise ValueError(f"column ID already exists: {name!r}")
             reference = self.session._store.put(array)
             if allow_missing:
                 self.native.upload_column(name, array, allow_missing=True)
@@ -124,7 +127,7 @@ class _CapturedData:
             doc = self.session._mutable(state, self.figure_id)
             if doc['instance_id'] != self.instance_id:
                 raise ValueError('Stale Figure instance; restore the current checkpoint')
-            tokens = {key: name+'::'+key for key in fields}
+            tokens = composite_tokens(name, fields, doc['columns'])
             references = {tokens[key]: self.session._store.put(array) for key,array in fields.items()}
             self.native.upload_composite(kind, name, fields)
             try:

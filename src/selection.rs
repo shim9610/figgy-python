@@ -295,8 +295,8 @@ impl FigureAccess<'_> {
                 };
                 let series = points[shift(index, dy, points.len())];
                 let count = self.data.columns[&series.x_column]
-                    .0
-                    .min(self.data.columns[&series.y_column].0);
+                    .len
+                    .min(self.data.columns[&series.y_column].len);
                 *series_id = series.series_id.clone();
                 *source_id = series.source_id.clone();
                 *point_index = shift(*point_index, dx, count);
@@ -340,9 +340,9 @@ impl FigureAccess<'_> {
                     (&series.x_column, &series.y_column)
                 };
                 let count = self.data.columns[edges]
-                    .0
+                    .len
                     .saturating_sub(1)
-                    .min(self.data.columns[values].0);
+                    .min(self.data.columns[values].len);
                 if count == 0 {
                     return Ok(false);
                 }
@@ -363,7 +363,7 @@ impl FigureAccess<'_> {
                 let depth = columns
                     .iter()
                     .filter_map(|c| self.data.columns.get(c.as_str()?))
-                    .map(|c| c.0)
+                    .map(|c| c.len)
                     .min()
                     .unwrap_or(0);
                 let (nx, ny) = if matrix["orientation"] == "ColumnsAreY" {
@@ -374,12 +374,20 @@ impl FigureAccess<'_> {
                 *x_index = shift(
                     *x_index,
                     dx,
-                    nx.min(self.data.columns[&series.x_column].0.saturating_sub(edges)),
+                    nx.min(
+                        self.data.columns[&series.x_column]
+                            .len
+                            .saturating_sub(edges),
+                    ),
                 );
                 *y_index = shift(
                     *y_index,
                     dy,
-                    ny.min(self.data.columns[&series.y_column].0.saturating_sub(edges)),
+                    ny.min(
+                        self.data.columns[&series.y_column]
+                            .len
+                            .saturating_sub(edges),
+                    ),
                 );
             }
             _ => return Ok(false),

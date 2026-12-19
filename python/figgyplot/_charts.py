@@ -1,9 +1,9 @@
 """Chart constructors: host-side statistics and upstream declarative models."""
-import copy
 import json
 import math
 import numpy as np
 from . import _style_runtime, _chart_text
+from ._validation import alpha_value, finite_range
 
 
 def family(settings):
@@ -41,16 +41,28 @@ class BoundedArtist:
         return self
 
 
-def _histogram_alpha(value, method):
-    if value is None:
-        return None
-    try:
-        alpha = float(value)
-    except (TypeError, ValueError) as error:
-        raise ValueError(f'{method}() alpha must be between 0 and 1') from error
-    if not 0 <= alpha <= 1:
-        raise ValueError(f'{method}() alpha must be between 0 and 1')
-    return alpha
+def _distribution_rows(samples, method):
+    """One vector or a sequence of vectors, omitting masked observations."""
+    rows = samples if isinstance(samples, np.ndarray) else list(samples)
+    if isinstance(rows, np.ndarray) and rows.ndim == 0:
+        raise ValueError(f'{method} needs a one-dimensional sample or sequence of samples')
+    if not len(rows):
+        raise ValueError(f'{method} needs samples')
+    if np.ndim(rows[0]) == 0:
+        rows = [rows]
+    result = []
+    for row in rows:
+        if np.ma.isMaskedArray(row) and row.ndim == 1:
+            row = row.compressed()
+        data = np.asarray(row)
+        if data.ndim != 1 or not data.size:
+            raise ValueError(f'each {method} sample must be a nonempty finite one-dimensional vector')
+        if data.dtype.kind not in 'fiub':
+            data = data.astype(float)
+        if not np.isfinite(data).all():
+            raise ValueError(f'each {method} sample must be a nonempty finite one-dimensional vector')
+        result.append(data)
+    return result
 
 
 def _bar_palette(count, index, color, colors):
@@ -205,38 +217,40 @@ class ChartMethods:
         """
         if not math.isfinite(float(whis)) or whis < 0:
             raise ValueError('whis must be finite and nonnegative')
-        rows = [x] if np.ma.isMaskedArray(x) and x.ndim == 1 else list(x)
-        if not rows:
-            raise ValueError('boxplot needs samples')
-        if np.isscalar(rows[0]):
-            rows = [rows]
         stats = []
-        for row in rows:
-            if np.ma.isMaskedArray(row) and row.ndim == 1:
-                row = row.compressed()
+        for row in _distribution_rows(x, 'boxplot'):
             a = np.asarray(row, dtype=float)
-            if a.ndim != 1 or not a.size or not np.isfinite(a).all():
-                raise ValueError('each box needs a nonempty finite one-dimensional sample')
             q1, median, q3 = np.percentile(a, [25, 50, 75])
             iqr = q3 - q1
-            lower, upper = a[a >= q1-whis*iqr], a[a <= q3+whis*iqr]
-            low, high = min(q1, lower.min()), max(q3, upper.max())
+            low = a.min(where=a >= q1 - whis * iqr, initial=q1)
+            high = a.max(where=a <= q3 + whis * iqr, initial=q3)
             stats.append(dict(q1=float(q1), median=float(median), q3=float(q3), whisker_low=float(low),
                               whisker_high=float(high), mean=float(a.mean()), sample_count=int(a.size),
                               outliers=a[(a < low) | (a > high)].tolist()))
         return self.bxp(stats, labels=labels, label=label, orientation=orientation, color=color, **properties)
 
     @_style_runtime.styled
-    def errorbar(self, x, y, *, xerr=None, yerr=None, color=None, ecolor=None,
-                 linewidth=1.5, elinewidth=1.0, capsize=3, marker='o', markersize=4,
-                 linestyle='-', label=None, id=None):
+    def errorbar(self, x, y, *, xerr=None, yerr=None, fmt=None, color=None, ecolor=None,
+                 linewidth=1.5, elinewidth=1.0, capsize=3, marker='auto', markersize=4,
+                 linestyle='auto', alpha=None, label=None, id=None):
         """Symmetric or asymmetric errors: scalar, (N,), or (2,N) magnitudes.
 
-        ``linestyle=None`` draws points and errors without connecting lines.
+        By default, draw connected circle markers. Use ``fmt='o'`` for markers
+        alone, ``fmt='r--s'`` for connected squares, or ``fmt='none'`` for errors
+        only. Explicit color, marker and linestyle take precedence over fmt.
+        ``linestyle=None`` omits connecting lines.
         Masked or NaN magnitudes omit their error endpoints.
         Widths, marker diameter and cap sizes use Python points.
         """
-        from .figure import _array, _color, _numeric_array, _COLORS, _MARKERS, _LINES
+        from .figure import _array, _color, _line_format, _numeric_array, _COLORS, _MARKERS, _LINES
+        parsed = _line_format(fmt, 'errorbar') if fmt is not None else {'marker': 'o', 'linestyle': '-'}
+        if color is None:
+            color = parsed.get('color')
+        if marker == 'auto':
+            marker = parsed.get('marker')
+        if linestyle == 'auto':
+            linestyle = parsed.get('linestyle')
+        alpha = alpha_value(alpha, 'errorbar')
         x, y = _array(x), _array(y)
         if x.size != y.size or not x.size:
             raise ValueError('x and y must have the same nonzero length')
@@ -251,7 +265,7 @@ class ChartMethods:
                 continue
             a = _numeric_array(data)
             if a.ndim == 0:
-                a = np.full(x.size, a, dtype=float)
+                a = np.full(x.size, a, dtype=a.dtype)
             if (a.shape not in [(x.size,), (2, x.size)] or a.dtype.kind not in 'fiub'
                     or np.isinf(a).any() or (a < 0).any()):
                 raise ValueError('errors must be nonnegative scalar, (N,), or (2,N), with NaN for missing endpoints')
@@ -265,11 +279,24 @@ class ChartMethods:
                 errors[f'err_{axis}'] = {'Asymmetric': dict(lower=names[0], upper=names[1])}
         color = _color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)])
         px = self.figure.dpi / 72
-        style = dict(scatter=dict(point_color=color, point_shape=_MARKERS.get(marker, marker), point_size=float(markersize)*px/2),
-                     err_style=dict(error_bar_color=_color(ecolor) if ecolor is not None else color,
-                                    error_bar_width=float(elinewidth)*px, error_bar_cap_size=float(capsize)*px, cap_width=float(elinewidth)*px), **errors)
+        error_color = _color(ecolor) if ecolor is not None else color
+        if alpha is not None:
+            color['a'] = error_color['a'] = alpha
+        # The renderer stores errors on a scatter series, including when
+        # only the error strokes are visible.
+        radius = float(markersize) * px / 2
+        if marker in (None, '', 'none', 'None', ' '):
+            marker, radius = 'o', 0.
+        elif marker == '.':
+            marker, radius = 'o', radius / 2
+        style = dict(
+            scatter=dict(point_color=color, point_shape=_MARKERS.get(marker, marker), point_size=radius),
+            err_style=dict(error_bar_color=error_color, error_bar_width=float(elinewidth) * px,
+                           error_bar_cap_size=float(capsize) * px, cap_width=float(elinewidth) * px),
+            **errors,
+        )
         prefix = 'ScatterErrorbar'
-        if linestyle not in (None, '', 'none'):
+        if linestyle not in (None, '', 'none', 'None', ' '):
             style['line'] = dict(line_style=_LINES.get(linestyle, linestyle), line_color=color, line_width=float(linewidth)*px)
             prefix = 'LineScatterErrorbar'
         suffix = 'XY' if len(errors) == 2 else 'X' if xerr is not None else 'Y'
@@ -290,7 +317,7 @@ class ChartMethods:
             raise ValueError('invalid histogram style')
         fill = _color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)])
         border = _color(edgecolor)
-        alpha = _histogram_alpha(alpha, 'stairs')
+        alpha = alpha_value(alpha, 'stairs')
         if alpha is not None:
             fill['a'] *= alpha
             border['a'] *= alpha
@@ -303,7 +330,7 @@ class ChartMethods:
     def hist(self, x, bins=10, *, range=None, weights=None, density=False, alpha=None, **kwargs):
         """Bin one finite sample vector with NumPy; return counts, edges, artist."""
         from .figure import _array
-        alpha = _histogram_alpha(alpha, 'hist')
+        alpha = alpha_value(alpha, 'hist')
         from inspect import signature
         supported = signature(self.stairs).parameters.keys() - {'values', 'edges'}
         unsupported = kwargs.keys() - supported
@@ -342,11 +369,11 @@ class ChartMethods:
             raise ValueError('Z must have shape (len(Y), len(X)), at least 2x2')
         if not np.isfinite(x).all() or not np.isfinite(y).all() or not (np.diff(x)>0).all() or not (np.diff(y)>0).all():
             raise ValueError('X and Y must be finite and strictly increasing')
-        finite = z[np.isfinite(z)]
-        if not finite.size:
+        limits = finite_range(z)
+        if limits is None:
             raise ValueError('Z has no finite values')
-        low = float(finite.min()) if vmin is None else float(vmin)
-        high = float(finite.max()) if vmax is None else float(vmax)
+        low = limits[0] if vmin is None else float(vmin)
+        high = limits[1] if vmax is None else float(vmax)
         if low == high:
             high = low+1
         if not math.isfinite(low) or not math.isfinite(high) or low >= high:

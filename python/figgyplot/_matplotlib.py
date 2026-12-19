@@ -1520,10 +1520,11 @@ class AxesMethods:
                 "explicit labels/minor ticks need renderer support; use tick_params for styling"
             )
         values = np.asarray(ticks, dtype=float)
+        if values.ndim != 1 or values.size < 2 or not np.isfinite(values).all():
+            raise ValueError("ticks must be a finite one-dimensional sequence of at least two positions")
         steps = np.diff(values)
         if (
-            len(steps) < 1
-            or not np.isfinite(values).all()
+            not np.isfinite(steps).all()
             or steps[0] <= 0
             or not np.allclose(steps, steps[0])
             or not np.allclose(values / steps[0], np.round(values / steps[0]))
@@ -1534,11 +1535,16 @@ class AxesMethods:
         # Explicit positions must cover the complete view; otherwise a spacing
         # would introduce ticks the caller did not request.
         low, high = sorted(getattr(self, "get_" + dim + "lim")())
-        expected = (
-            np.arange(math.ceil(low / steps[0]), math.floor(high / steps[0]) + 1)
-            * steps[0]
-        )
-        if values.shape != expected.shape or not np.allclose(values, expected):
+        # Check the count before allocating. Very small user spacing can
+        # otherwise expand a two-position input into a multi-GB arange.
+        spacing = float(steps[0])
+        start, end = low / spacing, high / spacing
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError("tick spacing is too small for the current view")
+        first, last = math.ceil(start), math.floor(end)
+        if last - first + 1 != values.size or not np.allclose(
+            values, (np.arange(values.size) + float(first)) * spacing
+        ):
             raise NotImplementedError(
                 f"tick positions must cover the view; adjust set_{dim}lim first "
                 f"or use {dim}axis.set_major_locator(MultipleLocator({steps[0]:g})) "
@@ -1619,7 +1625,7 @@ class AxesMethods:
     @property
     def lines(self):
         return [
-            self.figure._artist_for(s["series_id"])
+            self.figure._artist_for(s)
             for s in self._owned_series(self.figure.get_settings())
             if next(iter(s["render_type"])) in ("Line", "ScatterLine")
         ]
@@ -1627,7 +1633,7 @@ class AxesMethods:
     @property
     def collections(self):
         return [
-            self.figure._artist_for(s["series_id"])
+            self.figure._artist_for(s)
             for s in self._owned_series(self.figure.get_settings())
             if next(iter(s["render_type"])) in ("Scatter", "Vector")
         ]
@@ -1683,7 +1689,7 @@ class AxesMethods:
             raise NotImplementedError(
                 "the renderer does not expose automatic bounded-axis limits"
             )
-        cfg = self._axis_node(self.figure.get_settings(), "x")
+        cfg = self._axis_node(state, "x")
         values = (cfg["min"], cfg["max"])
         return values[::-1] if cfg["inverted"] else values
 
@@ -1707,10 +1713,12 @@ class AxesMethods:
         return values[::-1] if cfg["inverted"] else values
 
     def xaxis_inverted(self):
-        return self.get_xlim()[0] > self.get_xlim()[1]
+        left, right = self.get_xlim()
+        return left > right
 
     def yaxis_inverted(self):
-        return self.get_ylim()[0] > self.get_ylim()[1]
+        bottom, top = self.get_ylim()
+        return bottom > top
 
     def set(self, **properties):
         supported = {"title", "xlabel", "ylabel", "xlim", "ylim", "xscale", "yscale"}
@@ -2137,9 +2145,10 @@ class FigureMethods:
 
     def artist(self, gid):
         """Look up an existing artist by its stable public ID."""
-        if not any(s["series_id"] == gid for s in self.get_settings()["series"]):
-            raise ValueError(f"artist {gid!r} no longer exists")
-        return self._artist_for(gid)
+        for spec in self.get_settings()["series"]:
+            if spec["series_id"] == gid:
+                return self._artist_for(spec)
+        raise ValueError(f"artist {gid!r} no longer exists")
 
     def colorbar(self, mappable, ax=None, *, label=None, **kwargs):
         if kwargs:

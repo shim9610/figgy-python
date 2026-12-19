@@ -1,6 +1,8 @@
 """A small stateful interface familiar to matplotlib.pyplot users."""
+from . import _document
+from ._matplotlib import canvas_size as _canvas_size
 from .figure import Figure, subplots as _subplots
-from ._style_runtime import use_style, style_context
+from ._style_runtime import use_style as use_style, style_context as style_context
 
 _figures = {}
 
@@ -16,8 +18,42 @@ def gcf():
     return current if current is not None else figure()
 
 
+def _active_axes(fig, state):
+    return fig._axes_for(*_document.active_axes_ids(state))
+
+
 def gca():
-    return gcf().axes[0]
+    """Return the current plotting layer, including a selected subplot or twin."""
+    fig = gcf()
+    return fig.axes[0] if len(fig.axes) == 1 else _active_axes(fig, fig.get_settings())
+
+
+def subplot(nrows, ncols, index):
+    """Select a one-based, row-major cell in a regular grid, creating it once."""
+    if not all(type(n) is int and n > 0 for n in (nrows, ncols, index)) or index > nrows * ncols:
+        raise ValueError("subplot() needs positive integer rows, columns and a one-based index within the grid")
+    fig = gcf()
+    with fig._lock:
+        state = fig.get_settings()
+        layout = state["identity"]["layout"]
+        if layout is None and nrows * ncols == 1:
+            ax = fig.axes[0]
+        else:
+            if layout is None:
+                grid = _document.regular_grid(
+                    nrows, ncols, _canvas_size(state), first=fig.axes[0].subplot_id
+                )
+                fig.set_layout(grid)
+                layout = fig.get_settings()["identity"]["layout"]
+            grid = layout["grid"]
+            if len(grid) != nrows or any(len(row) != ncols for row in grid):
+                raise ValueError("subplot() must match the current grid. Use fig.set_layout() to change it.")
+            row, col = divmod(index - 1, ncols)
+            panel = layout["placement"].get(grid[row][col])
+            if panel is None:
+                raise ValueError("subplot() selected an unoccupied slot")
+            ax = fig._axes_for(panel)
+        return ax.activate()
 
 
 def subplots(*args, **kwargs):
@@ -27,6 +63,9 @@ def subplots(*args, **kwargs):
 
 
 def plot(*args, **kwargs): return gca().plot(*args, **kwargs)
+def semilogx(*args, **kwargs): return gca().semilogx(*args, **kwargs)
+def semilogy(*args, **kwargs): return gca().semilogy(*args, **kwargs)
+def loglog(*args, **kwargs): return gca().loglog(*args, **kwargs)
 def scatter(*args, **kwargs): return gca().scatter(*args, **kwargs)
 def imshow(*args, **kwargs): return gca().imshow(*args, **kwargs)
 def imshow_rgb(*args, **kwargs): return gca().imshow_rgb(*args, **kwargs)
@@ -45,8 +84,26 @@ def contourf(*args, **kwargs): return gca().contourf(*args, **kwargs)
 def title(*args, **kwargs): return gca().set_title(*args, **kwargs)
 def xlabel(*args, **kwargs): return gca().set_xlabel(*args, **kwargs)
 def ylabel(*args, **kwargs): return gca().set_ylabel(*args, **kwargs)
-def xlim(*args, **kwargs): return gca().set_xlim(*args, **kwargs)
-def ylim(*args, **kwargs): return gca().set_ylim(*args, **kwargs)
+def xlim(*args, **kwargs):
+    ax = gca()
+    return ax.set_xlim(*args, **kwargs) if args or kwargs else ax.get_xlim()
+
+
+def ylim(*args, **kwargs):
+    ax = gca()
+    return ax.set_ylim(*args, **kwargs) if args or kwargs else ax.get_ylim()
+
+
+def xticks(ticks, labels=None, **kwargs):
+    """Set regular major positions across the current view."""
+    return gca().set_xticks(ticks, labels, **kwargs)
+
+
+def yticks(ticks, labels=None, **kwargs):
+    """Set regular major positions across the current view."""
+    return gca().set_yticks(ticks, labels, **kwargs)
+
+
 def xscale(*args, **kwargs): return gca().set_xscale(*args, **kwargs)
 def yscale(*args, **kwargs): return gca().set_yscale(*args, **kwargs)
 def legend(*args, **kwargs): return gca().legend(*args, **kwargs)
@@ -80,7 +137,7 @@ def axvline(*args, **kwargs): return gca().axvline(*args, **kwargs)
 def axhspan(*args, **kwargs): return gca().axhspan(*args, **kwargs)
 def axvspan(*args, **kwargs): return gca().axvspan(*args, **kwargs)
 def arrow(*args, **kwargs): return gca().arrow(*args, **kwargs)
-def twinx(*args, **kwargs): return gca().twinx(*args, **kwargs)
+def twinx(*, id=None): return gca()._twin("y", id, activate=True)
 
 def stem(*args, **kwargs): return gca().stem(*args, **kwargs)
 
@@ -131,10 +188,44 @@ def sunburst(*args, **kwargs): return gca().sunburst(*args, **kwargs)
 def tight_layout(**kwargs): return gcf().tight_layout(**kwargs)
 def theme(name="gallery"): return gcf().set_theme(name)
 
-def twiny(*args, **kwargs): return gca().twiny(*args, **kwargs)
+def twiny(*, id=None): return gca()._twin("x", id, activate=True)
 
 def tricontour(*args, **kwargs): return gca().tricontour(*args, **kwargs)
 def tricontourf(*args, **kwargs): return gca().tricontourf(*args, **kwargs)
 def tick_params(*args, **kwargs): return gca().tick_params(*args, **kwargs)
 def annotate(*args, **kwargs): return gca().annotate(*args, **kwargs)
-def colorbar(mappable, **kwargs): return gcf().colorbar(mappable, **kwargs)
+
+
+def colorbar(mappable=None, **kwargs):
+    """Show the colorbar for an artist or the last mapped series on this panel."""
+    from ._color_scale import has_scalar_mapping
+
+    fig = next(reversed(_figures.values()), None)
+    if fig is None:
+        raise ValueError("colorbar() needs a current figure with a scalar-mapped artist")
+    with fig._lock:
+        if mappable is None:
+            state = fig.get_settings()
+            ax = kwargs.get("ax") or _active_axes(fig, state)
+            if getattr(ax, "figure", None) is not fig:
+                raise ValueError("colorbar() axes must belong to the current figure")
+            for spec in reversed(fig._axes_for(ax.subplot_id)._owned_series(state)):
+                if has_scalar_mapping(spec["render_type"]):
+                    mappable = fig._artist_for(spec)
+                    break
+            if mappable is None:
+                raise ValueError("colorbar() needs a scalar-mapped artist on this panel. Use imshow() or scatter(c=values).")
+        return fig.colorbar(mappable, **kwargs)
+
+
+def __getattr__(name):
+    alternatives = {
+        "style": "use plt.use_style(...) or plt.style_context(...)",
+        "rcParams": "use plt.style_context(...) for plotting defaults",
+        "cla": "use plt.subplots() to start fresh axes",
+        "clf": "use plt.close() and plt.figure() to start a fresh figure",
+        "suptitle": "use ax.set_title(...) to title an individual panel",
+    }
+    if name in alternatives:
+        raise AttributeError(f"figgyplot.pyplot has no {name!r}. {alternatives[name]}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

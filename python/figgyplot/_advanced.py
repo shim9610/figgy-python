@@ -7,11 +7,33 @@ import json
 import math
 import numpy as np
 from . import _document, _style_runtime
+from ._validation import finite_range
 from ._native import series_template_json, coordinate_defaults_json
 
 
 def template(kind):
     return json.loads(series_template_json(kind))
+
+
+def _violin_density(samples, grid, bandwidth):
+    """Sum the Gaussian kernel in reusable blocks of about 4 MiB or less."""
+    density = np.zeros(grid.size)
+    block = min(samples.size, 4096, max(1, (4 * 1024**2) // grid.nbytes))
+    scratch = np.empty((grid.size, block))
+    for begin in range(0, samples.size, block):
+        chunk = samples[begin:begin + block]
+        kernel = scratch[:, :chunk.size]
+        np.subtract(grid[:, None], chunk, out=kernel)
+        kernel /= bandwidth
+        np.square(kernel, out=kernel)
+        kernel *= -0.5
+        np.exp(kernel, out=kernel)
+        density += kernel.sum(axis=1)
+    peak = density.max()
+    if not peak > 0:
+        raise ValueError("violin density vanished. Increase points or bw_method.")
+    density /= peak
+    return density
 
 
 def _box_aspect(value):
@@ -37,16 +59,6 @@ def _diagram_style_update(target, properties):
     if unknown:
         raise TypeError("unknown diagram style options: " + ", ".join(sorted(unknown)))
     _merge(target, properties)
-
-
-def _rows(data):
-    try:
-        a = np.asarray(data)
-    except ValueError:
-        return [np.asarray(row) for row in data]
-    if a.ndim == 1 and a.dtype != object:
-        return [a]
-    return [np.asarray(row) for row in data]
 
 
 def _range_link_rows(links, dpi):
@@ -204,7 +216,7 @@ class AdvancedMethods:
         missing_columns=(), category_columns=None,
     ):
         """Publish sources and series together; roll back uncommitted resources."""
-        from .figure import _array, Artist
+        from .figure import _array
 
         fig = self.figure
         fig._require_data_edit()
@@ -309,7 +321,7 @@ class AdvancedMethods:
             fig._next_series += len(specs)
             _style_runtime._mark_used(fig)
         fig._changed()
-        artists = [fig._artist_for(sid) for sid in ids]
+        artists = [fig._artist_for(spec) for spec in specs]
         return artists[0] if len(artists) == 1 else artists
 
     def _projection_config(self, projection):
@@ -814,10 +826,10 @@ class AdvancedMethods:
         ]
         axes = []
         for column in a.T:
-            finite = column[np.isfinite(column)]
-            if not finite.size:
+            limits = finite_range(column)
+            if limits is None:
                 raise ValueError("each parallel axis needs finite data")
-            low, high = float(finite.min()), float(finite.max())
+            low, high = limits
             pad = (high - low) * 0.05 if high > low else max(abs(low) * 0.05, 1.0)
             axes.append(dict(min=low - pad, max=high + pad))
         cfg["parallel"]["axes"] = axes
@@ -903,13 +915,13 @@ class AdvancedMethods:
         from .figure import _array, _color
 
         z = _array(z)
-        finite = z[np.isfinite(z)]
-        if not finite.size:
+        limits = finite_range(z)
+        if limits is None:
             raise ValueError("z needs finite values")
         if isinstance(levels, (int, np.integer)):
             if not 1 <= levels <= 1024:
                 raise ValueError("levels must be 1..1024")
-            low, high = float(finite.min()), float(finite.max())
+            low, high = limits
             if low == high:
                 high = low + 1
             levels = np.linspace(low, high, int(levels) + 2)[1:-1]
@@ -1532,11 +1544,28 @@ class AdvancedMethods:
         """Draw one distribution per sample and optionally name its category."""
         from .figure import _color
         from ._chart_text import category_label
+        from ._charts import _distribution_rows
 
-        rows = _rows(dataset)
+        rows = _distribution_rows(dataset, "violinplot")
         n = len(rows)
-        if not n or points < 2:
-            raise ValueError("violinplot needs samples and at least two curve points")
+        if not isinstance(points, (int, np.integer)) or points < 2:
+            raise ValueError("violinplot needs an integer number of at least two curve points")
+        if orientation is not None and orientation not in ("vertical", "horizontal"):
+            raise ValueError("orientation must be vertical or horizontal")
+        if bw_method is None:
+            bw_method = "scott"
+        if isinstance(bw_method, str):
+            valid_bandwidth = bw_method in ("scott", "silverman")
+        else:
+            valid_bandwidth = (
+                isinstance(bw_method, (int, float, np.integer, np.floating))
+                and not isinstance(bw_method, bool)
+                and math.isfinite(bw_method) and bw_method > 0
+            )
+        if not valid_bandwidth:
+            raise ValueError("bw_method must be scott, silverman or a positive finite factor")
+        if not 0.1 <= float(widths) <= 0.95:
+            raise ValueError("violinplot() widths must be between 0.1 and 0.95")
         names = [str(i + 1) for i in range(n)] if labels is None else list(labels)
         if len(names) != n:
             raise ValueError("labels must match the number of distributions")
@@ -1547,32 +1576,14 @@ class AdvancedMethods:
             raise ValueError("categorical violin positions must be 1..N")
         if side not in ("both", "low", "high"):
             raise ValueError("side must be both, low or high")
-        if showmeans or showmedians or showextrema:
-            # Show the statistics through the same box record as boxplot.
-            summaries = []
-            for row in rows:
-                a = np.asarray(row, dtype=float)
-                if a.ndim != 1 or not a.size or not np.isfinite(a).all():
-                    raise ValueError("each violin needs finite one-dimensional samples")
-                q1, med, q3 = np.percentile(a, [25, 50, 75])
-                summaries.append(
-                    dict(
-                        median=med,
-                        q1=q1,
-                        q3=q3,
-                        whisker_low=a.min(),
-                        whisker_high=a.max(),
-                        mean=a.mean(),
-                    )
-                )
-        else:
-            summaries = None
+        with_box = showmeans or showmedians or showextrema
+        summaries = []
         sid = self._sid(id)
         s = template("box_plot")
         s.update(
             series_id=sid,
             x_column=sid + "/positions",
-            y_column=sid + "/record" if summaries else "",
+            y_column=sid + "/record" if with_box else "",
         )
         b = s["render_type"]["BoxPlot"]
         b["color"] = _color(color)
@@ -1582,41 +1593,30 @@ class AdvancedMethods:
         if not showextrema:
             b["style"]["whisker_width"] = 0.0
             b["style"]["caps"] = False
-        curve = []
-        density = []
-        offsets = [0]
-        for row in rows:
+        points = int(points)
+        curve = np.empty((n, points))
+        density = np.empty_like(curve)
+        offsets = np.arange(n + 1) * points
+        for i, row in enumerate(rows):
             a = np.asarray(row, dtype=float)
-            if a.ndim != 1 or not a.size or not np.isfinite(a).all():
-                raise ValueError("each violin needs finite one-dimensional samples")
-            if bw_method is None or bw_method == "scott":
+            mean, low, high = float(a.mean()), float(a.min()), float(a.max())
+            if with_box:
+                q1, med, q3 = np.percentile(a, [25, 50, 75])
+                summaries.append(dict(
+                    median=med, q1=q1, q3=q3, whisker_low=low, whisker_high=high, mean=mean
+                ))
+            if bw_method == "scott":
                 factor = len(a) ** (-0.2)
             elif bw_method == "silverman":
                 factor = (len(a) * 0.75) ** (-0.2)
-            elif np.isscalar(bw_method):
-                factor = float(bw_method)
             else:
-                raise ValueError(
-                    "bw_method must be scott, silverman or a positive factor"
-                )
+                factor = float(bw_method)
             bandwidth = float(np.std(a, ddof=1)) * factor if len(a) > 1 else 0.0
-            bandwidth = max(bandwidth, max(abs(float(a.mean())), 1.0) * 1e-6)
+            bandwidth = max(bandwidth, max(abs(mean), 1.0) * 1e-6)
             if not math.isfinite(bandwidth) or bandwidth <= 0:
                 raise ValueError("invalid bandwidth")
-            grid = np.linspace(
-                a.min() - bandwidth * 2, a.max() + bandwidth * 2, int(points)
-            )
-            d = np.zeros(len(grid))
-            for begin in range(0, len(a), 4096):
-                d += np.exp(
-                    -0.5
-                    * ((grid[:, None] - a[None, begin : begin + 4096]) / bandwidth) ** 2
-                ).sum(axis=1)
-            d /= len(a) * bandwidth * math.sqrt(2 * math.pi)
-            d /= d.max()
-            curve.extend(grid)
-            density.extend(d)
-            offsets.append(len(curve))
+            curve[i] = np.linspace(low - bandwidth * 2, high + bandwidth * 2, points)
+            density[i] = _violin_density(a, curve[i], bandwidth)
         half = dict(
             curve=sid + "/curve", density=sid + "/density", density_scale=1.0, style={}
         )
@@ -1637,9 +1637,9 @@ class AdvancedMethods:
         ]
         columns = [
             (sid + "/positions", np.arange(n, dtype=np.float32)),
-            (sid + "/density", density),
+            (sid + "/density", density.ravel()),
         ]
-        composites = [("ragged", sid + "/curve", dict(values=curve, offsets=offsets))]
+        composites = [("ragged", sid + "/curve", dict(values=curve.ravel(), offsets=offsets))]
         if summaries:
             composites.append(
                 (
@@ -1649,20 +1649,9 @@ class AdvancedMethods:
                 )
             )
         if raw_points:
-            columns.extend(
-                [
-                    (
-                        sid + "/raw_positions",
-                        np.concatenate(
-                            [
-                                np.full(len(r), i, dtype=np.float32)
-                                for i, r in enumerate(rows)
-                            ]
-                        ),
-                    ),
-                    (sid + "/raw_values", np.concatenate(rows)),
-                ]
-            )
+            positions = np.repeat(np.arange(n, dtype=np.float32), [len(row) for row in rows])
+            values = rows[0] if n == 1 else np.concatenate(rows)
+            columns.extend([(sid + "/raw_positions", positions), (sid + "/raw_values", values)])
             b["points"] = dict(
                 positions=sid + "/raw_positions", values=sid + "/raw_values", style={}
             )
@@ -2090,7 +2079,6 @@ class AdvancedMethods:
         if axis not in ("x", "y"):
             raise ValueError("axis must be x or y")
         state = self.figure.get_settings()
-        cfg = self._config(state)
         self._axis_node(state, axis)["breaks"] = dict(
             ranges=[{"from": float(a), "to": float(b)} for a, b in intervals],
             gap_px=float(gap),
@@ -2115,25 +2103,6 @@ class AdvancedMethods:
                 node.update(scale={"Probability": kind}, min=0.001, max=0.999)
             self.figure.apply_settings(state)
         return self
-
-    def twiny(self, *, id=None):
-        state = self.figure.get_settings()
-        cfg = self._config(state)
-        if cfg.get("polar") is not None:
-            raise ValueError("independent X overlays need Cartesian coordinates")
-        index = _document.panel_index(state, self.subplot_id)
-        ids = state["identity"]["panels"][index]["overlays"]
-        oid = _document.identifier(id or f"{self.subplot_id}/x{len(ids)+2}")
-        x_axis = copy.deepcopy(cfg["bottom_x"])
-        x_axis["line_visible"] = True
-        x_axis["label_style"]["visible"] = True
-        y_axis = copy.deepcopy(cfg["left_y"])
-        cfg.setdefault("overlays", []).append(
-            dict(x_axis=x_axis, y_axis=y_axis, link_x=False, link_y=True, series=[])
-        )
-        ids.append(oid)
-        self.figure.apply_settings(state)
-        return self.figure._axes_for(self.subplot_id, oid)
 
     def set_zlim(self, bottom, top):
         """Set the height-axis bounds and derive its tick spacing."""

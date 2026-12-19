@@ -201,11 +201,23 @@ def _restore_series(body,original,call):
         'pivot':[('style','pivot')], 'head_length':[('style','head_length_px')],
         'head_width':[('style','head_width_px')],
     }
-    fmt=e.get('fmt',e.get('y') if isinstance(e.get('y'),str) else '') or ''
-    protected={k for k,v in e.items() if v is not None}
-    if any(c in fmt for c in 'bgrkw'):protected.add('color')
-    if any(c in fmt for c in 'os^vD+x*'):protected.add('marker')
-    if any(c in fmt for c in '-:'):protected.add('linestyle')
+    protected = {k for k, value in e.items() if value is not None}
+    if name in ('plot', 'step', 'semilogx', 'semilogy', 'loglog', 'errorbar'):
+        from .figure import _line_format
+
+        aliases = {'lw': 'linewidth', 'ls': 'linestyle', 'ms': 'markersize', 'c': 'color'}
+        protected.update(key for alias, key in aliases.items() if alias in protected)
+        fmt = e.get('fmt', e.get('y'))
+        if isinstance(fmt, str):
+            protected.update(_line_format(fmt, 'errorbar' if name == 'errorbar' else 'plot'))
+        if name == 'errorbar' and original['scatter']['point_size'] == 0:
+            protected.add('markersize')
+    if name == 'scatter' and 'c' in protected and 'point_color_map' not in original.get('scatter', {}):
+        protected.add('color')
+    if 'alpha' in protected and name in ('plot', 'step', 'semilogx', 'semilogy', 'loglog', 'scatter', 'errorbar'):
+        for path in [('line', 'line_color'), ('line', 'fill_color'), ('scatter', 'point_color'),
+                     ('err_style', 'error_bar_color')]:
+            _copy_path(body, original, (*path, 'a'))
     for key in protected:
         for path in fields.get(key,[]):_copy_path(body,original,path)
     if 'colors' in protected and 'color' in body:
@@ -323,7 +335,11 @@ def annotation(fig,state,item):
                 for path in [('style','width'),('style','line','width')]:_copy_path(body,before,path)
             for key in ('head_length','head_width'):
                 if key in e:_copy_path(body,before,('style',key))
-            if 'alpha' in e:_copy_path(body,before,('fill','a'))
+            if e.get('linestyle') is not None or e.get('ls') is not None:
+                _copy_path(body, before, ('style', 'style'))
+            if e.get('alpha') is not None:
+                _copy_path(body, before, ('fill', 'a'))
+                _copy_path(body, before, ('style', 'color', 'a'))
     candidate=styles._resolve(fig,state,fig._style_defaults,finalize)
     owner=candidate[kind] if kind else candidate['config']
     return copy.deepcopy(next(v for v in owner['annotations']['items'] if v['id']==item['id']))

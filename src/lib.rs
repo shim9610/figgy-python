@@ -231,6 +231,7 @@ struct ColumnBounds {
     min: f64,
     max: f64,
     has_infinity: bool,
+    all_finite: bool,
 }
 
 impl Default for ColumnBounds {
@@ -239,6 +240,7 @@ impl Default for ColumnBounds {
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
             has_infinity: false,
+            all_finite: true,
         }
     }
 }
@@ -260,12 +262,21 @@ impl<T: Number> HiLoColumnSource for BorrowedColumn<'_, T> {
                 bounds.min = bounds.min.min(value);
                 bounds.max = bounds.max.max(value);
             } else {
+                bounds.all_finite = false;
                 bounds.has_infinity |= value.is_infinite();
             }
             dst.write_pair(index, hi, lo);
         }
         self.bounds.set(overflow.map_or(Ok(bounds), Err));
     }
+}
+
+#[derive(Default)]
+struct ColumnMetadata {
+    len: usize,
+    min: f64,
+    max: f64,
+    all_finite: bool,
 }
 
 struct FigureCore {
@@ -280,7 +291,7 @@ struct FigureCore {
     series: Vec<SeriesConfig>,
     hitmap: HitMap,
     elements: Vec<(String, HitId)>,
-    columns: HashMap<String, (usize, f64, f64)>,
+    columns: HashMap<String, ColumnMetadata>,
     single_precision: HashMap<String, Vec<String>>,
     revision: u64,
     history: edit_history::History,
@@ -380,12 +391,12 @@ struct RenderTarget {
 }
 
 impl FigureAccess<'_> {
-    fn render(&mut self, scale: f32) -> PyResult<renderer::RasterImage> {
+    fn render(&mut self, scale: f32, clear: Option<Color>) -> PyResult<renderer::RasterImage> {
         self.data.readbacks += 1;
         let device = self.renderer.device().clone();
         let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let rendered = self.render_inner(scale);
+        let rendered = self.render_inner(scale, clear);
         self.renderer.wait_idle().map_err(runtime)?;
         let validation = pollster::block_on(validation.pop());
         let oom = pollster::block_on(oom.pop());
@@ -422,9 +433,13 @@ impl FigureAccess<'_> {
             self.data.render_warnings = warnings;
         }
     }
-    fn render_inner(&mut self, scale: f32) -> PyResult<renderer::RasterImage> {
+    fn render_inner(
+        &mut self,
+        scale: f32,
+        clear: Option<Color>,
+    ) -> PyResult<renderer::RasterImage> {
         if self.data.document.is_some() {
-            return self.render_document(scale);
+            return self.render_document(scale, clear);
         }
         self.ensure_target_format(wgpu::TextureFormat::Rgba8Unorm)?;
         let styled = !matches!(
@@ -467,7 +482,7 @@ impl FigureAccess<'_> {
                         series: &gpu::series(self.data.figure_id, &self.data.series),
                     },
                     renderer::ExportOptions::document(scale)
-                        .with_clear(self.data.background.unwrap_or(Color::WHITE)),
+                        .with_clear(clear.or(self.data.background).unwrap_or(Color::WHITE)),
                 ),
             )
             .map_err(runtime);
@@ -615,7 +630,7 @@ impl FigureAccess<'_> {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(background_wgpu(self.data.background)),
+                        load: wgpu::LoadOp::Clear(background_wgpu(clear.or(self.data.background))),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -727,9 +742,15 @@ impl FigureAccess<'_> {
                 _ => runtime(message),
             }
         })?;
-        self.data
-            .columns
-            .insert(id.to_owned(), (values.len(), bounds.min, bounds.max));
+        self.data.columns.insert(
+            id.to_owned(),
+            ColumnMetadata {
+                len: values.len(),
+                min: bounds.min,
+                max: bounds.max,
+                all_finite: bounds.all_finite,
+            },
+        );
         if T::SINGLE_PRECISION {
             self.data.single_precision.insert(id.into(), Vec::new());
         }
@@ -742,6 +763,9 @@ impl FigureAccess<'_> {
     }
     fn commit_config(&mut self, config: Config) -> PyResult<()> {
         let started = self.data.host_work.start();
+        if config == *self.data.chart.config() {
+            return Ok(());
+        }
         let mut state = self.snapshot();
         state.config = config;
         let result = self.apply_settings_model(state);
@@ -1153,6 +1177,35 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
 }
 
 impl FigureCore {
+    fn column_extents(&self) -> Value {
+        Value::Object(
+            self.columns
+                .iter()
+                .map(|(name, column)| (name.clone(), json!([column.min, column.max])))
+                .collect(),
+        )
+    }
+
+    // A full finite XY pair paints every row. Only in this case do the
+    // renderer's upload bounds equal the paired GPU reduction. In particular,
+    // an isolated finite point in a line with gaps is not a drawn segment.
+    fn needs_fit_reduction(&self, spec: &SeriesConfig) -> bool {
+        use renderer::{GpuSeriesExtentMode, GpuSeriesFitMode};
+        let Some(mode) = GpuSeriesFitMode::from_render_type(&spec.render_type) else {
+            return false;
+        };
+        if !matches!(spec.render_type, renderer::DataRenderType::Xy(_)) {
+            return true;
+        }
+        let min_rows = match mode {
+            GpuSeriesFitMode::Paired(GpuSeriesExtentMode::Line) => 2,
+            GpuSeriesFitMode::Paired(GpuSeriesExtentMode::Points) => 1,
+            _ => return true,
+        };
+        !matches!((self.columns.get(&spec.x_column), self.columns.get(&spec.y_column)),
+            (Some(x), Some(y)) if x.all_finite && y.all_finite && x.len == y.len && x.len >= min_rows)
+    }
+
     fn new(py: Python<'_>, width: u32, height: u32, pool_bytes: u64) -> PyResult<Self> {
         py.detach(move || {
             let gpu = gpu::context(pool_bytes)?;
@@ -1238,7 +1291,7 @@ impl FigureAccess<'_> {
         let report = py.detach(|| {
             let start = std::time::Instant::now();
             if let Some(family) = self.data.document.as_ref().map(|document| document.chart.family()) {
-                let _ = self.render(1.)?;
+                let _ = self.render(1., None)?;
                 return Ok(json!({"backend":"native", "ready":true, "elapsed_ms":start.elapsed().as_secs_f64()*1000.,
                     "target_format":"Rgba8Unorm", "stages":[{"scope":family, "stage":"first-frame", "phase":"Ready"}],
                     "persistent_cache_supported":false}));
@@ -1258,7 +1311,7 @@ impl FigureAccess<'_> {
             if let Some(error) = validation { return Err(runtime(format!("GPU preparation failed: {error}"))); }
             prepared?;
             // Execute the current document, not just create pipeline handles. No PNG encoding.
-            let _ = self.render(1.0)?;
+            let _ = self.render(1.0, None)?;
             Ok(json!({"backend":"native","ready":true,"elapsed_ms":start.elapsed().as_secs_f64()*1000.,
                 "target_format":"Rgba8Unorm","stages":stages,"persistent_cache_supported":false}))
         })?;
@@ -1397,21 +1450,20 @@ impl FigureAccess<'_> {
             let mut series = self.data.series.clone();
             if let Some(bindings) = category_columns {
                 identity::rebind_category_columns(&mut series, bindings, |id| {
-                    self.data.columns.get(id).map(|v| v.0)
+                    self.data.columns.get(id).map(|v| v.len)
                 })?;
             }
             series.extend(parse::<Vec<SeriesConfig>>(json)?);
-            identity::validate_range_rows(&series, |id| self.data.columns.get(id).map(|v| v.0))?;
-            let config: Config = parse(config)?;
+            identity::validate_range_rows(&series, |id| self.data.columns.get(id).map(|v| v.len))?;
+            let config = document_fit::addition_config(config, &previous.config)?;
             identity::validate_percent_stacks(&config, &series, |id| {
-                self.data.columns.get(id).map(|v| v.1)
+                self.data.columns.get(id).map(|v| v.min)
             })?;
             let metadata = identity.map(parse::<Value>).transpose()?;
             if let Some(metadata) = &metadata {
                 identity::validate_identity(Some(metadata), &config, 2)?;
             }
             self.format_value_labels(&config, &mut series)?;
-            validate_config(&config)?;
             validate_draw_style(&config, &series)?;
             let chart = Chart::new(config);
             self.renderer
@@ -1487,9 +1539,9 @@ impl FigureAccess<'_> {
         }
         validate_config(&next.config)?;
         validate_background(next.background)?;
-        identity::validate_range_rows(&next.series, |id| self.data.columns.get(id).map(|v| v.0))?;
+        identity::validate_range_rows(&next.series, |id| self.data.columns.get(id).map(|v| v.len))?;
         identity::validate_percent_stacks(&next.config, &next.series, |id| {
-            self.data.columns.get(id).map(|v| v.1)
+            self.data.columns.get(id).map(|v| v.min)
         })?;
         self.format_value_labels(&next.config, &mut next.series)?;
         validate_draw_style(&next.config, &next.series)?;
@@ -1612,8 +1664,7 @@ impl FigureAccess<'_> {
                 .cloned()
                 .collect();
             if !xy.is_empty() {
-                let scoped = gpu::series(self.data.figure_id, &xy);
-                let bounds = self.drawn_fit_extents(&scoped)?;
+                let bounds = Self::drawn_fit_extents(self.renderer, self.data, &xy)?;
                 for (spec, range) in xy.into_iter().zip(bounds) {
                     if let Some(range) = range {
                         geometry.insert(spec.series_id, range[usize::from(axis == "y")]);
@@ -1730,17 +1781,35 @@ impl FigureAccess<'_> {
         self.fit_domain(py, padding, false, true)
     }
     fn drawn_fit_extents(
-        &mut self,
+        renderer: &mut Renderer,
+        data: &FigureCore,
         specs: &[SeriesConfig],
     ) -> PyResult<Vec<Option<[renderer::FitExtent; 2]>>> {
         use renderer::FitExtent;
-        pollster::block_on(self.renderer.ensure_errorbar_extent_engine()).map_err(runtime)?;
-        let jobs = specs
-            .iter()
-            .map(|spec| self.renderer.begin_series_fit_extent(spec))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(runtime)?;
-        self.renderer.wait_idle().map_err(runtime)?;
+        let mut jobs = Vec::with_capacity(specs.len());
+        let mut started = None;
+        let mut engine_ready = false;
+        for spec in specs {
+            if !data.needs_fit_reduction(spec) {
+                jobs.push(None);
+                continue;
+            }
+            if !engine_ready {
+                started = data.host_work.start();
+                pollster::block_on(renderer.ensure_errorbar_extent_engine()).map_err(runtime)?;
+                engine_ready = true;
+            }
+            let scoped = gpu::series(data.figure_id, std::slice::from_ref(spec));
+            jobs.push(
+                renderer
+                    .begin_series_fit_extent(&scoped[0])
+                    .map_err(runtime)?,
+            );
+        }
+        if jobs.iter().any(Option::is_some) {
+            renderer.wait_idle().map_err(runtime)?;
+            data.host_work.finish("native_fit_reduction", started);
+        }
         jobs.into_iter()
             .map(|job| {
                 let Some(job) = job else {
@@ -1756,6 +1825,43 @@ impl FigureAccess<'_> {
                 })))
             })
             .collect()
+    }
+    fn fitted_series_extents(&mut self) -> PyResult<Vec<[renderer::FitExtent; 2]>> {
+        let specs = &self.data.series;
+        let drawn = Self::drawn_fit_extents(self.renderer, self.data, specs)?;
+        let mut extents = Vec::with_capacity(specs.len());
+        for (spec, bounds) in specs.iter().zip(drawn) {
+            let mut bounds = match bounds {
+                Some(bounds) => bounds,
+                None => {
+                    let extent = |id| {
+                        Chart::slot_extent(
+                            self.renderer.pool(),
+                            &gpu::column_id(self.data.figure_id, id),
+                        )
+                        .map_err(runtime)
+                    };
+                    [extent(&spec.x_column)?, extent(&spec.y_column)?]
+                }
+            };
+            if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
+                bar,
+                ..
+            }) = &spec.render_type
+            {
+                let dimension = usize::from(matches!(
+                    bar.orientation,
+                    renderer::data_config::BarOrientation::Vertical
+                ));
+                bounds[dimension].union(&renderer::FitExtent {
+                    min: bar.baseline,
+                    max: bar.baseline,
+                    min_positive: (bar.baseline > 0.).then_some(bar.baseline),
+                });
+            }
+            extents.push(bounds);
+        }
+        Ok(extents)
     }
     fn fit_domain(
         &mut self,
@@ -1868,38 +1974,7 @@ impl FigureAccess<'_> {
             }
             return self.apply_settings_model(state);
         }
-        let extents = py.detach(|| -> PyResult<Vec<[renderer::FitExtent; 2]>> {
-            let specs = gpu::series(self.data.figure_id, &self.data.series);
-            let drawn = self.drawn_fit_extents(&specs)?;
-            let mut extents = Vec::with_capacity(specs.len());
-            for (spec, bounds) in specs.iter().zip(drawn) {
-                let mut bounds = match bounds {
-                    Some(bounds) => bounds,
-                    None => [
-                        Chart::slot_extent(self.renderer.pool(), &spec.x_column)
-                            .map_err(runtime)?,
-                        Chart::slot_extent(self.renderer.pool(), &spec.y_column)
-                            .map_err(runtime)?,
-                    ],
-                };
-                if let renderer::DataRenderType::Histogram(
-                    renderer::data_config::HistogramSeries { bar, .. },
-                ) = &spec.render_type
-                {
-                    let dimension = usize::from(matches!(
-                        bar.orientation,
-                        renderer::data_config::BarOrientation::Vertical
-                    ));
-                    bounds[dimension].union(&renderer::FitExtent {
-                        min: bar.baseline,
-                        max: bar.baseline,
-                        min_positive: (bar.baseline > 0.).then_some(bar.baseline),
-                    });
-                }
-                extents.push(bounds);
-            }
-            Ok(extents)
-        })?;
+        let extents = py.detach(|| self.fitted_series_extents())?;
         let config = document_fit::fit(
             self.data.chart.config(),
             &self.data.series,
@@ -1925,18 +2000,11 @@ impl FigureAccess<'_> {
         if !scale.is_finite() || !(0.25..=8.0).contains(&scale) {
             return Err(invalid("scale must be 0.25..8"));
         }
-        let image = py.detach(|| self.render(scale))?;
+        let image = py.detach(|| self.render(scale, None))?;
         Ok((image.width, image.height, PyBytes::new(py, &image.rgba)))
     }
     fn render_png<'py>(&mut self, py: Python<'py>, scale: f32) -> PyResult<Bound<'py, PyBytes>> {
-        if !scale.is_finite() || !(0.25..=8.0).contains(&scale) {
-            return Err(invalid("scale must be 0.25..8"));
-        }
-        self.data.png_encodes += 1;
-        let bytes = py.detach(|| {
-            let image = self.render(scale)?;
-            encode_png(&image).map_err(runtime)
-        })?;
+        let bytes = py.detach(|| self.export_format("png", scale, None))?;
         Ok(PyBytes::new(py, &bytes))
     }
     fn hit_test(&mut self, x: f32, y: f32) -> PyResult<Option<String>> {
@@ -2167,6 +2235,18 @@ impl FigureAccess<'_> {
         if self.data.document.is_some() {
             return py.detach(|| self.pick_document(x, y));
         }
+        // A pointer outside the canvas and its entire pick radius cannot
+        // hit data. Avoid waking the GPU, but still clear an old selection.
+        const RADIUS: f32 = 6.0;
+        let area = self.data.chart.config().document_area();
+        if x < area.x as f32 - RADIUS
+            || x > (area.x + area.width) as f32 + RADIUS
+            || y < area.y as f32 - RADIUS
+            || y > (area.y + area.height) as f32 + RADIUS
+        {
+            self.clear_data_selection()?;
+            return Ok("null".to_owned());
+        }
         let picked = py.detach(|| {
             self.renderer
                 .enable_gpu_picking_blocking(renderer::PickingOptions::new())
@@ -2192,8 +2272,7 @@ impl FigureAccess<'_> {
                 )?);
                 self.data.host_work.finish("native_pick_prepare", started);
             }
-            let request =
-                GpuPickRequest::new([x, y], self.data.chart.config().document_area(), 1.0, 6.0);
+            let request = GpuPickRequest::new([x, y], area, 1.0, RADIUS);
             let ticket = self
                 .renderer
                 .chart_mut(self.data.chart_id)
@@ -2206,11 +2285,12 @@ impl FigureAccess<'_> {
             gpu::local_selection(self.data.figure_id, &mut reference);
             (p.distance_px(), reference)
         });
-        let mut cfg = self.data.chart.config().clone();
-        cfg.picked_data = picked
+        let selected = picked
             .as_ref()
             .map(|p| renderer::config::DataSelectionsConfig::new().with_refs(vec![p.1.clone()]));
-        if cfg != *self.data.chart.config() {
+        if self.data.chart.config().picked_data != selected {
+            let mut cfg = self.data.chart.config().clone();
+            cfg.picked_data = selected;
             self.commit_config(cfg)?;
         }
         let value =
@@ -2226,10 +2306,9 @@ impl FigureAccess<'_> {
             }
             return Ok(());
         }
-        let mut cfg = self.data.chart.config().clone();
-        if cfg.picked_data.is_some() {
+        if self.data.chart.config().picked_data.is_some() {
+            let mut cfg = self.data.chart.config().clone();
             cfg.picked_data = None;
-
             self.commit_config(cfg)?;
         }
         Ok(())
@@ -2249,7 +2328,7 @@ impl FigureAccess<'_> {
             u64::from(t.width) * u64::from(t.height) * 4
                 + u64::from(t.row_bytes) * u64::from(t.height)
         });
-        json!({"adapter": self.context.adapter_info, "gpu_context_id":self.context.id,"figure_id":self.data.figure_id,"gpu_sharing":"process","active_figures":self.renderer.chart_order().len(),"figure_column_bytes":self.data.columns.values().map(|v|v.0 as u64 * 8).sum::<u64>(), "revision": self.data.revision, "column_uploads": self.data.uploads, "rgba_readbacks": self.data.readbacks, "png_encodes": self.data.png_encodes, "columns": self.data.columns.len(),
+        json!({"adapter": self.context.adapter_info, "gpu_context_id":self.context.id,"figure_id":self.data.figure_id,"gpu_sharing":"process","active_figures":self.renderer.chart_order().len(),"figure_column_bytes":self.data.columns.values().map(|v|v.len as u64 * 8).sum::<u64>(), "revision": self.data.revision, "column_uploads": self.data.uploads, "rgba_readbacks": self.data.readbacks, "png_encodes": self.data.png_encodes, "columns": self.data.columns.len(),
             "host_work":self.data.host_work.snapshot(),"selection_value_readbacks":self.data.selection_value_readbacks,"pool_capacity_bytes": self.renderer.pool().capacity(), "pool_used_bytes": self.renderer.pool().used_bytes(),
             "known_gpu_bytes": self.renderer.gpu_memory_usage().total_bytes() + host_bytes + self.data.document.as_ref().map_or(0, |r| r.gpu_bytes()), "allocation_mode": if self.data.document.is_some() { "bounded" } else { "resident" }, "preparation": self.data.preparation}).to_string()
     }
@@ -2332,13 +2411,16 @@ impl NativeFigure {
     ) -> PyResult<()> {
         self.with(|c| c.upload_composite(kind, id, data))
     }
+    #[pyo3(signature = (format, scale, *, transparent=false))]
     fn export_bytes<'py>(
         &self,
         py: Python<'py>,
         format: &str,
         scale: f32,
+        transparent: bool,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let data = self.with(|c| c.export_format(format, scale))?;
+        let clear = transparent.then_some(Color::new(0., 0., 0., 0.));
+        let data = self.with(|c| py.detach(|| c.export_format(format, scale, clear)))?;
         Ok(PyBytes::new(py, &data))
     }
     fn remove_column(&self, id: &str) -> PyResult<()> {
@@ -2389,7 +2471,7 @@ impl NativeFigure {
                 .columns
                 .get(id)
                 .ok_or_else(|| invalid("unknown category column"))?
-                .0;
+                .len;
             let samples = (0..rows)
                 .map(|index| (id.to_owned(), index))
                 .collect::<Vec<_>>();
@@ -2422,19 +2504,10 @@ impl NativeFigure {
         self.with(|core| Ok(core.data.history.status().to_string()))
     }
     fn column_extents_json(&self) -> PyResult<String> {
-        self.with(|core| {
-            Ok(json!(
-                core.data
-                    .columns
-                    .iter()
-                    .map(|(name, (_, min, max))| (name.clone(), json!([min, max])))
-                    .collect::<serde_json::Map<_, _>>()
-            )
-            .to_string())
-        })
+        Ok(self.lock()?.column_extents().to_string())
     }
     fn column_row_count(&self, id: &str) -> PyResult<Option<usize>> {
-        self.with(|core| Ok(core.data.columns.get(id).map(|v| v.0)))
+        self.with(|core| Ok(core.data.columns.get(id).map(|v| v.len)))
     }
     fn edit_operations_json(&self) -> PyResult<String> {
         self.with(|core| Ok(core.data.history.operations().to_string()))
@@ -2500,6 +2573,10 @@ impl NativeFigure {
     #[pyo3(signature=(target, dx, dy, handle=None))]
     fn drag(&self, target: &str, dx: f32, dy: f32, handle: Option<&str>) -> PyResult<bool> {
         self.with(|core| core.drag(target, dx, dy, handle))
+    }
+    #[getter]
+    fn _has_document_chart(&self) -> PyResult<bool> {
+        Ok(self.lock()?.document.is_some())
     }
     fn pick_json(&self, py: Python<'_>, x: f32, y: f32) -> PyResult<String> {
         self.with(|core| core.pick_json(py, x, y))

@@ -216,3 +216,44 @@ def test_small_randomized_campaign_in_subprocess(tmp_path):
     report = json.loads((tmp_path / "summary.json").read_text())
     assert result.returncode == 0, (result.stdout, result.stderr, report)
     assert report["passed"] and report["counts"]["threads_joined"] == 16
+
+
+@pytest.mark.parametrize("name", ["d/record", "d/record::median", "d/curve::values"])
+def test_failed_notebook_composite_keeps_exact_original_buffers(name):
+    with figgy.Figure(backend="webgpu") as fig:
+        fig.data.add(name, np.array([11, 22, 33], dtype=np.float32))
+        before, revision = fig.get_settings(), fig.revision
+        original = fig._native.payload(seal=False)
+        with pytest.raises(ValueError, match="already exists"):
+            fig.axes[0].violinplot([1, 2, 3], id="d")
+        assert fig.get_settings() == before and fig.revision == revision
+        assert fig._native.payload(seal=False) == original
+        assert fig.data.keys() == (name,)
+        fig.axes[0].violinplot([1, 2, 3], id="retry")
+        np.testing.assert_array_equal(fig._native._label_column(name, None), [11, 22, 33])
+
+
+def test_user_column_cannot_replace_a_notebook_composite_field():
+    with figgy.Figure(backend="webgpu") as fig:
+        fig.axes[0].violinplot([2, 3, 4], id="d")
+        original = fig._native.payload(seal=False)
+        with pytest.raises(ValueError, match="already exists"):
+            fig.data.add("d/record::median", [90, 100, 110])
+        assert fig._native.payload(seal=False) == original
+        np.testing.assert_array_equal(fig._native._label_column("d/record", "median"), [3])
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_invalid_distribution_inputs_are_rejected_before_upload(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        for bw in (0, -1, float("inf"), float("nan"), "unrecognized", True, [0.3]):
+            with pytest.raises(ValueError, match="bw_method"):
+                ax.violinplot([3, 5, 7], bw_method=bw)
+        with pytest.raises(ValueError, match="points"):
+            ax.violinplot([1, 2, 3], points=2.5)
+        for plot in (ax.violinplot, ax.raincloud, ax.boxplot):
+            with pytest.raises(ValueError, match="nonempty"):
+                plot(np.ma.masked_all(5))
+        assert not fig.data.keys()
+        assert not fig.get_settings()["series"]

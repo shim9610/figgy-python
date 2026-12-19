@@ -94,7 +94,10 @@ def test_stdio_chart_edit_layout_and_export(tmp_path):
                     )
                     assert result["bytes"] == path.stat().st_size
                 await call("figure_close", {"id": id})
+                assert {"semilogx", "semilogy", "loglog"} <= caps["charts"].keys()
                 for kind, args, options in [
+                    ("loglog", [[1, 2, 3], [1, 10, 100]], {"fmt": "C2s--"}),
+                    ("errorbar", [[1, 2, 3], [1, 3, 2]], {"fmt": "ro", "yerr": 0.2}),
                     (
                         "energy_levels",
                         [

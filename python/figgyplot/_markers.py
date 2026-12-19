@@ -21,5 +21,5 @@ def encode_marker(marker, fillstyle="full"):
         raise ValueError("unknown marker symbol")
     shape = _MARKERS[marker]
     if fillstyle == "none":
-        return shape.removesuffix("Filled")
+        return shape[:-len("Filled")] if shape.endswith("Filled") else shape
     return {"Cross": "CrossFilled", "Plus": "PlusFilled"}.get(shape, shape)

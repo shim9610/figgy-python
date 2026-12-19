@@ -122,7 +122,10 @@ impl FigureAccess<'_> {
         };
         self.data.columns.insert(
             id.into(),
-            (arrays.iter().map(|(_, array)| array.len()).sum(), 0., 0.),
+            ColumnMetadata {
+                len: arrays.iter().map(|(_, array)| array.len()).sum(),
+                ..Default::default()
+            },
         );
         let single_precision = arrays
             .iter()
@@ -136,33 +139,38 @@ impl FigureAccess<'_> {
         self.data.uploads += 1;
         Ok(())
     }
-    pub(super) fn export_format(&mut self, format: &str, scale: f32) -> PyResult<Vec<u8>> {
+    pub(super) fn export_format(
+        &mut self,
+        format: &str,
+        scale: f32,
+        clear: Option<Color>,
+    ) -> PyResult<Vec<u8>> {
         if format == "png" {
             if !scale.is_finite() || !(0.25..=8.).contains(&scale) {
                 return Err(invalid("scale must be 0.25..8"));
             }
             self.data.png_encodes += 1;
-            return encode_png(&self.render(scale)?).map_err(runtime);
+            return encode_png(&self.render(scale, clear)?).map_err(runtime);
         }
         let format = match format {
             "svg" => renderer::ExportFormat::Svg,
             "pdf" => renderer::ExportFormat::Pdf,
-            "png" => renderer::ExportFormat::Png,
             _ => return Err(invalid("format must be png, svg or pdf")),
         };
         if !scale.is_finite() || scale <= 0. {
             return Err(invalid("export scale must be positive and finite"));
         }
         let options = renderer::ExportOptions::document(scale)
-            .with_clear(self.data.background.unwrap_or(Color::WHITE));
+            .with_clear(clear.or(self.data.background).unwrap_or(Color::WHITE));
         if self.data.document.is_some() {
             let area = self.data.chart.config().chart_area.0;
             let doc = self.document_renderer()?;
+            let chart = doc.chart.for_export(clear);
             let bytes = doc
                 .renderer
                 .as_mut()
                 .unwrap()
-                .radial(&doc.chart)?
+                .radial(&chart)?
                 .export_bytes_blocking((area.width, area.height), options, format)
                 .map_err(runtime)?;
             return self.physical_export(bytes, format);

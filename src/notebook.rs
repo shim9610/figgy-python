@@ -90,21 +90,9 @@ impl NotebookFigure {
         }
         let (ext, samples, cells, count) =
             if let Ok(a) = array.extract::<PyReadonlyArray1<'_, f64>>() {
-                let a = a.as_slice().map_err(invalid)?;
-                (
-                    extent(a, allow_missing)?,
-                    edge_sample_extent(a),
-                    center_cell_extent(a),
-                    a.len(),
-                )
+                column_extents(a.as_slice().map_err(invalid)?, allow_missing)?
             } else if let Ok(a) = array.extract::<PyReadonlyArray1<'_, f32>>() {
-                let a = a.as_slice().map_err(invalid)?;
-                (
-                    extent(a, allow_missing)?,
-                    edge_sample_extent(a),
-                    center_cell_extent(a),
-                    a.len(),
-                )
+                column_extents(a.as_slice().map_err(invalid)?, allow_missing)?
             } else {
                 return Err(invalid("expected contiguous f32/f64"));
             };
@@ -168,6 +156,15 @@ impl NotebookFigure {
             pairs.remove(id);
             !pairs.is_empty()
         });
+        // A failed batch can leave precomputed bounds even if formatting
+        // failed before add_series_batch. The caller rolls back its columns.
+        // Only accepted series can still own a bound after that rollback.
+        if !self.fit_extents.is_empty() || !self.errorbar_extents.is_empty() {
+            let live: std::collections::HashSet<_> =
+                self.series.iter().map(|spec| &spec.series_id).collect();
+            self.fit_extents.retain(|id, _| live.contains(id));
+            self.errorbar_extents.retain(|id, _| live.contains(id));
+        }
     }
     fn add_series(&mut self, json: &str) -> PyResult<()> {
         let s: SeriesConfig = parse(json)?;
@@ -241,8 +238,7 @@ impl NotebookFigure {
         let history = self.history.clone();
         let result = (|| {
             if let Some(config) = config {
-                let config = parse(config)?;
-                validate_config(&config)?;
+                let config = document_fit::addition_config(config, &old_config)?;
                 self.chart = Chart::new(config);
             }
             self.add_series(json)?;
@@ -291,8 +287,7 @@ impl NotebookFigure {
         let revision = self.revision;
         let history = self.history.clone();
         let result = (|| {
-            let config = parse(config)?;
-            validate_config(&config)?;
+            let config = document_fit::addition_config(config, &previous_config)?;
             if let Some(identity) = identity {
                 let metadata = parse(identity)?;
                 identity::validate_identity(Some(&metadata), &config, 2)?;
@@ -731,21 +726,6 @@ impl NotebookFigure {
         json!({"backend":"webgpu","kernel_gpu":false,"columns":self.columns.len(),"allocation_mode":"resident","revision":self.revision,"rgba_readbacks":0,"png_encodes":0}).to_string()
     }
 }
-fn edge_sample_extent<T: Number>(a: &[T]) -> renderer::FitExtent {
-    let mut ext = renderer::FitExtent::EMPTY;
-    for pair in a.windows(2) {
-        let value = (pair[0].f64() + pair[1].f64()) * 0.5;
-        if value.is_finite() {
-            ext.min = ext.min.min(value);
-            ext.max = ext.max.max(value);
-            if value > 0. {
-                ext.min_positive = Some(ext.min_positive.map_or(value, |old| old.min(value)));
-            }
-        }
-    }
-    ext
-}
-
 fn fit_extent(input: Option<ExtentInput>) -> PyResult<AxisExtent> {
     let Some((min, max, min_positive)) = input else {
         return Ok(AxisExtent::EMPTY);
@@ -764,29 +744,17 @@ fn fit_extent(input: Option<ExtentInput>) -> PyResult<AxisExtent> {
     })
 }
 
-fn center_cell_extent<T: Number>(a: &[T]) -> renderer::FitExtent {
-    if a.len() < 2 {
-        return renderer::FitExtent::EMPTY;
-    }
-    let mut result = edge_sample_extent(a);
-    let last = a.len() - 1;
-    for value in [
-        a[0].f64() + (a[0].f64() - a[1].f64()) * 0.5,
-        a[last].f64() + (a[last].f64() - a[last - 1].f64()) * 0.5,
-    ] {
-        if value.is_finite() {
-            result.min = result.min.min(value);
-            result.max = result.max.max(value);
-            if value > 0. {
-                result.min_positive = Some(result.min_positive.map_or(value, |old| old.min(value)));
-            }
-        }
-    }
-    result
-}
-
-fn extent<T: Number>(a: &[T], allow_missing: bool) -> PyResult<renderer::FitExtent> {
-    let mut ext = renderer::FitExtent::EMPTY;
+// After the browser acknowledges an upload only the extents survive. Compute
+// the raw range and both possible matrix grids in one pass. Adjacent midpoints
+// are shared by edge samples and the inner boundaries of center cells.
+fn column_extents<T: Number>(
+    a: &[T],
+    allow_missing: bool,
+) -> PyResult<(AxisExtent, AxisExtent, AxisExtent, usize)> {
+    let mut raw = AxisExtent::EMPTY;
+    let mut samples = AxisExtent::EMPTY;
+    let mut previous = f64::NAN;
+    let mut has_infinity = false;
     for (index, n) in a.iter().enumerate() {
         let v = n.f64();
         if v.is_finite() {
@@ -795,19 +763,31 @@ fn extent<T: Number>(a: &[T], allow_missing: bool) -> PyResult<renderer::FitExte
                     "data value at index {index} exceeds the f32 hi/lo representation range"
                 )));
             }
-            ext.min = ext.min.min(v);
-            ext.max = ext.max.max(v);
-            if v > 0. {
-                ext.min_positive = Some(ext.min_positive.map_or(v, |old| old.min(v)));
+            raw.union(&AxisExtent::point(v));
+            if previous.is_finite() {
+                samples.union(&AxisExtent::point((previous + v) * 0.5));
+            }
+        } else {
+            has_infinity |= v.is_infinite();
+        }
+        previous = v;
+    }
+    if !(raw.min.is_finite() || allow_missing && !a.is_empty() && !has_infinity) {
+        return Err(invalid("data has no finite values"));
+    }
+    let mut cells = samples;
+    if a.len() >= 2 {
+        let last = a.len() - 1;
+        for value in [
+            a[0].f64() + (a[0].f64() - a[1].f64()) * 0.5,
+            a[last].f64() + (a[last].f64() - a[last - 1].f64()) * 0.5,
+        ] {
+            if value.is_finite() {
+                cells.union(&AxisExtent::point(value));
             }
         }
     }
-    if !(ext.min.is_finite()
-        || allow_missing && !a.is_empty() && a.iter().all(|v| v.f64().is_nan()))
-    {
-        return Err(invalid("data has no finite values"));
-    }
-    Ok(ext)
+    Ok((raw, samples, cells, a.len()))
 }
 
 impl NotebookFigure {

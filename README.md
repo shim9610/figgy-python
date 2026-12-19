@@ -133,6 +133,8 @@ host coverage, materials and draw modes, including the line-only Milkyway restri
   chart's data as raster images and draw axes and text glyph outlines as vectors.
   Increase raster resolution with `fig.savefig("chart.pdf", scale=2)` or
   `fig.savefig("chart.pdf", dpi=300)` while keeping the page size.
+  Use `transparent=True` on `savefig()` or `savefig_async()` for a transparent
+  background without changing the open figure.
 - **Reuse a layout across datasets.** Apply the exported code to figures with
   matching series IDs and DPI. Their data stays independent.
 - **Work in separate windows or Jupyter.** Native figures share a GPU context;
@@ -212,7 +214,8 @@ finally:
 ```
 
 Use `import figgyplot.pyplot as plt` for the stateful plotting subset, including
-`plt.plot()`, `plt.savefig()` and `plt.close()`.
+`plt.plot()`, `plt.loglog()`, `plt.subplot()`, `plt.colorbar()`, `plt.savefig()`
+and `plt.close("all")`. See the [supported subset](docs/MATPLOTLIB_API.md).
 
 For a shared-X comparison, construct both panels in one Figure:
 

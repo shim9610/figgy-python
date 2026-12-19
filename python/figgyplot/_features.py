@@ -1,6 +1,5 @@
-"""Renderer 0.18 constructors; all accepted visual state lives in SSOT."""
+"""Figure constructors and edits backed by the renderer document."""
 import copy
-import json
 import math
 import uuid
 import numpy as np
@@ -288,17 +287,38 @@ class FeatureMethods:
         raise NotImplementedError('annotation coordinates support data and axes fraction')
 
     @_style_runtime.styled
-    def axhline(self, y=0, *, color='black', linewidth=1., id=None):
-        return self._reference_line('Y', y, color, linewidth, id)
+    def axhline(self, y=0, *, color='black', linewidth=1., linestyle=None, ls=None,
+                alpha=None, label=None, id=None):
+        """Draw a horizontal reference line with an optional inline label."""
+        return self._reference_line('Y', y, color, linewidth, linestyle, ls, alpha, label, id)
 
     @_style_runtime.styled
-    def axvline(self, x=0, *, color='black', linewidth=1., id=None):
-        return self._reference_line('X', x, color, linewidth, id)
+    def axvline(self, x=0, *, color='black', linewidth=1., linestyle=None, ls=None,
+                alpha=None, label=None, id=None):
+        """Draw a vertical reference line with an optional inline label."""
+        return self._reference_line('X', x, color, linewidth, linestyle, ls, alpha, label, id)
 
-    def _reference_line(self, axis, value, color, width, id):
+    def _reference_line(self, axis, value, color, width, linestyle, ls, alpha, label, id):
+        from ._annotation_api import annotation_label, stroke_pattern
+        from ._validation import alpha_value, number
         from .figure import _color
-        return self._add_annotation('ReferenceLine', id=id, axis=axis, value=float(value), label=None,
-            style=dict(color=_color(color), width=float(width)*self.figure.dpi/72, style='Solid'))
+
+        if ls is not None:
+            if linestyle is not None:
+                raise TypeError("supply ls or linestyle, not both")
+            linestyle = ls
+        pattern = stroke_pattern('-' if linestyle is None else linestyle)
+        width = number(width, 'linewidth')
+        if width < 0:
+            raise ValueError("linewidth must be nonnegative")
+        stroke = _color(color)
+        if alpha is not None:
+            stroke['a'] = alpha_value(alpha, 'axhline' if axis == 'Y' else 'axvline')
+        return self._add_annotation(
+            'ReferenceLine', id=id, axis=axis, value=number(value, axis.lower()),
+            label=annotation_label(self.figure, label),
+            style=dict(color=stroke, width=width*self.figure.dpi/72, style=pattern),
+        )
 
     @_style_runtime.styled
     def text(self, x, y, text, *, transform=None, coords='data', fontsize=11, color='black',

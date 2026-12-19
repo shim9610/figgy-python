@@ -713,8 +713,9 @@ def apply(figure, token, *, scales=False, text=False, size_scale=1.0,
             body=next(iter(item['kind'].values()))
             for key in ('text','label'):
                 if isinstance(body.get(key),dict):
-                    for field in ('font','font_size','color'):
-                        if field in typo:body[key][field]=copy.deepcopy(typo[field])
+                    for prop in ('font', 'font_size', 'color'):
+                        if prop in typo:
+                            body[key][prop] = copy.deepcopy(typo[prop])
         if isinstance(figure,_Candidate) and figure.finalize is not None:figure.finalize(state)
         if kind and not (isinstance(figure,_Candidate) and kind != 'radial'):
             maximum=64 if kind=='radial' else 32

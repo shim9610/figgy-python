@@ -10,6 +10,8 @@ import keyword
 import pprint
 import numpy as np
 
+from . import _document
+
 
 def _points(pixels, dpi):
     """Shortest point constant that reproduces the exact renderer f32 length."""
@@ -189,8 +191,6 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
 
     def color(value):
         return _color_literal(value)
-
-    unit = 72 / dpi
 
     def fmt(value):
         return pprint.pformat(
@@ -447,8 +447,6 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                 emit(f"{artist}.set_drawstyle({draw!r})")
         if "scatter" in body:
             scatter = body["scatter"]
-            from .figure import _MARKERS
-
             from ._markers import decode_marker
 
             marker, fillstyle = decode_marker(scatter["point_shape"])
@@ -877,23 +875,13 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
     if active == "Annotations":
         emit(f"{variable}.axes[0].activate_annotations()")
     else:
-        panel_index, overlay_index = 0, None
-        if isinstance(active, dict):
-            name, value = next(iter(active.items()))
-            if name == "Subplot":
-                panel_index = value + 1
-            elif name == "Overlay":
-                overlay_index = value
-            elif name == "SubplotOverlay":
-                panel_index, overlay_index = value[0] + 1, value[1]
-        panel = settings["identity"]["panels"][panel_index]
-        target = f"{variable}.subplots[{panel['id']!r}].axes"
-        if overlay_index is not None:
-            target += f".get_overlay({panel['overlays'][overlay_index]!r})"
+        panel_id, overlay_id = _document.active_axes_ids(settings)
+        target = f"{variable}.subplots[{panel_id!r}].axes"
+        if overlay_id is not None:
+            target += f".get_overlay({overlay_id!r})"
         emit(target + ".activate()")
     # Guard fidelity: advanced fields must remain present, never disappear because
     # they lack a Matplotlib counterpart. Exact mode is the standalone full dump.
-    from ._native import canonical_style_state_json
 
     restored = json.loads(
         canonical_style_state_json(json.dumps(model.get_settings(), allow_nan=False))
@@ -1096,8 +1084,6 @@ def _bounded_api_code(settings, defaults, dpi, variable):
         )
 
     lines = []
-    unit = 72 / dpi
-
     def fmt(value):
         return pprint.pformat(_code_tree(value, runs), width=96, sort_dicts=False)
 

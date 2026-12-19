@@ -1,6 +1,5 @@
 """Named styles, resident data references and per-element appearance controls."""
 
-import copy
 import json
 from dataclasses import dataclass
 

@@ -5016,3 +5016,85 @@ fig.undo()
 await fig.sync()
 assert fig.get_settings() == before
 """)
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("method", ["boxplot", "violinplot", "raincloud"])
+def test_masked_distributions_fit_and_export_only_retained_observations(backend, method):
+    import io
+    from figgyplot._project import _snapshot
+
+    masked = np.ma.array([2, 3, 4, 100000], mask=[0, 0, 0, 1], dtype=np.float32)
+    with figgy.Figure(backend=backend) as source, figgy.Figure(backend=backend) as expected:
+        getattr(source.axes[0], method)(masked)
+        getattr(expected.axes[0], method)(masked.compressed())
+        assert source.axes[0].get_ylim() == pytest.approx(expected.axes[0].get_ylim())
+        data = io.BytesIO()
+        source.save_project(data)
+        with figgy.load_project(data, backend=backend) as restored:
+            restored.fit()
+            assert restored.axes[0].get_ylim() == pytest.approx(expected.axes[0].get_ylim())
+            # Compare the actual stored observations. Grain and jitter depend
+            # on resident series IDs, so independent renders can differ.
+            restored_meta, restored_data = _snapshot(restored)
+            expected_meta, expected_data = _snapshot(expected)
+            assert restored_meta["sources"] == expected_meta["sources"]
+            assert restored_data == expected_data
+            assert restored.get_settings() == source.get_settings()
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_finite_and_gapped_series_use_drawable_bounds_after_style_edit(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.plot([0, 2, 3], [-5, 4, 7], id="full")
+        gaps, = ax.plot([0, 1, 2, 3, 100], [0, 1, 2, np.nan, 1000], id="gaps")
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx([0, 3])
+        assert ax.get_ylim() == pytest.approx([-5, 7])
+        gaps.set(marker="o")
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx([0, 100])
+        assert ax.get_ylim() == pytest.approx([-5, 1000])
+        ax.set_yscale("log")
+        assert ax.get_ylim() == pytest.approx([1, 1000])
+
+
+@pytest.mark.skipif(os.environ.get("FIGGY_TEST_JUPYTER") != "1", reason="requires real Jupyter WebGPU")
+@pytest.mark.parametrize("chart", ["line", "pie"])
+def test_browser_export_background_is_temporary(tmp_path, chart):
+    source = f"""
+import io
+from PIL import Image
+import figgyplot as fg
+fig, ax = fg.subplots(backend="webgpu", figsize=(5, 4), dpi=100)
+if {chart!r} == "pie":
+    ax.pie([1, 2, 3])
+else:
+    ax.semilogy([1, 2, 3], [1, 10, 100], "C2s--")
+    ax.axvline(2, ls=":", alpha=.5, label="Threshold", id="event")
+fig.set_facecolor("red")
+display(fig.widget())
+"""
+    with notebook(tmp_path, source) as (page, execute):
+        execute("""
+await fig.sync()
+before = fig.get_settings()
+transparent = io.BytesIO()
+await fig.savefig_async(transparent, scale=2, transparent=True)
+rgba = Image.open(transparent).convert("RGBA")
+assert rgba.size == (1000, 800), rgba.size
+assert rgba.getpixel((0, 0))[3] == 0, rgba.getpixel((0, 0))
+assert rgba.getchannel("A").getbbox() is not None
+svg = io.StringIO()
+await fig.savefig_async(svg, format="svg", transparent=True)
+assert "<svg" in svg.getvalue()
+assert (await fig.export_async("pdf", transparent=True)).startswith(b"%PDF-")
+regular = Image.open(io.BytesIO(await fig.export_async("png"))).convert("RGBA")
+assert regular.getpixel((0, 0)) == (255, 0, 0, 255), regular.getpixel((0, 0))
+await fig.sync()
+assert fig.get_settings() == before
+""")
+        assert page.evaluate(ROOT + ".stats.png_exports") == 4

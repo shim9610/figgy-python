@@ -6,7 +6,6 @@ Source arrays are supplied as tool data; no arbitrary Python is evaluated.
 
 from __future__ import annotations
 import inspect
-import json
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -15,6 +14,9 @@ from .figure import Figure
 
 CHART_METHODS = (
     "plot",
+    "semilogx",
+    "semilogy",
+    "loglog",
     "scatter",
     "errorbar",
     "hist",

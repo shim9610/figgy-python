@@ -2,6 +2,15 @@
 use super::*;
 use renderer::FitExtent;
 
+/// Apply a series constructor's edits to shared axes before the renderer
+/// normalizes a follower panel from its owner. Both hosts use this path.
+pub(super) fn addition_config(json: &str, previous: &Config) -> PyResult<Config> {
+    let mut config: Config = parse(json)?;
+    config.sync_subplot_links(Some(previous));
+    validate_config(&config)?;
+    Ok(config)
+}
+
 pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {
     let active = config.active_layer();
     matches!(
@@ -50,6 +59,40 @@ pub(super) fn energy_extent(spec: &SeriesConfig, series: &[SeriesConfig]) -> Fit
     }
 }
 
+fn scaling_axes(
+    config: &Config,
+    layer: renderer::LayerRef,
+) -> (
+    &renderer::config::AxisOptions,
+    &renderer::config::AxisOptions,
+) {
+    let panel = match layer {
+        renderer::LayerRef::Subplot(i) | renderer::LayerRef::SubplotOverlay(i, _) => {
+            &config.subplots[i].config
+        }
+        _ => config,
+    };
+    let overlay = match layer {
+        renderer::LayerRef::Overlay(i) | renderer::LayerRef::SubplotOverlay(_, i) => Some(i),
+        _ => None,
+    };
+    panel.scaling_axes(overlay)
+}
+
+// Figgy 0.19.8 expands constant extents before discarding nonpositive
+// values for a log scale. When just one distinct positive value remains,
+// give it the same extent as an all-positive constant data set.
+fn drawable_extent(axis: &renderer::config::AxisOptions, extent: FitExtent) -> FitExtent {
+    if axis.scale == renderer::config::AxisScale::Logarithmic
+        && extent.min <= 0.
+        && extent.min_positive == Some(extent.max)
+    {
+        FitExtent::point(extent.max)
+    } else {
+        extent
+    }
+}
+
 pub(super) fn include_energy_levels(
     chart: &mut Chart,
     layer: renderer::LayerRef,
@@ -69,6 +112,7 @@ pub(super) fn include_energy_levels(
     if !extent.min.is_finite() {
         return;
     }
+    let extent = drawable_extent(scaling_axes(config, layer).1, extent);
     if !has_other_data {
         chart.auto_fit_layer_extent(layer, &FitExtent::EMPTY, &extent, padding);
         return;
@@ -76,17 +120,7 @@ pub(super) fn include_energy_levels(
     // The native renderer already fit the ordinary sources. Union the two
     // independently padded ranges so neither side receives padding twice.
     let bounds = |config: &Config| {
-        let panel = match layer {
-            renderer::LayerRef::Subplot(i) | renderer::LayerRef::SubplotOverlay(i, _) => {
-                &config.subplots[i].config
-            }
-            _ => config,
-        };
-        let overlay = match layer {
-            renderer::LayerRef::Overlay(i) | renderer::LayerRef::SubplotOverlay(_, i) => Some(i),
-            _ => None,
-        };
-        let axis = panel.scaling_axes(overlay).1;
+        let axis = scaling_axes(config, layer).1;
         (axis.min, axis.max)
     };
     let mut candidate = Chart::as_given(config.clone());
@@ -156,6 +190,9 @@ pub(super) fn fit(
                 }
             }
         }
+        let (x_axis, y_axis) = scaling_axes(config, layer);
+        let x = drawable_extent(x_axis, x);
+        let y = drawable_extent(y_axis, y);
         result.auto_fit_layer_extent(layer, &x, &y, padding);
     }
     result.config().clone()

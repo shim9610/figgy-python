@@ -1,7 +1,6 @@
 """The same command dispatcher serves notebook and desktop transports."""
 from __future__ import annotations
 
-import copy
 import json
 
 from .figure import _display_texts

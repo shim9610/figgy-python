@@ -1680,7 +1680,7 @@ impl editor::Editor {
                             .entry(control_key(field).to_owned())
                             .or_insert(response.rect);
                         if changed {
-                            let mut extents=json!(c.data.columns.iter().map(|(name,(_,min,max))|(name.clone(),json!([min,max]))).collect::<serde_json::Map<_,_>>());
+                            let mut extents = c.data.column_extents();
                             if field.id.ends_with("/scale") && value == "Logarithmic" {
                                 let settings = serde_json::to_value(c.snapshot()).unwrap();
                                 let axis = object.target.as_deref()

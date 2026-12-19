@@ -607,11 +607,11 @@ impl Editor {
                                         .and_then(|v| v.to_str())
                                         .unwrap_or("png")
                                         .to_ascii_lowercase();
-                                    match c.export_format(&format, self.export_scale).and_then(
-                                        |bytes| {
+                                    match c
+                                        .export_format(&format, self.export_scale, None)
+                                        .and_then(|bytes| {
                                             std::fs::write(&self.save_path, bytes).map_err(runtime)
-                                        },
-                                    ) {
+                                        }) {
                                         Ok(_) => {
                                             self.error.clear();
                                             self.notice = format!("Saved {}", self.save_path);

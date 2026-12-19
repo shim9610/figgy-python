@@ -79,6 +79,20 @@ impl DocumentChart {
             Self::Radar(c) => c.background,
         }
     }
+    /// Override the background only on the copy used for this export.
+    pub(super) fn for_export(&self, clear: Option<Color>) -> std::borrow::Cow<'_, Self> {
+        let Some(color) = clear else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let mut chart = self.clone();
+        match &mut chart {
+            Self::Radial(c) => c.background = color,
+            Self::Categorical(c) => c.background = color,
+            Self::BoxPlot(c) => c.background = color,
+            Self::Radar(c) => c.background = color,
+        }
+        std::borrow::Cow::Owned(chart)
+    }
     pub fn decorations(&self) -> &DecorationLayout {
         match self {
             Self::Radial(c) => &c.decorations,
@@ -462,7 +476,11 @@ impl FigureAccess<'_> {
             .unwrap()
             .prepare_annotations(&d.chart, (r.width, r.height), 1.)
     }
-    pub(super) fn render_document(&mut self, scale: f32) -> PyResult<renderer::RasterImage> {
+    pub(super) fn render_document(
+        &mut self,
+        scale: f32,
+        clear: Option<Color>,
+    ) -> PyResult<renderer::RasterImage> {
         if !scale.is_finite() || !(0.5..=4.).contains(&scale) {
             return Err(invalid("bounded chart export scale must be 0.5..4"));
         }
@@ -471,7 +489,7 @@ impl FigureAccess<'_> {
         d.renderer
             .as_mut()
             .unwrap()
-            .export(&d.chart, (r.width, r.height), scale)
+            .export(&d.chart.for_export(clear), (r.width, r.height), scale)
     }
     pub(super) fn pick_document(&mut self, x: f32, y: f32) -> PyResult<String> {
         let frame = self.document_frame()?;

@@ -331,3 +331,45 @@ def test_device_limit_error_preserves_existing_plot(plot):
         ax.plot(oversized)
     assert fig.info["columns"] == 2
     assert np.array_equal(before, fig.render_rgba())
+
+
+def test_complete_xy_fits_reuse_column_statistics_but_errors_and_gaps_reduce(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        x = np.array([-10, 0, 0.125, 10], dtype=np.float64)
+        line, = ax.plot(x, x, label="Signal")
+        ax.scatter(x.astype(np.float32), x)
+        ax.set_xscale("log")
+        assert ax.get_xlim() == pytest.approx([0.125, 10])
+        assert fig.artist(line.id) is line
+        assert "native_fit_reduction" not in fig.info["host_work"]
+        ax.set_xscale("linear")
+        ax.errorbar([1, 2], [0, 5], yerr=[3, 20])
+        assert fig.info["host_work"]["native_fit_reduction"]["count"] == 1
+        assert ax.get_ylim()[1] >= 25
+        assert ax.get_ylim()[0] <= -15
+    with figgy.Figure(backend="native") as fig:
+        fig.axes[0].plot([0, 1, 2, 3], [1, 2, np.nan, 500])
+        assert fig.info["host_work"]["native_fit_reduction"]["count"] == 1
+        assert fig.axes[0].get_ylim()[1] < 3
+
+
+def test_off_canvas_pick_clears_selection_without_preparing_an_edited_chart(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        ax.plot([0, .5, 1], [0, 0, 0], id="signal")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(-1, 1)
+        assert fig.select(-100, -100) is None
+        assert "native_pick_prepare" not in fig.info["host_work"]
+        fig.render_rgba()
+        x, y, w, h = json_bounds(fig, "data_area")["rect"]
+        assert fig.select(x + w / 2, y + h / 2) == "signal"
+        assert fig.get_settings()["config"]["picked_data"]
+        assert fig.select(10000, 10000) is None
+        assert not fig.get_settings()["config"].get("picked_data")
+        assert "native_pick_prepare" not in fig.info["host_work"]
+        assert fig.select(x + w / 2, y + h / 2) == "signal"
+        assert "native_pick_prepare" not in fig.info["host_work"]

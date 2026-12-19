@@ -6,6 +6,7 @@ try:
 except ImportError as exc:
     raise ImportError("Notebook editing requires: pip install 'figgyplot[notebook]'") from exc
 
+from . import _document
 from .editor import EditorSession
 from .figure import _display_texts
 
@@ -177,22 +178,19 @@ class FigureWidget(anywidget.AnyWidget):
             self._refresh_payload()
             settings = self.figure.get_settings()
             from ._codegen import editor_code_payload
-            from ._native import object_outline_json, bounded_view_json
-            catalog=self.figure._editor_catalog_transport()
-            config = settings["config"]
-            layer = config.get("active_layer")
-            if isinstance(layer, dict):
-                panel = layer.get("Subplot", layer.get("SubplotOverlay", [None])[0])
-                if panel is not None:
-                    config = config["subplots"][panel]["config"]
+            from ._native import object_outline_json, bounded_view_json, editor_catalog_json
+            encoded = json.dumps(settings, allow_nan=False)
+            catalog = json.loads(editor_catalog_json(encoded, compact=True))
+            panel, _ = _document.active_layer_indices(settings["config"])
+            config = _document._panel_at(settings, panel)
             dimensions = ("x", "y", "z", "height") if config.get("view_3d") else ("x", "y", "z")
             self.state = {"settings": _calendar_origins(settings, encode=True), "revision": self.figure.revision, "dpi": self.figure.dpi,
                           **editor_code_payload(settings,self.figure._default_config,self.figure.dpi),
                           "edit_history": self.figure.edit_history,
                           "property_catalog": catalog['objects'],
                           "property_columns": catalog['columns'],
-                          "outline": json.loads(object_outline_json(json.dumps(settings))),
-                          "bounded_view": json.loads(bounded_view_json(json.dumps(settings))),
+                          "outline": json.loads(object_outline_json(encoded)),
+                          "bounded_view": json.loads(bounded_view_json(encoded)),
                           "texts": _display_texts(settings),
                           "log_bounds": {axis: self.figure._native.log_bounds(axis) for axis in dimensions}}
 

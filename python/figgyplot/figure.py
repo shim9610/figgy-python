@@ -17,8 +17,8 @@ from . import _document
 from . import _style_runtime
 from . import _chart_text
 from ._colors import CSS4_COLORS
-from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha
-from ._native import NativeFigure, __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
+from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
+from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 
 _COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
 _NAMED = dict(CSS4_COLORS, b="#0000ff", r="#ff0000", g="#008000", k="#000000", w="#ffffff")
@@ -26,6 +26,29 @@ _MARKERS = {"o": "CircleFilled", "s": "SquareFilled", "^": "TriangleFilled", "v"
 _LINES = {"-": "Solid", "--": "Dash", ":": "Dot", "-.": "DashDot"}
 _LEGEND_LOCATIONS = {'upper left': 'TopLeft', 'upper right': 'TopRight',
                      'lower left': 'BottomLeft', 'lower right': 'BottomRight'}
+
+
+def _line_format(fmt, method):
+    """Read a Matplotlib-style format string for both drawing and style inheritance."""
+    if not isinstance(fmt, str):
+        raise TypeError(f"{method}() fmt must be a string")
+    if method == 'errorbar' and fmt.lower() == 'none':
+        return {}
+    style = {}
+    remaining = fmt
+    for candidate in ("--", "-.", ":", "-"):
+        if candidate in remaining:
+            style["linestyle"] = candidate
+            remaining = remaining.replace(candidate, "", 1)
+            break
+    for token in re.findall(r"C[0-9]+|.", remaining, re.DOTALL):
+        if (token in "bgrkwcmy" or (token.startswith("C") and len(token) > 1)) and "color" not in style:
+            style["color"] = token
+        elif (token in _MARKERS or token == ".") and "marker" not in style:
+            style["marker"] = token
+        else:
+            raise ValueError(f"unsupported {method} format: {fmt!r}")
+    return style
 
 
 def _legend_corner(value):
@@ -128,6 +151,33 @@ def _segments(text, *, dpi=120):
 def _segments_text(segments):
     """The text whose segments are exactly ``segments``, or None."""
     return segments_plain_text(json.dumps(segments))
+
+
+def _export_options(format, scale, transparent):
+    format = str(format).lower().lstrip('.')
+    if format not in ('png', 'svg', 'pdf'):
+        raise ValueError('format must be png, svg or pdf')
+    if not isinstance(transparent, bool):
+        raise TypeError('transparent must be a boolean')
+    scale = float(scale)
+    if not math.isfinite(scale) or scale <= 0.:
+        raise ValueError('export scale must be positive and finite')
+    return format, scale
+
+
+def _write_export(filename, format, data):
+    if not hasattr(filename, 'write'):
+        if isinstance(data, str):
+            Path(filename).write_text(data, encoding='utf-8')
+        else:
+            Path(filename).write_bytes(data)
+        return
+    try:
+        filename.write(data)
+    except TypeError as error:
+        if not isinstance(data, str):
+            raise TypeError(f"savefig() requires a binary stream such as io.BytesIO for {format.upper()}") from error
+        filename.write(data.encode('utf-8'))
 
 
 def _timeout(value):
@@ -347,14 +397,15 @@ class Figure(FigureMethods):
             self._axes_handles[key] = Axes(self, panel_id, overlay_id)
         return self._axes_handles[key]
 
-    def _artist_for(self, series_id):
+    def _artist_for(self, spec):
+        """Reuse the handle for a series from the caller's document snapshot."""
+        series_id = spec['series_id']
         if series_id not in self._artist_handles:
-            spec = next((s for s in self.get_settings()['series'] if s['series_id']==series_id), None)
-            if spec is not None and any(k in spec['render_type'] for k in ('EnergyLevels','Feynman')):
+            if 'EnergyLevels' in spec['render_type'] or 'Feynman' in spec['render_type']:
                 from ._diagram_artist import DiagramArtist
                 self._artist_handles[series_id] = DiagramArtist(self, series_id)
             else:
-                self._artist_handles[series_id] = Artist(self,series_id)
+                self._artist_handles[series_id] = Artist(self, series_id)
         return self._artist_handles[series_id]
 
     @property
@@ -379,6 +430,7 @@ class Figure(FigureMethods):
             state = self.get_settings()
             if _family(state) is not None:
                 raise ValueError('bounded chart families cannot be composed as subplots')
+            size = list(canvas_size(state))
             old = state['identity']['panels']
             ids = list(dict.fromkeys(placement.values()))
             for value in ids:
@@ -404,9 +456,6 @@ class Figure(FigureMethods):
                 state['config'].setdefault('subplots', []).append(dict(config=cfg, series=[]))
                 old.append(dict(id=panel_id, overlays=[]))
                 created.append(panel_id)
-            previous = state['identity'].get('layout')
-            area = self._default_config['chart_area']
-            size = previous['size'] if previous else [area['width'], area['height']]
             state['identity']['layout'] = dict(grid=[list(row) for row in grid], placement=placement,
                 size=size,**_style_runtime.layout_options(self,state,grid,row_weights,column_weights,gap))
             _document.validate(state)
@@ -561,10 +610,6 @@ class Figure(FigureMethods):
         from ._native import editor_catalog_json
         with self._lock:
             return json.loads(editor_catalog_json(json.dumps(self.get_settings(),allow_nan=False),object_id))
-
-    def _editor_catalog_transport(self):
-        from ._native import editor_catalog_json
-        return json.loads(editor_catalog_json(json.dumps(self.get_settings(),allow_nan=False),compact=True))
 
     def edit_property(self, object_id, property_id, value, *, expected_revision=None):
         """Apply one shared editor command atomically through document validation."""
@@ -970,30 +1015,51 @@ class Figure(FigureMethods):
             self._report_render_warnings()
             return data
 
-    def export(self, format='png', *, scale=1.0):
-        """Return PNG/PDF bytes or SVG text, using the renderer's document export."""
-        format=str(format).lower().lstrip('.')
-        if format not in ('png','svg','pdf'):raise ValueError('format must be png, svg or pdf')
+    def export(self, format='png', *, scale=1.0, transparent=False):
+        """Return PNG/PDF bytes or SVG text. Transparency applies to this export only."""
+        format, scale = _export_options(format, scale, transparent)
         with self._lock:
             self._require_open()
-            if self.backend!='native':raise RuntimeError('use await fig.export_async(...) with WebGPU')
-            data=self.to_png(scale=scale) if format=='png' else bytes(self._native.export_bytes(format,float(scale)))
-            return data.decode('utf-8') if format=='svg' else data
+            if self.backend != 'native':
+                raise RuntimeError('use await fig.export_async(...) with WebGPU')
+            if format == 'png' and not transparent:
+                return self.to_png(scale=scale)
+            data = self._native.export_bytes(format, scale, transparent=transparent)
+            if format == 'png':
+                self._report_render_warnings()
+            return data.decode('utf-8') if format == 'svg' else bytes(data)
 
-    def savefig(self, filename, *, dpi=None, scale=None, format=None):
-        """Save a native figure. For Jupyter WebGPU, await savefig_async with the same arguments."""
-        if dpi is not None and scale is not None:raise ValueError('choose dpi or scale, not both')
-        format=(format or (Path(filename).suffix.lstrip('.') if not hasattr(filename,'write') else 'png')).lower()
-        if format not in ('png','svg','pdf'):raise ValueError('savefig supports png, svg and pdf')
+    def savefig(self, filename, *, dpi=None, scale=None, format=None,
+                transparent=False, bbox_inches=None):
+        """Save PNG, SVG or PDF to a path or stream. For WebGPU, use savefig_async.
+
+        Use dpi or scale to increase resolution. transparent=True clears only
+        the exported background. bbox_inches='tight' warns and keeps the full page.
+        """
+        format, scale = self._save_options(filename, dpi, scale, format, bbox_inches)
         if self.backend != 'native':
             raise RuntimeError('use await fig.savefig_async(...) with WebGPU')
-        value=float(dpi)/self.dpi if dpi is not None else (1. if scale is None else float(scale))
-        data=self.export(format,scale=value)
-        if hasattr(filename,'write'):
-            try:filename.write(data)
-            except TypeError:filename.write(data.encode('utf-8') if isinstance(data,str) else data.decode('utf-8'))
-        elif isinstance(data,str):Path(filename).write_text(data,encoding='utf-8')
-        else:Path(filename).write_bytes(data)
+        data = self.export(format, scale=scale, transparent=transparent)
+        _write_export(filename, format, data)
+
+    def _save_options(self, filename, dpi, scale, format, bbox_inches):
+        if dpi is not None and scale is not None:
+            raise ValueError('choose dpi or scale, not both')
+        if bbox_inches is not None:
+            if not isinstance(bbox_inches, str) or bbox_inches != 'tight':
+                raise ValueError("savefig() accepts only None or 'tight' for bbox_inches")
+            _warn_external(
+                "savefig() ignores bbox_inches='tight' and keeps the full page. "
+                "Call fig.tight_layout() to fit panel margins before saving.", UserWarning,
+            )
+        if format is None:
+            format = 'png' if hasattr(filename, 'write') else Path(filename).suffix
+        format = str(format).lower().lstrip('.')
+        if format not in ('png', 'svg', 'pdf'):
+            raise ValueError('savefig supports png, svg and pdf')
+        if dpi is not None:
+            scale = float(dpi) / self.dpi
+        return format, 1.0 if scale is None else scale
 
     def set_theme(self, name='gallery', *, preserve_series=False):
         """Apply a renderer theme from :meth:`theme_names` to the current figure.
@@ -1324,7 +1390,7 @@ class Figure(FigureMethods):
             self._require_open()
             if self.backend != "native":
                 raise RuntimeError("select requires backend='native'; pick data in the WebGPU widget")
-            if _family(self.get_settings()) is not None and not edit_area:
+            if not edit_area and self._native._has_document_chart:
                 self._selection = json.loads(self._native.pick_json(float(x), float(y)))
                 self._changed()
                 return self._selection
@@ -1498,23 +1564,22 @@ class Figure(FigureMethods):
             return self.to_png(scale=scale)
         return await self.widget().request("export", scale=float(scale), timeout=timeout)
 
-    async def export_async(self, format='png', *, scale=1.0, timeout=60):
-        format=str(format).lower().lstrip('.')
-        if format not in ('png','svg','pdf'):raise ValueError('format must be png, svg or pdf')
-        if self.backend=='native':return self.export(format,scale=scale)
-        data=await self.widget().request('export',format=format,scale=float(scale),timeout=_timeout(timeout))
-        return data.decode('utf-8') if format=='svg' else data
+    async def export_async(self, format='png', *, scale=1.0, transparent=False, timeout=60):
+        """Return an export after flushing pending browser edits."""
+        if self.backend == 'native':
+            return self.export(format, scale=scale, transparent=transparent)
+        format, scale = _export_options(format, scale, transparent)
+        data = await self.widget().request(
+            'export', format=format, scale=scale, transparent=transparent, timeout=_timeout(timeout)
+        )
+        return data.decode('utf-8') if format == 'svg' else data
 
-    async def savefig_async(self, filename, *, dpi=None, scale=None, format=None, timeout=60):
-        if dpi is not None and scale is not None:raise ValueError('choose dpi or scale, not both')
-        format=(format or (Path(filename).suffix.lstrip('.') if not hasattr(filename,'write') else 'png')).lower()
-        value=float(dpi)/self.dpi if dpi is not None else (1. if scale is None else float(scale))
-        data=await self.export_async(format,scale=value,timeout=timeout)
-        if hasattr(filename,'write'):
-            try:filename.write(data)
-            except TypeError:filename.write(data.encode('utf-8') if isinstance(data,str) else data.decode('utf-8'))
-        elif isinstance(data,str):Path(filename).write_text(data,encoding='utf-8')
-        else:Path(filename).write_bytes(data)
+    async def savefig_async(self, filename, *, dpi=None, scale=None, format=None,
+                            transparent=False, bbox_inches=None, timeout=60):
+        """Asynchronous savefig with the same sizing, transparency and stream options."""
+        format, scale = self._save_options(filename, dpi, scale, format, bbox_inches)
+        data = await self.export_async(format, scale=scale, transparent=transparent, timeout=timeout)
+        _write_export(filename, format, data)
 
     def _repr_mimebundle_(self, **kwargs):
         if self.backend=='native':
@@ -1760,21 +1825,35 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         return self
 
     def twinx(self, *, id=None):
-        state = self.figure.get_settings()
-        cfg = self._config(state)
-        if cfg.get('polar') is not None or _family(state):
-            raise ValueError('secondary Y axes require a Cartesian subplot')
-        index = _document.panel_index(state, self.subplot_id)
-        ids = state['identity']['panels'][index]['overlays']
-        oid = _document.identifier(id or f'{self.subplot_id}/y{len(ids)+2}')
-        y_axis = copy.deepcopy(cfg['left_y'])
-        y_axis['line_visible'] = True
-        y_axis['label_style']['visible'] = True
-        cfg.setdefault('overlays', []).append(dict(y_axis=y_axis, series=[]))
-        ids.append(oid)
-        _style_runtime.containers(self.figure,state,overlays=[(self.subplot_id,oid)])
-        self.figure.apply_settings(state)
-        return self.figure._axes_for(self.subplot_id, oid)
+        """Share X and add an independent Y axis to the panel."""
+        return self._twin("y", id)
+
+    def twiny(self, *, id=None):
+        """Share Y and add an independent X axis to the panel."""
+        return self._twin("x", id)
+
+    def _twin(self, independent, id, *, activate=False):
+        with self.figure._lock:
+            state = self.figure.get_settings()
+            cfg = self._config(state)
+            if cfg.get('polar') is not None or _family(state):
+                raise ValueError('secondary axes require a Cartesian subplot')
+            index = _document.panel_index(state, self.subplot_id)
+            ids = state['identity']['panels'][index]['overlays']
+            oid = _document.identifier(id or f'{self.subplot_id}/{independent}{len(ids)+2}')
+            overlay = dict(y_axis=copy.deepcopy(cfg['left_y']), series=[])
+            if independent == "x":
+                overlay.update(x_axis=copy.deepcopy(cfg['bottom_x']), link_x=False, link_y=True)
+            axis = overlay[independent + "_axis"]
+            axis['line_visible'] = True
+            axis['label_style']['visible'] = True
+            cfg.setdefault('overlays', []).append(overlay)
+            ids.append(oid)
+            if activate:
+                state['config']['active_layer'] = _document.target_layer(state, self.subplot_id, oid)
+            _style_runtime.containers(self.figure, state, overlays=[(self.subplot_id, oid)])
+            self.figure.apply_settings(state)
+            return self.figure._axes_for(self.subplot_id, oid)
 
     def set_polar(self, **options):
         if self.overlay_id:
@@ -1804,7 +1883,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
 
     def _owned_series(self, state):
         if self.overlay_id:
-            owned = set(self._overlay(state)['series'])
+            owned = set(self._overlay(state).get('series', ()))
         else:
             index = _document.panel_index(state, self.subplot_id)
             assigned = {sid for panel in state['config'].get('subplots', []) for sid in panel.get('series', [])}
@@ -1822,8 +1901,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if kind:
             if kind == 'categorical':
                 raise NotImplementedError(
-                    'categorical bars use an automatic value range; renderer 0.18 '
-                    'does not support manual axis limits'
+                    'categorical bars use an automatic value range and do not support manual axis limits'
                 )
             value_axis = 'x' if kind == 'boxplot' and state[kind]['direction'] == 'Horizontal' else 'y'
             if kind not in ('boxplot','radar') or dimension != value_axis:
@@ -1912,14 +1990,16 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         """Create a donut; accepts the same labels/material/style options as pie."""
         return self.pie(values, inner_radius=inner_radius, **kwargs)
 
-    def _add(self, x, y, render_type, label=None, id=None, extra_columns=(), config=None, bounds=None, z_column=None, *, allow_missing_values=False, calendar_x=False):
+    def _add(self, x, y, render_type, label=None, id=None, extra_columns=(), config=None, bounds=None, z_column=None, *, allow_missing_values=False, calendar_x=False, log_axes=""):
         fig = self.figure
         fig._require_data_edit()
         with fig._lock:
             fig._require_open()
-            if _family(fig.get_settings()) is not None:
+            document = fig.get_settings()
+            local = self._config(document)
+            if _family(document) is not None:
                 raise ValueError("create a separate Figure for Cartesian series")
-            mode = self._config(fig.get_settings()).get("draw_style", {}).get("mode", "precise")
+            mode = local.get("draw_style", {}).get("mode", "precise")
             if mode == "milkyway" and "Line" not in render_type:
                 raise ValueError("Milkyway supports line-only series; scatter and marker lines are disabled")
             if mode == "constellation" and "ScatterLine" not in render_type:
@@ -1929,19 +2009,30 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 raise ValueError("series ID must be a non-empty string")
             if sid in ("chart_title", "legend", "data_area", "colorbar", "colorbar_axis", "colorbar_tick_labels", "colorbar_title") or sid.startswith(("axis_", "tick_labels_")):
                 raise ValueError("series ID conflicts with a renderer decoration ID")
-            if any(s["series_id"] == sid for s in fig.get_settings()["series"]):
+            if any(s["series_id"] == sid for s in document["series"]):
                 raise ValueError(f"duplicate series ID: {sid}")
             names = (f"{sid}/x", f"{sid}/y")
-            document = fig.get_settings()
-            local = self._config(document)
             if config is not None:
                 local.clear()
                 local.update(copy.deepcopy(config))
+            if log_axes:
+                if calendar_x and "x" in log_axes:
+                    raise ValueError("a logarithmic x axis requires numeric coordinates")
+                if any(local.get(key) is not None for key in ("polar", "ternary", "parallel", "view_3d")):
+                    raise ValueError("logarithmic line helpers require a 2D Cartesian panel")
+                # Supply valid initial axes in the same transaction as the
+                # series. The renderer fits the actual positive data on add.
+                for axis in log_axes:
+                    self._scale_nodes(self._axis_nodes(document, axis), "Logarithmic", (1., 10.))
             if calendar_x:
                 from .ticker import _calendar_axis
                 _calendar_axis(self._axis_node(document, 'x'))
             index = _document.panel_index(document, self.subplot_id)
-            document['config']['active_layer'] = _document.target_layer(document, self.subplot_id, self.overlay_id)
+            layer = _document.target_layer(document, self.subplot_id, self.overlay_id)
+            update_config = (index or self.overlay_id or config is not None or calendar_x
+                             or log_axes or fig._style_defaults is not None
+                             or document['config'].get('active_layer', 'Base') != layer)
+            document['config']['active_layer'] = layer
             if index:
                 document['config']['subplots'][index-1].setdefault('series', []).append(sid)
             if self.overlay_id:
@@ -1950,7 +2041,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             uploaded = []
             spec = {"series_id": sid, "label": None, "x_column": names[0], "y_column": names[1], "render_type": render_type}
             if label is not None:
-                rich = copy.deepcopy(fig.get_settings()["config"]["legend"]["content"])
+                rich = copy.deepcopy(local["legend"]["content"])
                 rich["segments"] = _segments(label, dpi=fig.dpi)
                 spec["label"] = rich
             if z_column is not None: spec["z_column"] = z_column
@@ -1964,7 +2055,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                     uploaded.append(name)
                 fig._native.add_series_fitted(
                     json.dumps(spec, allow_nan=False),
-                    json.dumps(document["config"], allow_nan=False),
+                    json.dumps(document["config"], allow_nan=False) if update_config else None,
                     bounds,
                 )
             except Exception:
@@ -1974,7 +2065,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             fig._next_series += 1
             _style_runtime._mark_used(fig)
         fig._changed()
-        return fig._artist_for(sid)
+        return fig._artist_for(spec)
 
     def _add_fill_pair(self, x, lower, upper, line, label, sid, *, calendar_x=False):
         self.figure._require_data_edit()
@@ -2025,7 +2116,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             fig._next_series += 2
             _style_runtime._mark_used(fig)
         fig._changed()
-        return fig._artist_for(sid)
+        return fig._artist_for(specs[-1])
 
     @_style_runtime.styled
     def plot(self, x, y=None, fmt=None, *, color=None, linewidth=1.5, linestyle=None, marker=None, markersize=4, label=None, id=None, interpolation="Linear", fill=None, fill_color=None, **kwargs):
@@ -2038,6 +2129,30 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         for placement and Figure.update('axis_bottom', major_spacing=...) for
         regular ticks. This is a plotting subset, not the full matplotlib API.
         """
+        return self._plot_line(
+            "", x, y, fmt, color=color, linewidth=linewidth, linestyle=linestyle,
+            marker=marker, markersize=markersize, label=label, id=id,
+            interpolation=interpolation, fill=fill, fill_color=fill_color, **kwargs,
+        )
+
+    @_style_runtime.styled
+    def semilogx(self, x, y=None, fmt=None, **kwargs):
+        """Plot a line with a base-10 logarithmic X axis. Accepts plot styles."""
+        return self._plot_line("x", x, y, fmt, **kwargs)
+
+    @_style_runtime.styled
+    def semilogy(self, x, y=None, fmt=None, **kwargs):
+        """Plot a line with a base-10 logarithmic Y axis. Accepts plot styles."""
+        return self._plot_line("y", x, y, fmt, **kwargs)
+
+    @_style_runtime.styled
+    def loglog(self, x, y=None, fmt=None, **kwargs):
+        """Plot a line with base-10 logarithmic axes. Accepts plot styles."""
+        return self._plot_line("xy", x, y, fmt, **kwargs)
+
+    def _plot_line(self, log_axes, x, y, fmt, *, color=None, linewidth=1.5,
+                   linestyle=None, marker=None, markersize=4, label=None, id=None,
+                   interpolation="Linear", fill=None, fill_color=None, **kwargs):
         aliases={'lw':'linewidth','ls':'linestyle','ms':'markersize','c':'color'}
         if set(kwargs)-set(aliases)-{'alpha','drawstyle','gid'}:raise TypeError('unsupported plot arguments: '+', '.join(sorted(set(kwargs)-set(aliases)-{'alpha','drawstyle','gid'})))
         linewidth=kwargs.get('lw',linewidth);linestyle=kwargs.get('ls',linestyle)
@@ -2052,33 +2167,26 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         alpha=kwargs.get('alpha')
         if alpha is not None and (not math.isfinite(float(alpha)) or not 0<=float(alpha)<=1):raise ValueError('alpha must be in 0..1')
         if y is not None and fmt is not None and not isinstance(fmt, str):
-            return [self.plot3D(x, y, fmt, color=color or "blue", linewidth=linewidth, label=label, id=id)]
-        marker_only_format = False
+            if log_axes:
+                raise TypeError("logarithmic line helpers expect (x, y[, fmt]) or (y[, fmt])")
+            return [self.plot3D(x, y, fmt, color="blue" if color is None else color, linewidth=linewidth, label=label, id=id)]
         if isinstance(y, str):
             if fmt is not None:
                 raise ValueError("format string was provided twice")
             fmt, y = y, None
         if fmt is not None:
-            remaining = str(fmt)
-            fmt_line = fmt_color = fmt_marker = None
-            for candidate in ("--", "-.", ":", "-"):
-                if candidate in remaining:
-                    fmt_line = candidate
-                    remaining = remaining.replace(candidate, "", 1)
-                    break
-            for c in remaining:
-                if c in "bgrkwcmy" and fmt_color is None:
-                    fmt_color = c
-                elif (c in _MARKERS or c == ".") and fmt_marker is None:
-                    fmt_marker = c
-                else:
-                    raise ValueError(f"unsupported plot format: {fmt}")
-            color = fmt_color if color is None else color
-            marker = fmt_marker if marker is None else marker
-            marker_only_format = marker is not None and fmt_line is None and linestyle is None
-            linestyle = fmt_line if linestyle is None else linestyle
+            parsed = _line_format(fmt, "plot")
+            if color is None:
+                color = parsed.get("color")
+            if marker is None:
+                marker = parsed.get("marker")
+            if linestyle is None:
+                linestyle = parsed.get("linestyle", "none" if "marker" in parsed else "-")
         if linestyle is None:
             linestyle = "-"
+        marker_only_format = isinstance(linestyle, str) and linestyle.strip().lower() in ("", "none")
+        if marker_only_format and marker is None:
+            raise ValueError("plot() needs a marker when the line is hidden")
         calendar_x = False
         if y is None:
             y = _array(x)
@@ -2108,7 +2216,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             scatter = {"point_color": color, "point_size": float(markersize) * self.figure.dpi / (288 if dot else 144),
                        "point_shape": "CircleFilled" if dot else _MARKERS.get(marker, marker)}
             style = {"Scatter": {"scatter": scatter}} if marker_only_format else {"ScatterLine": {"line": line, "scatter": scatter}}
-        return [self._add(x, y, style, label, id, calendar_x=calendar_x)]
+        return [self._add(x, y, style, label, id, calendar_x=calendar_x, log_axes=log_axes)]
 
     @_style_runtime.styled
     def scatter(self, x, y, z=None, *, s=16, color=None, c=None, cmap='viridis', vmin=None, vmax=None,
@@ -2141,7 +2249,9 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if alpha is not None:
             if not math.isfinite(float(alpha)) or not 0<=float(alpha)<=1:raise ValueError('alpha must be in 0..1')
             if c is not None:raise NotImplementedError('independent scalar-mapped scatter opacity requires renderer support')
-        sid = id or f'series_{self.figure._next_series}'
+        if np.isscalar(s) and (not math.isfinite(float(s)) or float(s) < 0):
+            raise ValueError('s must be nonnegative and finite')
+        sid = id if id is not None else f'series_{self.figure._next_series}'
         cfg = self._projection_config('3d') if z is not None else copy.deepcopy(self._config(self.figure.get_settings()))
         style = dict(point_color=_color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)]),
                      point_shape=_MARKERS.get(marker, marker), point_size=math.sqrt(float(s))*self.figure.dpi/144 if np.isscalar(s) else 4.)
@@ -2158,10 +2268,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             colorbar(cfg, values, cmap, vmin, vmax)
             columns.append((f'{sid}/color', values))
             style['point_color_map'] = dict(column=f'{sid}/color')
-        if np.isscalar(s):
-            if not math.isfinite(float(s)) or float(s) < 0:
-                raise ValueError('s must be nonnegative and finite')
-        else:
+        if not np.isscalar(s):
             values = _array(s)
             if values.size != x.size or not np.isfinite(values).all() or (values<0).any():
                 raise ValueError('scatter size values must be nonnegative, finite and match x/y')
@@ -2224,11 +2331,12 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         columns = [(f"{sid}/z/{i}", _array(row)) for i, row in enumerate(z)]
         style = {"Heatmap": {"matrix": {"columns": [n for n, _ in columns], "orientation": "ColumnsAreY", "grid_layout": "Edges"},
                               "fill": {"mode": "Continuous", "shading": "Flat" if interpolation == "nearest" else "Interpolated", "opacity": 1.0}}}
-        finite = z[np.isfinite(z)]
-        if not finite.size:
+        from ._validation import finite_range
+        limits = finite_range(z)
+        if limits is None:
             raise ValueError("matrix has no finite values")
-        low = float(finite.min()) if vmin is None else float(vmin)
-        high = float(finite.max()) if vmax is None else float(vmax)
+        low = limits[0] if vmin is None else float(vmin)
+        high = limits[1] if vmax is None else float(vmax)
         if low == high:
             high = low + 1
         if not math.isfinite(low) or not math.isfinite(high) or low >= high:
@@ -2311,23 +2419,28 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 handle.set_offset(tuple(float(v)*72/self.figure.dpi for v in offset))
         return handle
 
+    @staticmethod
+    def _scale_nodes(nodes, scale, bounds):
+        from ._native import scale_axes_json
+
+        updated = json.loads(scale_axes_json(json.dumps(nodes), scale, bounds))
+        for node, replacement in zip(nodes, updated):
+            node.update(replacement)
+
     def _set_scale(self, axis, scale):
-        self.figure._require_cartesian()
         scales = {"linear": "Linear", "log": "Logarithmic"}
         if scale not in scales:
             raise ValueError("scale must be 'linear' or 'log'")
         with self.figure._lock:
             state = self.figure.get_settings()
+            if _family(state):
+                raise ValueError("bounded charts have no Cartesian axes. Use their chart properties or data selection")
             nodes = self._axis_nodes(state, axis)
             bounds = None
             if scale == "log" and any(node["min"] <= 0 for node in nodes):
                 layer = _document.target_layer(state, self.subplot_id, self.overlay_id)
                 bounds = self.figure._native.log_bounds_at("height" if axis == "z" else axis, json.dumps(layer))
-            from ._native import scale_axes_json
-
-            updated = json.loads(scale_axes_json(json.dumps(nodes), scales[scale], bounds))
-            for node, replacement in zip(nodes, updated):
-                node.update(replacement)
+            self._scale_nodes(nodes, scales[scale], bounds)
             self.figure.apply_settings(state)
 
     def set_xscale(self, scale):
@@ -2528,11 +2641,10 @@ def subplots(nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subp
     """Construct a grid; panels are also addressable through fig.subplots[id]."""
     if not isinstance(nrows, int) or not isinstance(ncols, int) or nrows < 1 or ncols < 1:
         raise ValueError('nrows and ncols must be positive integers')
-    grid = [[f'panel_{r}_{c}' for c in range(ncols)] for r in range(nrows)]
     fig = Figure(**kwargs)
     try:
         if nrows*ncols > 1:
-            fig.set_layout(grid)
+            fig.set_layout(_document.regular_grid(nrows, ncols, canvas_size(fig.get_settings())))
         axes = np.asarray(fig.axes, dtype=object).reshape(nrows, ncols)
         projection = (subplot_kw or {}).get('projection', 'cartesian')
         if set(subplot_kw or {}) - {'projection'} or projection not in ('cartesian', 'polar', '3d', 'ternary'):

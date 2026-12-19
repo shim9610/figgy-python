@@ -211,10 +211,9 @@ impl Editor {
                                 .unwrap_or("png")
                                 .to_ascii_lowercase();
                             let result =
-                                c.export_format(&format, self.export_scale)
-                                    .and_then(|bytes| {
-                                        std::fs::write(&self.save_path, bytes).map_err(runtime)
-                                    });
+                                c.export_format(&format, self.export_scale, None).and_then(
+                                    |bytes| std::fs::write(&self.save_path, bytes).map_err(runtime),
+                                );
                             match result {
                                 Ok(()) => {
                                     c.data.png_encodes += 1;

@@ -16,6 +16,37 @@ def anchor(xy, coords):
     return {coords.title(): dict(x=x, y=y)}
 
 
+def annotation_label(figure, text, *, fontsize=11, color="black", fontfamily=None, multialignment="left"):
+    """Build the same label for construction and subsequent editing."""
+    from .figure import _color, _segments
+    from ._validation import number
+
+    if text is None:
+        return None
+    if multialignment not in ("left", "center", "right"):
+        raise ValueError("multialignment must be left, center or right")
+    rich = copy.deepcopy(figure._default_config["legend"]["content"])
+    rich.update(
+        segments=_segments(text, dpi=figure.dpi),
+        color=_color(color),
+        font_size=number(fontsize, "fontsize", positive=True) * figure.dpi / 72,
+    )
+    rich.pop("align", None)
+    if multialignment != "left":
+        rich["align"] = multialignment.title()
+    if fontfamily is not None:
+        rich["font"] = figure._check_font(fontfamily)
+    return rich
+
+
+def stroke_pattern(linestyle):
+    from .figure import _LINES
+
+    if not isinstance(linestyle, str) or linestyle not in _LINES:
+        raise ValueError("linestyle must be -, --, : or -.")
+    return _LINES[linestyle]
+
+
 class AnnotationEditing:
     def _rich_text(self):
         kind, body = next(
@@ -51,7 +82,7 @@ class AnnotationEditing:
         head_width=None,
     ):
         """Edit a reference-line/arrow stroke or a span fill; lengths are points."""
-        from .figure import _color, _LINES
+        from .figure import _color
         from ._validation import number as _number
 
         def edit(name, body):
@@ -73,9 +104,7 @@ class AnnotationEditing:
             if linewidth is not None:
                 line["width"] = _number(linewidth, "linewidth") * self.figure.dpi / 72
             if linestyle is not None:
-                if linestyle not in _LINES:
-                    raise ValueError("linestyle must be -, --, : or -.")
-                line["style"] = _LINES[linestyle]
+                line["style"] = stroke_pattern(linestyle)
             for key, value in (
                 ("head_length", head_length),
                 ("head_width", head_width),
@@ -151,32 +180,14 @@ class AnnotationEditing:
         multialignment="left",
     ):
         """Set optional text on a reference line or arrow; None removes it."""
-        from .figure import _color, _segments
-        from ._validation import number as _number
-
         def edit(name, body):
             if name not in ("Arrow", "ReferenceLine"):
                 raise AttributeError("use set_text for text annotations")
             key = "label" if name == "ReferenceLine" else "text"
-            if text is None:
-                body[key] = None
-                return
-            if multialignment not in ("left", "center", "right"):
-                raise ValueError("multialignment must be left, center or right")
-            rich = copy.deepcopy(self.figure._default_config["legend"]["content"])
-            rich.update(
-                segments=_segments(text, dpi=self.figure.dpi),
-                color=_color(color),
-                font_size=_number(fontsize, "fontsize", positive=True)
-                * self.figure.dpi
-                / 72,
+            body[key] = annotation_label(
+                self.figure, text, fontsize=fontsize, color=color,
+                fontfamily=fontfamily, multialignment=multialignment,
             )
-            rich.pop("align", None)
-            if multialignment != "left":
-                rich["align"] = multialignment.title()
-            if fontfamily is not None:
-                rich["font"] = self.figure._check_font(fontfamily)
-            body[key] = rich
 
         return self._edit(edit)
 

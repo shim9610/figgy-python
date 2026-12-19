@@ -63,6 +63,26 @@ def target_layer(state, panel_id, overlay_id=None):
     return {'Overlay': overlay} if index == 0 else {'SubplotOverlay': [index-1, overlay]}
 
 
+def active_layer_indices(config):
+    """Resolve renderer layer indices, including the parent of annotations."""
+    layer = config.get('active_layer')
+    if isinstance(layer, dict):
+        if 'SubplotOverlay' in layer:
+            panel, overlay = layer['SubplotOverlay']
+            return panel + 1, overlay
+        if 'Subplot' in layer:
+            return layer['Subplot'] + 1, None
+        if 'Overlay' in layer:
+            return 0, layer['Overlay']
+    return 0, None
+
+
+def active_axes_ids(state):
+    index, overlay = active_layer_indices(state['config'])
+    panel = state['identity']['panels'][index]
+    return panel['id'], None if overlay is None else panel['overlays'][overlay]
+
+
 def validate(state):
     """Reject invalid host metadata before native or notebook state changes."""
     meta = state.get('identity')
@@ -278,6 +298,20 @@ def validate_features(state):
                 raise ValueError('series-reference fills need a valid line in the same layer and shared X column')
 
 
+_MIN_PANEL_SIZE = 100
+
+
+def regular_grid(rows, cols, size, *, first=None):
+    # Avoid allocating a grid that cannot fit even with zero gaps.
+    width, height = size
+    if cols * _MIN_PANEL_SIZE > width or rows * _MIN_PANEL_SIZE > height:
+        raise ValueError(f'grid panels must be at least {_MIN_PANEL_SIZE} logical pixels per dimension')
+    grid = [[f'panel_{r}_{c}' for c in range(cols)] for r in range(rows)]
+    if first is not None:
+        grid[0][0] = first
+    return grid
+
+
 def grid_slots(grid):
     if not isinstance(grid, (list, tuple)) or not grid or not grid[0]:
         raise ValueError('grid must be a nonempty rectangular sequence')
@@ -331,8 +365,8 @@ def place_grid(state):
         rect = dict(x=round(xs[c0]), y=round(ys[r0]),
                     width=round(xs[c1]-gap)-round(xs[c0]),
                     height=round(ys[r1]-gap)-round(ys[r0]))
-        if min(rect['width'], rect['height']) < 100:
-            raise ValueError('grid panels must be at least 100 logical pixels per dimension')
+        if min(rect['width'], rect['height']) < _MIN_PANEL_SIZE:
+            raise ValueError(f'grid panels must be at least {_MIN_PANEL_SIZE} logical pixels per dimension')
         configs[panel]['chart_area'] = rect
     if before is not None:
         from ._native import follow_insets_json

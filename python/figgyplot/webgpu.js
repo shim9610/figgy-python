@@ -1172,7 +1172,38 @@ export function render({model,el}) {
     for(const page of doc.getPages())page.scale(factor,factor);
     return await doc.save({useObjectStreams:false,addDefaultPage:false});
   }
-  async function exporting(scale=1,format='png'){trace('export.flush_started',{scale});await flushControls();trace('export.flush_completed');return enqueue(async()=>{cancelChooser();await waitForFrame();stats.png_exports++;trace('export.render_started',{scale});const raw=format==='svg'?new TextEncoder().encode(await chart.exportSvg(scale)):format==='pdf'?await chart.exportPdf(scale):await chart.exportPng(scale);const data=await physicalExport(bytes(raw),format);trace('export.render_completed',{bytes:data.byteLength});return data;},true);}
+  async function exporting(scale=1,format='png',transparent=false) {
+    trace('export.flush_started',{scale});
+    await flushControls();
+    trace('export.flush_completed');
+    return enqueue(async()=>{
+      cancelChooser();
+      await waitForFrame();
+      stats.png_exports++;
+      trace('export.render_started',{scale});
+      // Export on the same queue as edits and restore even on GPU errors.
+      // Neither the Python document nor the widget history sees this override.
+      const saved=transparent && kind ? chart.getDocumentJson() : null;
+      const area=local.config.chart_area;
+      try {
+        if(transparent) {
+          const clear={r:0,g:0,b:0,a:0};
+          if(kind) chart.setDocumentJson(JSON.stringify({...JSON.parse(saved),background:clear}),area.width,area.height);
+          else chart.setClearColor(clear);
+        }
+        const raw=format==='svg' ? new TextEncoder().encode(await chart.exportSvg(scale))
+          : format==='pdf' ? await chart.exportPdf(scale) : await chart.exportPng(scale);
+        const data=await physicalExport(bytes(raw),format);
+        trace('export.render_completed',{bytes:data.byteLength});
+        return data;
+      } finally {
+        if(transparent) {
+          if(kind) chart.setDocumentJson(saved,area.width,area.height);
+          else chart.setClearColor(background ?? {r:1,g:1,b:1,a:1});
+        }
+      }
+    },true);
+  }
   const download=data=>{const url=URL.createObjectURL(new Blob([data],{type:'image/png'})),a=document.createElement('a');a.href=url;a.download='figure.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   function onState(){enqueue(()=>{const state=model.get('state');trace('state.received',{incoming_revision:state.revision});propertyColumns=clone(state.property_columns??propertyColumns);propertyCatalog=clone(state.property_catalog??propertyCatalog);editHistory=state.edit_history??{};historyControls();outlineNodes=clone(state.outline??outlineNodes);boundedView=clone(state.bounded_view??boundedView);exportedCode=state.code ?? exportedCode;if(state.revision>revision && !inflight){
     revision=state.revision;pending=null;pendingDraft=null;
@@ -1256,7 +1287,7 @@ export function render({model,el}) {
         // sync() acknowledges accepted edits; GPU presentation belongs to prepare/export.
         // Awaiting its fence here deadlocks an editor while a slow frame is held.
         let data=null;
-        if(message.action==='export')data=await exporting(message.scale,message.format??'png');
+        if(message.action==='export')data=await exporting(message.scale,message.format??'png',message.transparent??false);
         if(message.action==='project_sources')data=await enqueue(()=>chart.read_project_sources(JSON.stringify(message.sources)),true);
         if(message.action==='selection_details')result=await enqueue(acceptedSelectionDetails,true);
         trace('response.send_started',request);model.send({action:'stats',info:stats});model.send({action:'result',id:message.id,result},{},data?[data]:[]);trace('response.sent',{...request,elapsed_ms:performance.now()-requestedAt});}catch(e){trace('request.failed',{...request,error:String(e)});model.send({action:'result',id:message.id,error:String(e)});}})();

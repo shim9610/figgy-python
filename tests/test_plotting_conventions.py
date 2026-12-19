@@ -1,0 +1,379 @@
+"""Matplotlib idioms must survive style defaults, validation and replay."""
+
+import asyncio
+import io
+
+import numpy as np
+import pytest
+from PIL import Image
+
+import figgyplot as fg
+import figgyplot.pyplot as plt
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_pyplot_resolves_active_panel_and_colorbar_from_the_document(backend):
+    plt.close("all")
+    with pytest.raises(ValueError, match="current figure"):
+        plt.colorbar()
+    assert not plt._figures
+    with plt.figure(backend=backend) as fig:
+        first = plt.subplot(2, 1, 1)
+        image = plt.imshow(np.arange(4).reshape(2, 2))
+        second = plt.subplot(2, 1, 2)
+        assert plt.gca() is second
+        plt.plot([1, 2, 3])
+        with pytest.raises(ValueError, match="scalar-mapped"):
+            plt.colorbar()
+        points = plt.scatter([0, 1], [1, 2], c=[1, 2])
+        plt.plot([2, 1])
+        assert plt.colorbar(label="Speed").mappable is points
+        assert plt.colorbar(ax=first).mappable is image
+        first.activate()
+        assert plt.gca() is first
+        assert plt.colorbar().mappable is image
+        assert plt.subplot(2, 1, 2) is second
+        assert plt.gca() is second
+        with pytest.raises(ValueError, match="current grid"):
+            plt.subplot(1, 2, 1)
+        with pytest.raises(ValueError, match="one-based"):
+            plt.subplot(2, 1, 0)
+        assert len(fig.axes) == 2
+        with plt.figure(backend=backend):
+            with pytest.raises(ValueError, match="current figure"):
+                plt.colorbar(ax=second)
+        assert plt.gca() is second
+        fig.place(second.id, slot="main")
+        assert plt.subplot(2, 1, 1) is second
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_pyplot_limits_are_read_only_and_check_tick_count_before_allocation(backend):
+    with plt.figure(backend=backend) as fig:
+        plt.plot([1, 2, 3])
+        plt.xlim(0, 1)
+        plt.ylim(4, 1)
+        plt.xticks([0, 0.5, 1])
+        plt.yticks([1, 2, 3, 4])
+        before, revision = fig.get_settings(), fig.revision
+        assert plt.xlim() == (0, 1)
+        assert plt.ylim() == (4, 1)
+        with pytest.raises(NotImplementedError, match="cover the view"):
+            plt.xticks([0, 1e-15])
+        for ticks in (1, [1], [[1], [2]]):
+            with pytest.raises(ValueError, match="ticks"):
+                plt.yticks(ticks)
+        assert (fig.get_settings(), fig.revision) == (before, revision)
+    with pytest.raises(AttributeError, match="use_style"):
+        _ = plt.style
+    with pytest.raises(AttributeError, match="style_context"):
+        _ = plt.rcParams
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize(
+    "name,scales",
+    [
+        ("semilogx", ("log", "linear")),
+        ("semilogy", ("linear", "log")),
+        ("loglog", ("log", "log")),
+    ],
+)
+def test_log_helpers_fit_and_style_in_one_add(backend, name, scales):
+    with plt.figure(backend=backend, style="paper", dpi=144) as fig:
+        ax = plt.gca()
+        revision = fig.revision
+        (line,) = getattr(plt, name)(
+            [1, 2, 10], [3, 4, 100], "rs--", lw=3, ms=9, alpha=0.25
+        )
+        assert fig.revision == revision + 1
+        assert (ax.get_xscale(), ax.get_yscale()) == scales
+        assert line.get_color() == pytest.approx((1, 0, 0, 0.25))
+        assert line.get_linewidth() == pytest.approx(3)
+        assert line.get_linestyle() == "--"
+        assert line.get_marker() == "s"
+        assert line.get_markersize() == pytest.approx(9)
+        assert ax.get_xlim()[0] <= 1 < 10 <= ax.get_xlim()[1]
+        assert ax.get_ylim()[0] <= 3 < 100 <= ax.get_ylim()[1]
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="duplicate"):
+            plt.loglog([1, 2], [3, 4], id=line.id)
+        assert fig.get_settings() == before
+        assert fig.info["columns"] == 2
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_log_fit_includes_a_single_distinct_positive_value(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.loglog([-4, 0, 1000], [-1, 0, 0.001], "o-")
+        for padding in (0, 0.05):
+            fig.fit(padding=padding)
+            assert 0 < ax.get_xlim()[0] < 1000 < ax.get_xlim()[1]
+            assert 0 < ax.get_ylim()[0] < 0.001 < ax.get_ylim()[1]
+        ax.set_xscale("linear")
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx((-4, 1000))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_explicit_aliases_and_opacity_take_priority_over_style(backend):
+    with fg.Figure(backend=backend, style="paper", dpi=144) as fig:
+        ax = fig.axes[0]
+        for method in (ax.plot, ax.step):
+            method([1, 2], [3, 4], c="red", lw=4, ms=9, ls="--", marker="s", alpha=0.25)
+            body = fig.get_settings()["series"][-1]["render_type"]["ScatterLine"]
+            assert body["line"]["line_color"] == dict(r=1, g=0, b=0, a=0.25)
+            assert body["line"]["line_style"] == "Dash"
+            assert body["line"]["line_width"] == pytest.approx(8)
+            assert body["scatter"]["point_color"] == body["line"]["line_color"]
+            assert body["scatter"]["point_size"] == pytest.approx(9)
+        ax.scatter([1, 2], [3, 4], c="red", alpha=0.25)
+        points = fig.get_settings()["series"][-1]["render_type"]["Scatter"]["scatter"]
+        assert points["point_color"] == dict(r=1, g=0, b=0, a=0.25)
+        ax.plot([1, 2], "C2o")
+        ax.plot([1, 2], marker="o", ls="none", color="C2")
+        a, b = fig.get_settings()["series"][-2:]
+        assert a["render_type"]["Scatter"] == b["render_type"]["Scatter"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_errorbar_formats_and_reference_line_labels_are_editable(backend):
+    with fg.Figure(backend=backend, style="paper", dpi=144) as fig:
+        ax = fig.axes[0]
+        for fmt in ("o", "rs--", "none"):
+            ax.errorbar([1, 2], [2, 4], fmt=fmt, yerr=0.2, alpha=0.25)
+        dots, connected, errors = [
+            next(iter(s["render_type"].values())) for s in fig.get_settings()["series"]
+        ]
+        assert "line" not in dots and dots["scatter"]["point_size"] > 0
+        assert connected["line"]["line_style"] == "Dash"
+        assert connected["scatter"]["point_shape"] == "SquareFilled"
+        assert connected["err_style"]["error_bar_color"] == dict(r=1, g=0, b=0, a=0.25)
+        assert "line" not in errors and errors["scatter"]["point_size"] == 0
+        ax.axhline(2, linestyle=":", label="Threshold")
+        revision = fig.revision
+        mark = ax.axvline(
+            1.5,
+            color="red",
+            ls="--",
+            alpha=0.25,
+            linewidth=2,
+            label="Start",
+            id="event",
+        )
+        assert fig.revision == revision + 1
+
+        def reference():
+            return fig.get_settings()["config"]["annotations"]["items"][-1]["kind"][
+                "ReferenceLine"
+            ]
+
+        assert reference()["style"] == dict(
+            color=dict(r=1, g=0, b=0, a=0.25), width=4, style="Dash"
+        )
+        assert "".join(s["text"] for s in reference()["label"]["segments"]) == "Start"
+        mark.set_label(None)
+        assert reference()["label"] is None
+        fig.undo()
+        assert reference()["label"] is not None
+        assert "event" in fig.to_code()
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_invalid_formats_fail_before_mutation(backend):
+    with fg.Figure(backend=backend, style="paper") as fig:
+        ax = fig.axes[0]
+        before, revision = fig.get_settings(), fig.revision
+        with pytest.raises(ValueError, match="format"):
+            ax.errorbar([1], [2], yerr=0.2, fmt="rr--")
+        with pytest.raises(ValueError, match="alpha"):
+            ax.errorbar([1], [2], yerr=0.2, alpha=np.inf)
+        with pytest.raises(ValueError, match="nonnegative"):
+            ax.scatter([1], [2], s=-1)
+        with pytest.raises(TypeError, match="ls or linestyle"):
+            ax.axhline(ls="--", linestyle=":")
+        with pytest.raises(ValueError, match="linestyle"):
+            ax.axvline(ls="wrong")
+        with pytest.raises(ValueError, match="alpha"):
+            ax.axvline(alpha=np.nan)
+        assert (fig.get_settings(), fig.revision) == (before, revision)
+        assert fig.info["columns"] == 0
+
+
+@pytest.mark.parametrize("chart", ["line", "pie"])
+def test_native_transparent_export_preserves_state_and_subsequent_background(chart):
+    from pypdf import PdfReader
+    from xml.etree.ElementTree import fromstring
+
+    with fg.Figure(backend="native", figsize=(5, 4), dpi=100) as fig:
+        ax = fig.axes[0]
+        if chart == "pie":
+            ax.pie([1, 2, 3])
+        else:
+            ax.errorbar([1, 2, 3], [2, 3, 2], yerr=0.1, fmt="o--")
+            ax.axhline(2.5, ls="--", alpha=0.5, label="Threshold")
+        fig.set_facecolor("red")
+        before = (fig.get_settings(), fig.revision, fig.edit_history)
+        stream = io.BytesIO()
+        with pytest.warns(UserWarning, match="keeps the full page"):
+            fig.savefig(stream, dpi=200, transparent=True, bbox_inches="tight")
+        png = Image.open(stream).convert("RGBA")
+        assert png.size == (1000, 800)
+        assert png.getpixel((0, 0))[3] == 0
+        assert png.getchannel("A").getbbox() is not None
+        svg = io.StringIO()
+        asyncio.run(fig.savefig_async(svg, format="svg", transparent=True))
+        root = fromstring(svg.getvalue())
+        assert (root.get("width"), root.get("height")) == ("360pt", "288pt")
+        binary = io.BytesIO()
+        fig.savefig(binary, format="svg", transparent=True)
+        assert fromstring(binary.getvalue()).tag.endswith("}svg")
+        binary = io.BytesIO()
+        fig.savefig(binary, format="pdf", transparent=True)
+        assert tuple(map(float, PdfReader(binary).pages[0].mediabox)) == pytest.approx(
+            [0, 0, 360, 288]
+        )
+        assert (fig.get_settings(), fig.revision, fig.edit_history) == before
+        assert Image.open(io.BytesIO(fig.to_png())).getpixel((0, 0)) == (255, 0, 0, 255)
+
+
+def test_savefig_reports_binary_stream_and_option_errors_for_sync_and_async():
+    with fg.Figure(backend="native") as fig:
+        fig.axes[0].plot([1, 3, 2])
+        for fmt in ("png", "pdf"):
+            with pytest.raises(TypeError, match="binary stream"):
+                fig.savefig(io.StringIO(), format=fmt)
+            with pytest.raises(TypeError, match="binary stream"):
+                asyncio.run(fig.savefig_async(io.StringIO(), format=fmt))
+        with pytest.raises(TypeError, match="boolean"):
+            fig.savefig(io.BytesIO(), transparent="yes")
+        with pytest.raises(ValueError, match="bbox_inches"):
+            asyncio.run(fig.savefig_async(io.BytesIO(), bbox_inches="trim"))
+        with pytest.raises(ValueError, match="dpi or scale"):
+            fig.savefig(io.BytesIO(), dpi=100, scale=2)
+        with pytest.raises(ValueError, match="positive and finite"):
+            asyncio.run(fig.savefig_async(io.BytesIO(), scale=np.nan))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_logarithmic_subplot_propagates_to_shared_owner_only(backend):
+    fig, (left, right) = fg.subplots(1, 2, backend=backend, sharex=True)
+    with fig:
+        left.plot([1, 10], [1, 2])
+        right.loglog([100, 1000], [1, 100])
+        assert left.get_xscale() == right.get_xscale() == "log"
+        assert left.get_yscale() == "linear"
+        assert right.get_yscale() == "log"
+        assert left.get_xlim() == right.get_xlim()
+        assert 0 < left.get_xlim()[0] <= 1 < 1000 <= left.get_xlim()[1]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_rejected_violin_does_not_change_fit_when_id_is_reused(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="width"):
+            ax.violinplot([200, 210, 220], widths=-1, id="retry")
+        assert fig.get_settings() == before
+        assert fig.info["columns"] == 0
+        ax.stairs([1, 2, 3], [10, 11, 12, 13], id="retry")
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx((10, 13))
+        assert ax.get_ylim() == pytest.approx((0, 3))
+
+
+def test_failed_notebook_formatting_discards_only_uncommitted_bounds(monkeypatch):
+    from figgyplot import _native
+
+    def reject(*args):
+        raise ValueError("rejected label format")
+
+    with fg.Figure(backend="webgpu") as fig:
+        ax = fig.axes[0]
+        ax.errorbar([11, 12], [1, 2], yerr=5, id="keep")
+        before = fig.get_settings(), fig._native.payload(seal=False)
+        with monkeypatch.context() as patch:
+            patch.setattr(_native, "format_value_labels_json", reject)
+            with pytest.raises(ValueError, match="rejected label format"):
+                ax.violinplot([200, 210, 220], id="retry")
+        assert (fig.get_settings(), fig._native.payload(seal=False)) == before
+        ax.stairs([1, 2, 3], [10, 11, 12, 13], id="retry")
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx((10, 13))
+        assert ax.get_ylim() == pytest.approx((-4, 7))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_ordinary_labeled_series_addition_reads_one_document(backend, monkeypatch):
+    with fg.Figure(backend=backend) as fig:
+        get = fig.get_settings
+        reads = []
+
+        def count():
+            reads.append(True)
+            return get()
+
+        monkeypatch.setattr(fig, "get_settings", count)
+        for i in range(5):
+            fig.axes[0].plot([1, 2], [3, 4], label=f"Channel {i}")
+        assert len(reads) == 5
+        assert len(get()["series"]) == 5
+
+
+def test_raincloud_density_matches_gaussian_and_raw_samples_keep_their_groups():
+    # The larger group crosses a density block boundary and ends in a short block.
+    a = np.linspace(-1, 3, 4099, dtype=np.float32)
+    b = np.ma.array([3, 400, 4, 5], mask=[False, True, False, False], dtype=np.float32)
+    with fg.Figure(backend="webgpu") as fig:
+        fig.axes[0].raincloud([a, b], points=21, bw_method=0.3, id="cloud")
+        values = fig._native._label_column
+        np.testing.assert_array_equal(
+            values("cloud/raw_values", None), np.r_[a, b.compressed()]
+        )
+        np.testing.assert_array_equal(
+            values("cloud/raw_positions", None), np.repeat([0, 1], [len(a), 3])
+        )
+        grid = values("cloud/curve", "values").reshape(2, -1)
+        density = values("cloud/density", None).reshape(2, -1)
+        for i, sample in enumerate((a, b.compressed())):
+            sample = sample.astype(float)
+            bw = np.std(sample, ddof=1) * 0.3
+            pdf = np.exp(-0.5 * ((grid[i, :, None] - sample) / bw) ** 2).mean(axis=1)
+            np.testing.assert_allclose(density[i], pdf / pdf.max(), rtol=1e-12)
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_first_grid_uses_resized_canvas_and_rejects_impossible_dimensions(backend):
+    with plt.figure(backend=backend, figsize=(5, 4), dpi=100) as fig:
+        plt.plot([1, 2], [2, 1], id="original")
+        fig.set_size_inches(9, 7)
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="100 logical pixels"):
+            plt.subplot(1, 100_000_000, 1)
+        assert fig.get_settings() == before
+        plt.subplot(2, 2, 4)
+        np.testing.assert_equal(fig.get_size_inches(), [9, 7])
+        assert plt.subplot(2, 2, 1).lines[0].id == "original"
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("name", ["twinx", "twiny"])
+def test_pyplot_twin_becomes_current_and_empty_artist_lists_are_safe(backend, name):
+    with plt.figure(backend=backend) as fig:
+        parent = plt.subplot(2, 1, 2)
+        twin = getattr(plt, name)()
+        assert plt.gca() is twin
+        assert not twin.lines and not twin.collections
+        (line,) = plt.plot([1, 2], [4, 5], id="on_twin")
+        assert twin.lines == [line]
+        state = fig.get_settings()
+        assert state["config"]["subplots"][0]["config"]["overlays"][0]["series"] == [
+            line.id
+        ]
+        code = fig.to_code()
+        parent.activate()
+        assert plt.gca() is parent
+        exec(code, {"fig": fig})
+        assert plt.gca() is twin

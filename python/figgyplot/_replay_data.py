@@ -62,8 +62,9 @@ def preserve_data(source, destination):
         raise ValueError("appearance replay requires matching panels")
     for expected, current in zip(source_configs, dest_configs):
         for side in ("bottom_x", "top_x", "left_y", "right_y"):
-            categories = lambda cfg: [c["id"] for c in cfg[side].get("categories", [])]
-            if categories(expected) != categories(current):
+            expected_ids = [c["id"] for c in expected[side].get("categories", [])]
+            current_ids = [c["id"] for c in current[side].get("categories", [])]
+            if expected_ids != current_ids:
                 raise ValueError(
                     "appearance replay requires matching category IDs and order"
                 )

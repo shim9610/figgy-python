@@ -1,8 +1,8 @@
 # Matplotlib-shaped plotting API
 
 Figgy implements a plotting subset with Figure, Axes, Axis, Text, Spine,
-Legend and Artist handles. NumPy is the only required Python dependency;
-Matplotlib is used as an independent reference in tests, not at runtime.
+Legend and Artist handles. It uses NumPy for data and pypdf for the physical
+page size of native PDF exports. Tests use Matplotlib as a reference.
 
 ```python
 import figgyplot as fg
@@ -60,18 +60,46 @@ belong to the parent panel; subplot annotations are rejected.
 
 ## Supported subset and extensions
 
-Use `import figgyplot.pyplot as plt` for stateful calls such as `plot()`,
-`subplots()`, `savefig()` and `close("all")`. The latter closes figures
-created by pyplot.
+Use `import figgyplot.pyplot as plt` for stateful calls. `plt.subplot(rows, cols, index)`
+selects a grid cell in row-major order, starting at 1. `plt.gca()` follows the
+active panel or overlay in the figure document. `plt.twinx()` and `plt.twiny()`
+make the new axes current. `plt.colorbar()` selects the last
+scalar-mapped series on that panel. Pass an artist for an explicit choice.
+`plt.xlim()` and `plt.ylim()` read the current range. `plt.xticks(ticks)` and
+`plt.yticks(ticks)` set regular major ticks covering that range.
+`plt.close("all")` closes the figures created through pyplot.
+
+```python
+import figgyplot.pyplot as plt
+
+with plt.figure(backend="native", figsize=(7, 6)) as fig:
+    plt.subplot(2, 1, 1)
+    plt.errorbar([1, 2, 3], [2, 4, 3], yerr=0.2, fmt="o", alpha=0.8)
+    plt.axhline(3, ls="--", color="C1", label="Threshold")
+    plt.subplot(2, 1, 2)
+    plt.semilogy([1, 2, 3], [1, 10, 100], "C2s--")
+    plt.savefig("measurements.pdf", dpi=300, transparent=True)
+```
+
+The renderer places reference lines in the parent panel. `axhline()` and
+`axvline()` accept `ls` or `linestyle`, `alpha` and an inline `label`.
+`errorbar()` draws connected circles by default. Use `fmt="o"` for markers,
+`fmt="none"` for only the error strokes, or `fmt="rs--"` for connected red
+squares. Explicit colors and sizes take priority over style defaults.
+
+`savefig()` and `savefig_async()` accept file paths or binary streams.
+SVG can also go to a text stream. `transparent=True` affects a single export.
+`bbox_inches="tight"` issues a warning and keeps the full page. Call
+`fig.tight_layout()` to fit the panel decorations before saving.
 
 - The default series color cycle advances across the figure, including across
   subplots. Pass explicit colors such as `color="C0"` to match colors by panel.
 - Histogram bars accept `alpha` and `edgecolor`. In `bar()`, `color` applies
   to the whole call and `colors` takes one entry per input series. Edit single
   bars through `ax.chart.cell(category_id, series_id).set_color(...)`.
-- For regular grid data, use `imshow()` or `contourf()`. For logarithmic plots,
-  use `plot()` and set the scale with `set_xscale("log")` or
-  `set_yscale("log")`.
+- For regular grid data, use `imshow()` or `contourf()`. `semilogx()`, `semilogy()`
+  and `loglog()` accept the same 2D data and styles as `plot()`. Use
+  `set_xscale("log")` or `set_yscale("log")` to change an existing axis.
 - `tight_layout()` fits the margins inside each panel for its decorations.
   Use `Figure.set_layout(..., gap=...)` to control the grid gutters. Category bar
   labels use automatic placement, which can put a label inside a tall bar.
