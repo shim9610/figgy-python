@@ -10,6 +10,7 @@ from figgyplot import text_segments
 
 def test_stdio_chart_edit_layout_and_export(tmp_path):
     pytest.importorskip("mcp")
+    from PIL import Image
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -207,6 +208,15 @@ def test_stdio_chart_edit_layout_and_export(tmp_path):
                 png = tmp_path / "radial.png"
                 await call("figure_export", {"id": id, "path": str(png)})
                 before_png = png.read_bytes()
+                clear_png = tmp_path / "radial-clear.png"
+                exported = await call(
+                    "figure_export",
+                    {"id": id, "path": str(clear_png), "format": ".PNG", "transparent": True},
+                )
+                assert exported["format"] == "png"
+                with Image.open(clear_png) as image:
+                    assert image.convert("RGBA").getpixel((0, 0))[3] == 0
+                assert await call("figure_get", {"id": id}) == before
                 patch = {"id": id, "config": {"chart_title": {"visible": False}}}
                 result = await client.call_tool(
                     "figure_patch", dict(patch, slices={"0": {"value": 4}})

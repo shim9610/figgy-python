@@ -491,6 +491,9 @@ construction (`chart_add`), inspection and editing (`figure_get`, `figure_patch`
 themes and layout (`figure_theme`, `figure_layout`), file output (`figure_export`)
 and resource release (`figure_close`). Chart construction uses the Python method
 arguments and validation. Tools do not evaluate arbitrary Python code.
+For a higher-resolution export, set `scale` on `figure_export`. Set
+`transparent` to `true` to clear the background only in the exported file.
+The open figure retains its original background.
 Use `figure_inset` to add an inset, `figure_editor_properties` to discover an
 object's editable fields, and `figure_edit_property` to apply one of them.
 Use `figure_range_progress` to replace a range-bar series' progress values.

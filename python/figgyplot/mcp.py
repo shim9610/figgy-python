@@ -243,15 +243,16 @@ def figure_range_progress(id: str, series: str, progress: Any = None,
     return fig.get_settings()
 
 
-def figure_export(id: str, path: str, format: Optional[str] = None, scale: float = 1.0):
-    """Export the complete document to a local PNG, SVG or PDF file."""
+def figure_export(id: str, path: str, format: Optional[str] = None, scale: float = 1.0,
+                  transparent: bool = False):
+    """Save a PNG, SVG or PDF. Use transparent to clear only this file's background."""
     fig = _figure(id)
     destination = Path(path).expanduser().resolve()
-    fig.savefig(destination, format=format, scale=scale)
+    fig.savefig(destination, format=format, scale=scale, transparent=transparent)
     return dict(
         path=str(destination),
         bytes=destination.stat().st_size,
-        format=(format or destination.suffix.lstrip(".")).lower(),
+        format=(format or destination.suffix).lower().lstrip("."),
     )
 
 
