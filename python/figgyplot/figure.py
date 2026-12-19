@@ -2049,7 +2049,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 rich["segments"] = _segments(label, dpi=fig.dpi)
                 spec["label"] = rich
             if z_column is not None: spec["z_column"] = z_column
-            spec,document=_style_runtime.series(fig,document,spec,self.subplot_id)
+            spec, = _style_runtime.series_batch(fig, document, [spec], self.subplot_id)
             try:
                 for name, array in [(names[0], x), (names[1], y), *extra_columns]:
                     if allow_missing_values and name not in names:
@@ -2103,7 +2103,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 if self.overlay_id:
                     self._overlay(state).setdefault('series', []).append(spec['series_id'])
             state['config']['active_layer'] = _document.target_layer(state, self.subplot_id, self.overlay_id)
-            specs=[_style_runtime.series(fig,state,spec,self.subplot_id)[0] for spec in specs]
+            specs = _style_runtime.series_batch(fig, state, specs, self.subplot_id, shared_style=True)
             uploaded = []
             try:
                 for name, values in zip(names, (x, lower, upper)):

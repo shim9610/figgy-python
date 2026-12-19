@@ -31,7 +31,8 @@ def plot_signal(ax):
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Amplitude")
 
-    zoom = ax.inset_axes([0.53, 0.47, 0.44, 0.49], id="zoom")
+    # Keep the inset's tick labels above the decaying signal.
+    zoom = ax.inset_axes([0.53, 0.565, 0.44, 0.43], id="zoom")
     zoom.plot(time, signal, id="zoom-signal")
     return zoom
 

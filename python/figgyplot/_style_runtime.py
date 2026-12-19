@@ -85,12 +85,12 @@ def styled(method):
             for parameter in signature.parameters.values():
                 if parameter.kind is inspect.Parameter.VAR_KEYWORD:
                     explicit.update(explicit.pop(parameter.name,{}))
-            call=dict(figure=fig,name=method.__name__,explicit=explicit,key=key,index=None,used=False)
+            call=dict(figure=fig,name=method.__name__,explicit=explicit,key=key,index=None,used=0)
             handle=_call.set(call)
             try:
                 result=method(self,*args,**kwargs)
                 if call['used'] and call['key'] not in fig._style_defaults.appearance.get('roles',{}):
-                    fig._style_next_index+=1
+                    fig._style_next_index += call['used']
                 return result
             finally:_call.reset(handle)
     # Expose the additional style correspondence keyword to help()/inspect().
@@ -115,21 +115,25 @@ def _construction(fig):
     return call
 
 
-def _mark_used(fig):
-    call=_call.get()
-    if call is not None and call['figure'] is fig:call['used']=True
+def _mark_used(fig, count=1):
+    call = _call.get()
+    if call is not None and call['figure'] is fig:
+        call['used'] = count
 
 
 def containers(fig,state,panel_ids=(),overlays=(),initial=False):
     if fig._style_defaults is None:return state
     for pid,oid in overlays:
         from ._document import overlay_config
-        patch=styles._units(fig._style_defaults.appearance.get('panel',{}).get('right_y',{}),fig.dpi/72)
-        # Top/right labels suppressed in a base frame must become readable on
-        # an explicitly requested secondary measurement axis.
-        patch.get('label_style',{}).pop('label_visible',None)
-        styles._merge(overlay_config(state,pid,oid)['y_axis'],patch)
-        overlay_config(state,pid,oid)['y_axis']['label_style']['label_visible']=True
+        overlay = overlay_config(state, pid, oid)
+        independent_x = overlay.get('link_y') and not overlay.get('link_x', True)
+        target, source = ('x_axis', 'top_x') if independent_x else ('y_axis', 'right_y')
+        panel = fig._style_defaults.appearance.get('panel', {})
+        patch = styles._units(panel.get(source, {}), fig.dpi / 72)
+        # Top/right labels suppressed in a base frame must become readable
+        # on an explicitly requested secondary measurement axis.
+        styles._merge(overlay[target], patch)
+        overlay[target]['label_style']['label_visible'] = True
     # Grid geometry is resolved once from explicit/accepted/inherited options
     # in set_layout(). Styling new panels must not place only part of the grid
     # using a second set of layout defaults.
@@ -237,50 +241,64 @@ def _restore_series(body,original,call):
             _copy_path(body, original, ('bar', key, 'a'))
 
 
-def series(fig,document,spec,panel_id):
-    if fig._style_defaults is None:return spec,document
+def series_batch(fig, document, specs, panel_id, *, shared_style=False):
+    """Style the pending series together without reapplying edits to existing ones."""
+    if fig._style_defaults is None or not specs:
+        return specs
     from ._document import panel_config
-    call=_construction(fig);original=copy.deepcopy(spec)
-    source=copy.deepcopy(document);source['series'].append(copy.deepcopy(spec))
-    sid=spec['series_id'];a=styles._units(fig._style_defaults.appearance,fig.dpi/72)
-    def finalize(candidate):
-        styled_spec=next(s for s in candidate['series'] if s['series_id']==sid)
-        body=next(iter(styled_spec['render_type'].values()));before=next(iter(original['render_type'].values()))
-        styles._encode_series(body,a,call['index'],call['key'])
-        if a.get('palette') and 'fill_color' in body.get('line',{}):
-            color=copy.deepcopy(body['line']['line_color'])
-            color['a']*=before['line']['fill_color']['a'];body['line']['fill_color']=color
-        _restore_series(body,before,call)
-    candidate=styles._resolve(fig,source,fig._style_defaults,finalize)
-    result=next(s for s in candidate['series'] if s['series_id']==sid)
-    cfg=panel_config(document,panel_id);old=panel_config(fig.get_settings(),panel_id)
-    tag = next(iter(spec['render_type']))
+
+    call = _construction(fig)
+    if not shared_style and len(specs) > 1 and call['key'] is not None:
+        raise ValueError('style_key identifies one series; supply explicit colors for a multi-series chart')
+    first = len(document['series'])
+    # _resolve takes its own isolated copy. Let it see all new IDs at once,
+    # including both boundaries of a single fill_between artist.
+    source = dict(document, series=[*document['series'], *specs])
+    appearance = styles._units(fig._style_defaults.appearance, fig.dpi / 72)
+    tag = next(iter(specs[0]['render_type']))
     kind = styles.COORDINATE_FAMILIES.get(tag)
-    from ._document import panel_index
-    index = panel_index(document, panel_id)
-    panels = document['config'].get('subplots', [])
-    owned = set(panels[index-1].get('series', [])) if index else {
-        s['series_id'] for s in document['series']
-    } - {sid for panel in panels for sid in panel.get('series', [])}
-    if kind and not any(s['series_id'] in owned and tag in s['render_type'] for s in document['series']):
-        patch = copy.deepcopy(a.get('bounded', {}).get(kind, {}))
-        if 'background' in a and 'background' not in call['explicit']:
-            cfg['background'] = copy.deepcopy(a['background'])
+    palette = appearance.get('palette', [])
+    explicit = call['explicit']
+    if (kind and palette and len(specs) > 1 and call['index'] + len(specs) > len(palette)
+            and explicit.get('colors') is None and explicit.get('color') is None):
+        warnings.warn('bounded palette exhausted; supply explicit colors or group series',
+                      styles.StyleWarning, stacklevel=4)
+
+    def finalize(candidate):
+        for offset, (styled, original) in enumerate(zip(candidate['series'][first:], specs)):
+            body = next(iter(styled['render_type'].values()))
+            before = next(iter(original['render_type'].values()))
+            index = call['index'] + (0 if shared_style else offset)
+            styles._encode_series(body, appearance, index, call['key'])
+            if palette and 'fill_color' in body.get('line', {}):
+                color = copy.deepcopy(body['line']['line_color'])
+                color['a'] *= before['line']['fill_color']['a']
+                body['line']['fill_color'] = color
+            _restore_series(body, before, call)
+
+    candidate = styles._resolve(fig, source, fig._style_defaults, finalize)
+    result = candidate['series'][first:]
+    cfg = panel_config(document, panel_id)
+    if kind and not any(tag in spec['render_type'] for spec in fig._axes_for(panel_id)._owned_series(document)):
+        patch = copy.deepcopy(appearance.get('bounded', {}).get(kind, {}))
+        if 'background' in appearance and 'background' not in call['explicit']:
+            cfg['background'] = copy.deepcopy(appearance['background'])
         for argument, field in [('width', 'group_width'), ('group_width', 'group_width'),
                                 ('bar_gap', 'bar_gap'), ('box_gap', 'box_gap'),
                                 ('label_decimals', 'label_decimals'), ('font_size', 'font_size'),
                                 ('font_family', 'font_family'), ('background', 'background')]:
             if argument in call['explicit']:patch.pop(field, None)
-        styles._coordinate_patch(cfg, copy.deepcopy(next(iter(result['render_type'].values()))), kind, patch)
+        styles._coordinate_patch(cfg, copy.deepcopy(next(iter(result[0]['render_type'].values()))), kind, patch)
 
     if cfg.get('colorbar'):
+        old = panel_config(fig.get_settings(), panel_id)
         if not old.get('colorbar'):
             bar=panel_config(candidate,panel_id)['colorbar']
             if call['explicit'].get('cmap') is not None:bar['colormap']=copy.deepcopy(cfg['colorbar']['colormap'])
             cfg['colorbar']=copy.deepcopy(bar)
         elif call['explicit'].get('cmap') is None:
             cfg['colorbar']['colormap']=copy.deepcopy(old['colorbar']['colormap'])
-    return copy.deepcopy(result),document
+    return result
 
 
 def bounded(fig,state,kind):

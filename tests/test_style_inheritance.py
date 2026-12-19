@@ -251,14 +251,20 @@ def test_annotation_creation_does_not_consume_category_colors():
         fig.axes[0].plot([1,2]);close_color(body(fig)['line']['line_color'],_color('#64c6ef'))
 
 
-def test_secondary_axis_inherits_axis_appearance_and_is_readable():
-    with fg.Figure(backend='webgpu',style='dashboard.instrument') as fig:
-        ax=fig.axes[0];ax.configure(left_y={'tick':'Outside'})
-        secondary=ax.twinx()
-        axis=secondary._overlay(fig.get_settings())['y_axis']
-        assert axis['tick']=='Inside'
-        assert axis['label_style']['label_visible']
-        assert ax._config(fig.get_settings())['left_y']['tick']=='Outside'
+@pytest.mark.parametrize("method,owner,axis", [
+    ("twinx", "left_y", "y_axis"),
+    ("twiny", "bottom_x", "x_axis"),
+])
+def test_secondary_axis_inherits_axis_appearance_and_is_readable(method, owner, axis):
+    with fg.Figure(backend="webgpu", style="dashboard.instrument") as fig:
+        ax = fig.axes[0]
+        ax.configure(**{owner: {"tick": "Outside"}})
+        secondary = getattr(ax, method)()
+        state = fig.get_settings()
+        config = secondary._overlay(state)[axis]
+        assert config["tick"] == "Inside"
+        assert config["label_style"]["label_visible"]
+        assert ax._config(state)[owner]["tick"] == "Outside"
 
 
 def test_role_map_existing_series_and_solid_contour_contrast():
@@ -364,3 +370,38 @@ def test_concurrent_additions_keep_unique_local_category_assignments():
         actual=[tuple(next(iter(s['render_type'].values()))['line']['line_color'].values()) for s in fig.get_settings()['series']]
         assert len(set(actual))==6
         assert fig.info['columns']==12
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("method", ["bar", "barh", "radar"])
+def test_multi_series_style_uses_distinct_palette_slots_in_one_transaction(backend, method):
+    with fg.Figure(backend=backend, style="dashboard.executive") as fig:
+        ax = fig.axes[0]
+        draw = getattr(ax, method)
+        names = ["North", "South", "West"]
+        data = [[1, 2, 3], [2, 3, 4]]
+        palette = fig.style_defaults.appearance["palette"]
+        before = fig.get_settings()
+        with pytest.raises(ValueError, match="one series"):
+            draw(names, data, style_key="ambiguous")
+        assert fig.get_settings() == before
+        draw(names, data)
+        close_color(body(fig, 0)["color"], palette[0])
+        close_color(body(fig, 1)["color"], palette[1])
+        if method != "radar":
+            draw(names, [3, 5, 7])
+            close_color(body(fig, 2)["color"], palette[2])
+    with fg.Figure(backend=backend, style="dashboard.executive") as fig:
+        getattr(fig.axes[0], method)(names, data, colors=["red", "blue"])
+        close_color(body(fig, 0)["color"], _color("red"))
+        close_color(body(fig, 1)["color"], _color("blue"))
+
+
+def test_styled_fill_uses_one_palette_slot_for_both_boundaries():
+    with fg.Figure(backend="webgpu", style="paper") as fig:
+        ax = fig.axes[0]
+        ax.fill_between([0, 1], [0, 0], [1, 1], alpha=0.2)
+        ax.plot([0, 1], [2, 3])
+        palette = fig.style_defaults.appearance["palette"]
+        close_color(body(fig, 1)["line"]["fill_color"], dict(palette[0], a=0.2))
+        close_color(body(fig, 2)["line"]["line_color"], palette[1])

@@ -225,9 +225,6 @@ class AdvancedMethods:
             state = fig.get_settings()
             if state.get("radial"):
                 raise ValueError("pie/donut charts require a separate Figure")
-            if fig._style_defaults is not None and len(specs) > 1 and any(next(iter(s['render_type'])) in ('CategoryBars','BoxPlot','Radar') for s in specs):
-                if _style_runtime._construction(fig)['key'] is not None:
-                    raise ValueError('style_key identifies one series; supply explicit colors for a multi-series chart')
             existing = {s["series_id"] for s in state["series"]}
             ids = [s["series_id"] for s in specs]
             if len(set(ids)) != len(ids) or existing.intersection(ids):
@@ -275,11 +272,7 @@ class AdvancedMethods:
             state["config"]["active_layer"] = _document.target_layer(
                 state, self.subplot_id, self.overlay_id
             )
-            styled_specs = []
-            for spec in specs:
-                spec, state = _style_runtime.series(fig, state, spec, self.subplot_id)
-                styled_specs.append(spec)
-            specs = styled_specs
+            specs = _style_runtime.series_batch(fig, state, specs, self.subplot_id)
             _document.validate_features(dict(state, series=[*state["series"], *specs]))
             uploaded = []
             try:
@@ -319,7 +312,7 @@ class AdvancedMethods:
                     fig._native.remove_column(name)
                 raise
             fig._next_series += len(specs)
-            _style_runtime._mark_used(fig)
+            _style_runtime._mark_used(fig, len(specs))
         fig._changed()
         artists = [fig._artist_for(spec) for spec in specs]
         return artists[0] if len(artists) == 1 else artists
