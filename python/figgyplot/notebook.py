@@ -124,27 +124,34 @@ class NotebookData:
         has_errors = "err_x" in style or "err_y" in style
         if kind in ("Line", "Scatter", "ScatterLine", "Stem") or has_errors:
             x_column, y_column = spec["x_column"], spec["y_column"]
+            # Upload already reduced complete pairs. Missing rows and isolated
+            # line endpoints require distinct point and segment bounds.
+            centers = self.model._complete_pair_bounds(x_column, y_column)
+            if centers is not None and not has_errors:
+                return
             x, y = self._label_column(x_column, None), self._label_column(y_column, None)
-            if x is not None and y is not None:
+            if x is None or y is None:
+                return
+            valid = None
+            if centers is None:
                 rows = min(x.size, y.size)
-                valid = np.isfinite(x[:rows]) & np.isfinite(y[:rows])
-                if rows < 2 or rows != x.size or rows != y.size or not valid.all():
-                    connected = valid[:-1] & valid[1:]
-                    drawn = np.zeros_like(valid)
-                    drawn[:-1] |= connected
-                    drawn[1:] |= connected
-
-                    self.model.cache_paired_extents(
-                        x_column, y_column,
-                        [_finite_extent(x[:rows], valid), _finite_extent(y[:rows], valid)],
-                        [_finite_extent(x[:rows], drawn), _finite_extent(y[:rows], drawn)],
-                    )
-                if has_errors:
-                    self.model.cache_errorbar_extents(
-                        spec_json,
-                        self._error_extent(x, valid, style.get("err_x")),
-                        self._error_extent(y, valid, style.get("err_y")),
-                    )
+                x, y = x[:rows], y[:rows]
+                valid = np.isfinite(x) & np.isfinite(y)
+                connected = valid[:-1] & valid[1:]
+                drawn = np.zeros_like(valid)
+                drawn[:-1] |= connected
+                drawn[1:] |= connected
+                centers = [_finite_extent(x, valid), _finite_extent(y, valid)]
+                self.model.cache_paired_extents(
+                    x_column, y_column, centers,
+                    [_finite_extent(x, drawn), _finite_extent(y, drawn)],
+                )
+            if has_errors:
+                self.model.cache_errorbar_extents(
+                    spec_json,
+                    self._error_extent(x, valid, style.get("err_x"), centers[0]),
+                    self._error_extent(y, valid, style.get("err_y"), centers[1]),
+                )
         if style.get("matrix", {}).get("grid_layout") == "Hexagonal":
             x, y = self._array(spec["x_column"]), self._array(spec["y_column"])
             dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
@@ -185,14 +192,19 @@ class NotebookData:
                 ))
             self.model.cache_fit_extent(spec["series_id"], *extents)
 
-    def _error_extent(self, values, valid, ref):
-        center = _finite_extent(values, valid)
+    def _error_extent(self, values, valid, ref, center):
         if ref is None:
             return center
         if "Symmetric" in ref:
             lo = hi = self._array(ref["Symmetric"]["column"])
         else:
             lo, hi = (self._array(ref["Asymmetric"][key]) for key in ("lower", "upper"))
+            # The renderer emits both endpoints of a direction together.
+            # Keep this mask local so a missing Y bar cannot hide an X bar.
+            endpoints = np.isfinite(lo) & np.isfinite(hi)
+            if valid is not None:
+                endpoints &= valid
+            valid = endpoints
         return _combined_extent([
             center,
             _finite_extent(np.subtract(values, lo, dtype=np.float64), valid),

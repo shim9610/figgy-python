@@ -239,7 +239,8 @@ class ChartMethods:
         alone, ``fmt='r--s'`` for connected squares, or ``fmt='none'`` for errors
         only. Explicit color, marker and linestyle take precedence over fmt.
         ``linestyle=None`` omits connecting lines.
-        Masked or NaN magnitudes omit their error endpoints.
+        A masked or NaN magnitude hides that axis's whole bar at that point.
+        The center and errors on the other axis remain visible.
         Widths, marker diameter and cap sizes use Python points.
         """
         from .figure import _array, _color, _line_format, _numeric_array, _COLORS, _MARKERS, _LINES

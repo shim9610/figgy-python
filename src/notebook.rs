@@ -3,6 +3,17 @@ use super::*;
 
 type AxisExtent = renderer::FitExtent;
 type ExtentInput = (f64, f64, Option<f64>);
+
+// One metadata record per immutable browser column. All three domains must
+// survive transfer release together, including later grid-shading changes.
+struct NotebookColumn {
+    len: usize,
+    raw: AxisExtent,
+    edge_samples: AxisExtent,
+    center_cells: AxisExtent,
+    all_finite: bool,
+}
+
 struct PairedExtents {
     points: [AxisExtent; 2],
     segments: [AxisExtent; 2],
@@ -21,11 +32,8 @@ pub struct NotebookFigure {
     document: Option<bounded::DocumentChart>,
     chart: Chart,
     series: Vec<SeriesConfig>,
-    columns: HashMap<String, renderer::FitExtent>,
-    column_lengths: HashMap<String, usize>,
+    columns: HashMap<String, NotebookColumn>,
     range_endpoints: HashMap<String, (bool, Py<PyBytes>)>,
-    edge_samples: HashMap<String, renderer::FitExtent>,
-    center_cells: HashMap<String, renderer::FitExtent>,
     revision: u64,
     history: edit_history::History,
     fit_extents: HashMap<String, [renderer::FitExtent; 2]>,
@@ -56,10 +64,7 @@ impl NotebookFigure {
             chart: Chart::new(config),
             series: vec![],
             columns: HashMap::new(),
-            column_lengths: HashMap::new(),
             range_endpoints: HashMap::new(),
-            edge_samples: HashMap::new(),
-            center_cells: HashMap::new(),
             revision: 0,
             history: Default::default(),
             fit_extents: HashMap::new(),
@@ -88,18 +93,14 @@ impl NotebookFigure {
         if self.columns.contains_key(id) {
             return Err(invalid("column ID already exists"));
         }
-        let (ext, samples, cells, count) =
-            if let Ok(a) = array.extract::<PyReadonlyArray1<'_, f64>>() {
-                column_extents(a.as_slice().map_err(invalid)?, allow_missing)?
-            } else if let Ok(a) = array.extract::<PyReadonlyArray1<'_, f32>>() {
-                column_extents(a.as_slice().map_err(invalid)?, allow_missing)?
-            } else {
-                return Err(invalid("expected contiguous f32/f64"));
-            };
-        self.columns.insert(id.into(), ext);
-        self.column_lengths.insert(id.into(), count);
-        self.edge_samples.insert(id.into(), samples);
-        self.center_cells.insert(id.into(), cells);
+        let column = if let Ok(a) = array.extract::<PyReadonlyArray1<'_, f64>>() {
+            column_extents(a.as_slice().map_err(invalid)?, allow_missing)?
+        } else if let Ok(a) = array.extract::<PyReadonlyArray1<'_, f32>>() {
+            column_extents(a.as_slice().map_err(invalid)?, allow_missing)?
+        } else {
+            return Err(invalid("expected contiguous f32/f64"));
+        };
+        self.columns.insert(id.into(), column);
         Ok(())
     }
     fn register_composite_metadata(
@@ -117,10 +118,16 @@ impl NotebookFigure {
             max,
             min_positive: (min > 0.).then_some(min),
         };
-        self.columns.insert(id.into(), extent);
-        self.edge_samples.insert(id.into(), extent);
-        self.center_cells.insert(id.into(), extent);
-        self.column_lengths.insert(id.into(), count);
+        self.columns.insert(
+            id.into(),
+            NotebookColumn {
+                len: count,
+                raw: extent,
+                edge_samples: extent,
+                center_cells: extent,
+                all_finite: false,
+            },
+        );
         Ok(())
     }
     fn cache_range_endpoint(&mut self, id: String, f32: bool, values: Py<PyBytes>) {
@@ -147,10 +154,7 @@ impl NotebookFigure {
     }
     fn remove_column(&mut self, id: &str) {
         self.columns.remove(id);
-        self.column_lengths.remove(id);
         self.range_endpoints.remove(id);
-        self.edge_samples.remove(id);
-        self.center_cells.remove(id);
         self.paired_extents.remove(id);
         self.paired_extents.retain(|_, pairs| {
             pairs.remove(id);
@@ -184,7 +188,7 @@ impl NotebookFigure {
         }
         self.series.push(s);
         if let Err(error) = validate_draw_style(self.chart.config(), &self.series).and_then(|()| {
-            identity::validate_range_rows(&self.series, |id| self.column_lengths.get(id).copied())
+            identity::validate_range_rows(&self.series, |id| self.column_row_count(id))
         }) {
             self.series.pop();
             return Err(error);
@@ -296,7 +300,7 @@ impl NotebookFigure {
             self.chart = Chart::new(config);
             if let Some(bindings) = category_columns {
                 identity::rebind_category_columns(&mut self.series, bindings, |id| {
-                    self.column_lengths.get(id).copied()
+                    self.columns.get(id).map(|col| col.len)
                 })?;
             }
             for spec in parse::<Vec<SeriesConfig>>(json)? {
@@ -317,7 +321,7 @@ impl NotebookFigure {
                 self.series = all;
             }
             identity::validate_percent_stacks(self.chart.config(), &self.series, |id| {
-                self.columns.get(id).map(|v| v.min)
+                self.column_extent(id).map(|v| v.min)
             })?;
             let active_only = document_fit::fit_added_panel(
                 self.chart.config(),
@@ -367,9 +371,9 @@ impl NotebookFigure {
         }
         validate_draw_style(&s.config, &s.series)?;
         validate_columns(&s.series, &self.columns.keys().cloned().collect())?;
-        identity::validate_range_rows(&s.series, |id| self.column_lengths.get(id).copied())?;
+        identity::validate_range_rows(&s.series, |id| self.column_row_count(id))?;
         identity::validate_percent_stacks(&s.config, &s.series, |id| {
-            self.columns.get(id).map(|v| v.min)
+            self.column_extent(id).map(|v| v.min)
         })?;
         for series in &s.series {
             validate_model_numbers(series, "series")?;
@@ -422,13 +426,21 @@ impl NotebookFigure {
         json!(
             self.columns
                 .iter()
-                .map(|(name, extent)| (name.clone(), json!([extent.min, extent.max])))
+                .map(|(name, col)| (name.clone(), json!([col.raw.min, col.raw.max])))
                 .collect::<serde_json::Map<_, _>>()
         )
         .to_string()
     }
     fn column_row_count(&self, id: &str) -> Option<usize> {
-        self.column_lengths.get(id).copied()
+        self.columns.get(id).map(|col| col.len)
+    }
+    fn _complete_pair_bounds(&self, x: &str, y: &str) -> Option<[ExtentInput; 2]> {
+        let x = self.columns.get(x)?;
+        let y = self.columns.get(y)?;
+        // A single point has no line segment. Keep the distinct point and
+        // segment extents for that case, unequal lengths and missing rows.
+        (x.all_finite && y.all_finite && x.len == y.len && x.len >= 2)
+            .then(|| [x.raw, y.raw].map(|e| (e.min, e.max, e.min_positive)))
     }
     fn edit_operations_json(&self) -> String {
         self.history.operations().to_string()
@@ -544,8 +556,7 @@ impl NotebookFigure {
                     .map(|range| range[usize::from(axis == "y")])
             },
             |id| {
-                self.columns
-                    .get(id)
+                self.column_extent(id)
                     .copied()
                     .ok_or_else(|| invalid("unknown column"))
             },
@@ -565,12 +576,10 @@ impl NotebookFigure {
         for s in &self.series {
             let [mut a, mut b] = self.geometry_extent(s).unwrap_or_else(|| {
                 [
-                    self.columns
-                        .get(&s.x_column)
+                    self.column_extent(&s.x_column)
                         .copied()
                         .unwrap_or(renderer::FitExtent::EMPTY),
-                    self.columns
-                        .get(&s.y_column)
+                    self.column_extent(&s.y_column)
                         .copied()
                         .unwrap_or(renderer::FitExtent::EMPTY),
                 ]
@@ -591,7 +600,10 @@ impl NotebookFigure {
                     }
                     CategoryBarMode::Grouped => {
                         let id = if horizontal { &s.x_column } else { &s.y_column };
-                        value.union(self.columns.get(id).unwrap_or(&renderer::FitExtent::EMPTY));
+                        value.union(
+                            self.column_extent(id)
+                                .unwrap_or(&renderer::FitExtent::EMPTY),
+                        );
                     }
                     CategoryBarMode::Stacked => {
                         for member in self.series.iter().filter(|v| {
@@ -603,7 +615,7 @@ impl NotebookFigure {
                             } else {
                                 &member.y_column
                             };
-                            if let Some(e) = self.columns.get(id) {
+                            if let Some(e) = self.column_extent(id) {
                                 if e.min.is_finite() {
                                     value.min += e.min.min(0.);
                                 }
@@ -643,18 +655,24 @@ impl NotebookFigure {
             if let Some(GpuSeriesFitMode::Field(mode)) =
                 GpuSeriesFitMode::from_render_type(&s.render_type)
             {
-                let columns = match mode {
-                    GpuFieldExtentMode::EdgesSamples => &self.edge_samples,
-                    GpuFieldExtentMode::CentersCells => &self.center_cells,
-                    GpuFieldExtentMode::EdgesCells | GpuFieldExtentMode::CentersSamples => {
-                        &self.columns
-                    }
+                let field_extent = |id: &str| -> PyResult<AxisExtent> {
+                    let col = self
+                        .columns
+                        .get(id)
+                        .ok_or_else(|| invalid("unregistered grid coordinates"))?;
+                    Ok(match mode {
+                        GpuFieldExtentMode::EdgesSamples => col.edge_samples,
+                        GpuFieldExtentMode::CentersCells => col.center_cells,
+                        GpuFieldExtentMode::EdgesCells | GpuFieldExtentMode::CentersSamples => {
+                            col.raw
+                        }
+                    })
                 };
                 let cached_hex = matches!(&s.render_type,renderer::DataRenderType::Field(field) if field.matrix.grid_layout == renderer::data_config::GridLayout::Hexagonal)
                     && self.fit_extents.contains_key(&s.series_id);
                 if !cached_hex {
-                    a = columns[&s.x_column];
-                    b = columns[&s.y_column];
+                    a = field_extent(&s.x_column)?;
+                    b = field_extent(&s.y_column)?;
                 }
             }
             if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
@@ -747,13 +765,11 @@ fn fit_extent(input: Option<ExtentInput>) -> PyResult<AxisExtent> {
 // After the browser acknowledges an upload only the extents survive. Compute
 // the raw range and both possible matrix grids in one pass. Adjacent midpoints
 // are shared by edge samples and the inner boundaries of center cells.
-fn column_extents<T: Number>(
-    a: &[T],
-    allow_missing: bool,
-) -> PyResult<(AxisExtent, AxisExtent, AxisExtent, usize)> {
+fn column_extents<T: Number>(a: &[T], allow_missing: bool) -> PyResult<NotebookColumn> {
     let mut raw = AxisExtent::EMPTY;
     let mut samples = AxisExtent::EMPTY;
     let mut previous = f64::NAN;
+    let mut all_finite = true;
     let mut has_infinity = false;
     for (index, n) in a.iter().enumerate() {
         let v = n.f64();
@@ -768,6 +784,7 @@ fn column_extents<T: Number>(
                 samples.union(&AxisExtent::point((previous + v) * 0.5));
             }
         } else {
+            all_finite = false;
             has_infinity |= v.is_infinite();
         }
         previous = v;
@@ -787,10 +804,20 @@ fn column_extents<T: Number>(
             }
         }
     }
-    Ok((raw, samples, cells, a.len()))
+    Ok(NotebookColumn {
+        len: a.len(),
+        raw,
+        edge_samples: samples,
+        center_cells: cells,
+        all_finite,
+    })
 }
 
 impl NotebookFigure {
+    fn column_extent(&self, id: &str) -> Option<&AxisExtent> {
+        self.columns.get(id).map(|column| &column.raw)
+    }
+
     fn geometry_extent(&self, spec: &SeriesConfig) -> Option<[AxisExtent; 2]> {
         let renderer::DataRenderType::Xy(style) = &spec.render_type else {
             return self.fit_extents.get(&spec.series_id).copied();
@@ -806,8 +833,11 @@ impl NotebookFigure {
         };
         let actual = [&errors.x, &errors.y];
         let base = points.unwrap_or_else(|| {
-            [&spec.x_column, &spec.y_column]
-                .map(|name| self.columns.get(name).copied().unwrap_or(AxisExtent::EMPTY))
+            [&spec.x_column, &spec.y_column].map(|name| {
+                self.column_extent(name)
+                    .copied()
+                    .unwrap_or(AxisExtent::EMPTY)
+            })
         });
         Some(std::array::from_fn(|i| {
             if actual[i] == &cached.errors[i] {
@@ -877,12 +907,12 @@ impl NotebookFigure {
                 for series in &owned {
                     if let renderer::DataRenderType::Field(field) = &series.render_type {
                         for name in &field.matrix.columns {
-                            if let Some(e) = self.columns.get(name) {
+                            if let Some(e) = self.column_extent(name) {
                                 z.union(e);
                             }
                         }
                     } else if let Some(name) = &series.z_column
-                        && let Some(anchors) = self.columns.get(name)
+                        && let Some(anchors) = self.column_extent(name)
                     {
                         z.union(anchors);
                         if let renderer::DataRenderType::Vector(
@@ -893,7 +923,7 @@ impl NotebookFigure {
                             },
                         ) = &series.render_type
                             && let (VectorScale::Data { factor }, Some(w)) =
-                                (&style.scale, self.columns.get(w))
+                                (&style.scale, self.column_extent(w))
                         {
                             let (low, high) = if *factor >= 0. {
                                 (w.min, w.max)
@@ -916,7 +946,7 @@ impl NotebookFigure {
                     for s in &owned {
                         if let Some(name) =
                             s.render_type.parallel().and_then(|p| p.columns.get(index))
-                            && let Some(e) = self.columns.get(name)
+                            && let Some(e) = self.column_extent(name)
                         {
                             extent.union(e);
                         }

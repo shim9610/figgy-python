@@ -373,3 +373,41 @@ def test_off_canvas_pick_clears_selection_without_preparing_an_edited_chart(monk
         assert "native_pick_prepare" not in fig.info["host_work"]
         assert fig.select(x + w / 2, y + h / 2) == "signal"
         assert "native_pick_prepare" not in fig.info["host_work"]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_notebook_complete_pairs_can_fit_without_reading_the_transfer_copy(monkeypatch, dtype):
+    def unexpected_read(*args):
+        pytest.fail("Complete XY bounds should come from column registration")
+
+    with figgy.Figure(backend="webgpu") as fig:
+        ax = fig.axes[0]
+        x = np.asarray([-2, 0, 0.125, 8], dtype=dtype)
+        with monkeypatch.context() as patch:
+            patch.setattr(fig._native, "_label_column", unexpected_read)
+            ax.plot(x, x, id="complete")
+        fig._native.acknowledged()
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx([-2, 8])
+        ax.set_yscale("log")
+        assert ax.get_ylim() == pytest.approx([0.125, 8])
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("gap", [False, True])
+def test_errorbar_fit_keeps_only_drawable_centers_and_finite_endpoints(backend, gap):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        x = np.array([1, 2, np.nan if gap else 3, 4], dtype=np.float32)
+        y = np.array([2, 4, 100, 6], dtype=np.float64)
+        # A missing Y endpoint suppresses that whole Y bar, not its X bar
+        # or its center. Neither invisible 99 may change the fitted range.
+        ax.errorbar(
+            x, y, xerr=[0, 7, 0, 0],
+            yerr=[[1, np.nan, 1, 99], [0.5, 99, 2, np.nan]], fmt="o",
+        )
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx([-5, 9])
+        assert ax.get_ylim() == pytest.approx([1, 6 if gap else 102])
