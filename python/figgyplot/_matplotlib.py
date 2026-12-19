@@ -219,8 +219,7 @@ class Text:
                     _number(value, "fontsize", positive=True) * fig.dpi / 72
                 )
             elif key == "fontfamily":
-                font = value[0] if isinstance(value, (list, tuple)) else value
-                rich["font"] = fig._check_font(font)
+                rich["font"] = fig._check_font(value)
             elif key == "color":
                 rich["color"] = _color(value)
             elif key == "visible":

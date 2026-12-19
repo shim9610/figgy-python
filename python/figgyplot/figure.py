@@ -766,17 +766,21 @@ class Figure(FigureMethods):
             window.refresh()
 
     def _check_font(self, value):
-        """Reject a font family the native text stack would silently replace."""
-        if not isinstance(value, str):
-            raise ValueError("font must be a font family name")
-        # The browser backend resolves fonts in the page, where only the
-        # bundled face is available; there is nothing installed to check.
-        if self.backend == "native" and not font_family_available(value):
-            raise ValueError(
-                f"unknown font family {value!r}: it is neither installed nor the bundled "
-                "'Liberation Sans' (use '' for the default font)"
-            )
-        return value
+        """Resolve a supported family before committing a text or style edit."""
+        families = value if isinstance(value, (list, tuple)) else (value,)
+        if not families or not all(isinstance(name, str) for name in families):
+            raise ValueError("font must be a font family name or a nonempty list of names")
+        # Notebook fonts resolve in the browser. The kernel cannot inspect
+        # that environment, so keep the requested first choice.
+        if self.backend != "native":
+            return families[0]
+        for name in families:
+            if font_family_available(name):
+                return name
+        raise ValueError(
+            f"unknown font family {value!r}. Use an installed family, the bundled "
+            "'Liberation Sans' or '' for the default font"
+        )
 
     def _report_render_warnings(self):
         for message in self._native.take_render_warnings():

@@ -257,3 +257,24 @@ def test_invalid_distribution_inputs_are_rejected_before_upload(backend):
                 plot(np.ma.masked_all(5))
         assert not fig.data.keys()
         assert not fig.get_settings()["series"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_empty_font_lists_fail_without_committing_text_or_style(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        title = ax.set_title("Keep", fontfamily=["Liberation Sans"])
+        assert title.get_fontfamily() == ["Liberation Sans"]
+        before = fig.get_settings(), fig.revision
+        for call in (
+            lambda: ax.set_title("Uncommitted", font=[]),
+            lambda: title.set_fontfamily(()),
+            lambda: ax.set_ylabel("Uncommitted", fontfamily=["Liberation Sans", 1]),
+            lambda: ax.text(0.5, 0.5, "Uncommitted", fontfamily=[]),
+        ):
+            with pytest.raises(ValueError, match="font family"):
+                call()
+            assert (fig.get_settings(), fig.revision) == before
+        if backend == "native":
+            title.set_fontfamily(["Uninstalled figgyplot fixture", "Liberation Sans"])
+            assert title.get_fontfamily() == ["Liberation Sans"]
