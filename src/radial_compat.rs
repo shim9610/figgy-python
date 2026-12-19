@@ -144,10 +144,10 @@ pub(super) fn slice_paths(chart: &Value) -> Vec<(usize, usize, String)> {
         level = next;
         group += 1;
     }
-    if group == 1 {
-        if let Some(children) = chart["split"]["children"].as_array() {
-            result.extend((0..children.len()).map(|i| (1, i, format!("/split/children/{i}"))));
-        }
+    if group == 1
+        && let Some(children) = chart["split"]["children"].as_array()
+    {
+        result.extend((0..children.len()).map(|i| (1, i, format!("/split/children/{i}"))));
     }
     result
 }

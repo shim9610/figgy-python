@@ -162,15 +162,15 @@ pub(super) fn fit(
             let (fit_x, fit_y) = config.series_fit_roles(layer, &spec.series_id);
             let (member_x, member_y) =
                 Chart::line_offset_fit_extents(config, &spec.series_id, extent[0], extent[1]);
-            if let renderer::DataRenderType::Xy(xy) = &spec.render_type {
-                if let Some(stem) = &xy.stem {
-                    if stem.direction == renderer::data_config::CategoryBarDirection::Horizontal {
-                        if fit_x {
-                            x.union(&FitExtent::point(stem.baseline));
-                        }
-                    } else if fit_y {
-                        y.union(&FitExtent::point(stem.baseline));
+            if let renderer::DataRenderType::Xy(xy) = &spec.render_type
+                && let Some(stem) = &xy.stem
+            {
+                if stem.direction == renderer::data_config::CategoryBarDirection::Horizontal {
+                    if fit_x {
+                        x.union(&FitExtent::point(stem.baseline));
                     }
+                } else if fit_y {
+                    y.union(&FitExtent::point(stem.baseline));
                 }
             }
             if fit_x {
@@ -181,12 +181,10 @@ pub(super) fn fit(
                 if let renderer::DataRenderType::Xy(renderer::XySeries {
                     line: Some(line), ..
                 }) = &spec.render_type
-                {
-                    if let Some(renderer::data_config::LineFill::ToBaseline(baseline)) =
+                    && let Some(renderer::data_config::LineFill::ToBaseline(baseline)) =
                         line.fill.as_ref()
-                    {
-                        y.union(&FitExtent::point(*baseline));
-                    }
+                {
+                    y.union(&FitExtent::point(*baseline));
                 }
             }
         }

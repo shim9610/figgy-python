@@ -881,32 +881,28 @@ impl NotebookFigure {
                                 z.union(e);
                             }
                         }
-                    } else if let Some(name) = &series.z_column {
-                        if let Some(anchors) = self.columns.get(name) {
-                            z.union(anchors);
-                            if let renderer::DataRenderType::Vector(
-                                renderer::data_config::VectorSeries {
-                                    components: VectorComponents::Points { w: Some(w), .. },
-                                    style,
-                                    ..
-                                },
-                            ) = &series.render_type
-                            {
-                                if let (VectorScale::Data { factor }, Some(w)) =
-                                    (&style.scale, self.columns.get(w))
-                                {
-                                    let (low, high) = if *factor >= 0. {
-                                        (w.min, w.max)
-                                    } else {
-                                        (w.max, w.min)
-                                    };
-                                    for value in
-                                        [anchors.min + factor * low, anchors.max + factor * high]
-                                    {
-                                        if value.is_finite() {
-                                            z.union(&FitExtent::point(value));
-                                        }
-                                    }
+                    } else if let Some(name) = &series.z_column
+                        && let Some(anchors) = self.columns.get(name)
+                    {
+                        z.union(anchors);
+                        if let renderer::DataRenderType::Vector(
+                            renderer::data_config::VectorSeries {
+                                components: VectorComponents::Points { w: Some(w), .. },
+                                style,
+                                ..
+                            },
+                        ) = &series.render_type
+                            && let (VectorScale::Data { factor }, Some(w)) =
+                                (&style.scale, self.columns.get(w))
+                        {
+                            let (low, high) = if *factor >= 0. {
+                                (w.min, w.max)
+                            } else {
+                                (w.max, w.min)
+                            };
+                            for value in [anchors.min + factor * low, anchors.max + factor * high] {
+                                if value.is_finite() {
+                                    z.union(&FitExtent::point(value));
                                 }
                             }
                         }
@@ -920,10 +916,9 @@ impl NotebookFigure {
                     for s in &owned {
                         if let Some(name) =
                             s.render_type.parallel().and_then(|p| p.columns.get(index))
+                            && let Some(e) = self.columns.get(name)
                         {
-                            if let Some(e) = self.columns.get(name) {
-                                extent.union(e);
-                            }
+                            extent.union(e);
                         }
                     }
                     let fitted = axis_fit(&axis.axis_options(&cfg.left_y), &extent);

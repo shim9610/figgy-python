@@ -42,9 +42,11 @@ pub fn context(pool_bytes: u64) -> PyResult<Arc<GpuContext>> {
     .map_err(runtime)?;
     let info = adapter.get_info();
     let available = adapter.limits();
-    let mut limits = wgpu::Limits::default();
-    limits.max_storage_buffer_binding_size = available.max_storage_buffer_binding_size;
-    limits.max_buffer_size = available.max_buffer_size;
+    let limits = wgpu::Limits {
+        max_storage_buffer_binding_size: available.max_storage_buffer_binding_size,
+        max_buffer_size: available.max_buffer_size,
+        ..Default::default()
+    };
     let capacity = pool_bytes.min(available.max_storage_buffer_binding_size as u64);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("figgy shared Python device"),
@@ -295,10 +297,9 @@ pub fn series(figure: u64, input: &[SeriesConfig]) -> Vec<SeriesConfig> {
                 .as_object_mut()
                 .and_then(|v| v.values_mut().next())
                 .and_then(|v| v.get_mut("line"))
+                && let Some(id) = line["fill"]["ToSeries"].as_str().map(str::to_owned)
             {
-                if let Some(id) = line["fill"]["ToSeries"].as_str().map(str::to_owned) {
-                    line["fill"]["ToSeries"] = json!(column_id(figure, &id));
-                }
+                line["fill"]["ToSeries"] = json!(column_id(figure, &id));
             }
             serde_json::from_value(value).expect("namespaced series model")
         })

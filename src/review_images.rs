@@ -156,34 +156,33 @@ impl ImageUi {
         ui.horizontal(|ui| {
             let attach = ui.button("Attach image…");
             controls.insert(format!("{prefix}_attach"), attach.rect);
-            if attach.clicked() {
-                if let Some(files) = rfd::FileDialog::new()
+            if attach.clicked()
+                && let Some(files) = rfd::FileDialog::new()
                     .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
                     .pick_files()
-                {
-                    for path in files {
-                        let result = std::fs::metadata(&path)
-                            .map_err(|e| e.to_string())
-                            .and_then(|m| {
-                                if m.len() > MAX_BYTES as u64 {
-                                    Err("Review images must be at most 20 MiB".into())
-                                } else {
-                                    std::fs::read(&path).map_err(|e| e.to_string())
-                                }
-                            })
-                            .and_then(|data| {
-                                attachment(
-                                    &data,
-                                    &path.file_name().unwrap_or_default().to_string_lossy(),
-                                )
-                            });
-                        match result {
-                            Ok(item) => {
-                                append(items, item);
-                                self.error.clear();
+            {
+                for path in files {
+                    let result = std::fs::metadata(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|m| {
+                            if m.len() > MAX_BYTES as u64 {
+                                Err("Review images must be at most 20 MiB".into())
+                            } else {
+                                std::fs::read(&path).map_err(|e| e.to_string())
                             }
-                            Err(e) => self.error = e,
+                        })
+                        .and_then(|data| {
+                            attachment(
+                                &data,
+                                &path.file_name().unwrap_or_default().to_string_lossy(),
+                            )
+                        });
+                    match result {
+                        Ok(item) => {
+                            append(items, item);
+                            self.error.clear();
                         }
+                        Err(e) => self.error = e,
                     }
                 }
             }

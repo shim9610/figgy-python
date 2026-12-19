@@ -181,7 +181,7 @@ pub fn series_template_json(
         }
         DataRenderType::Feynman(diagram) => {
             value["render_type"]["Feynman"]["style"] =
-                serde_json::to_value(&diagram.style).map_err(runtime)?;
+                serde_json::to_value(diagram.style).map_err(runtime)?;
         }
         _ => {}
     }

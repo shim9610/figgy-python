@@ -120,23 +120,21 @@ fn object_id(state: &Value, path: &str) -> String {
     let figure = state["identity"]["figure"].as_str().unwrap_or("figure");
     let mut result = format!("figure/{figure}");
     for (index, part) in parts.iter().enumerate() {
-        if *part == "series" {
-            if let Some(id) = parts
+        if *part == "series"
+            && let Some(id) = parts
                 .get(index + 1)
                 .and_then(|v| v.parse::<usize>().ok())
                 .and_then(|i| state["series"][i]["series_id"].as_str())
-            {
-                return format!("{result}/series/{id}");
-            }
+        {
+            return format!("{result}/series/{id}");
         }
-        if *part == "subplots" {
-            if let Some(id) = parts
+        if *part == "subplots"
+            && let Some(id) = parts
                 .get(index + 1)
                 .and_then(|v| v.parse::<usize>().ok())
                 .and_then(|i| state["identity"]["panels"][i + 1]["id"].as_str())
-            {
-                result.push_str(&format!("/panel/{id}"));
-            }
+        {
+            result.push_str(&format!("/panel/{id}"));
         }
         if *part == "items"
             && index + 1 < parts.len()

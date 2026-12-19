@@ -58,10 +58,10 @@ pub(super) fn expanded(kind: &str, body: &Value, rich: &Value) -> Value {
                     if row.get("marker").is_none() {
                         row["marker"] = Value::Null;
                     }
-                    if let Some(blob) = row.pointer_mut("/marker/Blob") {
-                        if blob.get("fill").is_none() {
-                            blob["fill"] = Value::Null;
-                        }
+                    if let Some(blob) = row.pointer_mut("/marker/Blob")
+                        && blob.get("fill").is_none()
+                    {
+                        blob["fill"] = Value::Null;
                     }
                 }
                 if kind == "Feynman" && list == "propagators" {

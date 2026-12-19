@@ -969,12 +969,12 @@ impl Editor {
             .desired_width(f32::INFINITY)
             .show(ui);
         self.controls.insert(key.to_owned(), output.response.rect);
-        if let Some(range) = output.cursor_range {
-            if output.response.has_focus() || output.response.lost_focus() {
-                let chars = range.as_sorted_char_range();
-                self.text_ranges
-                    .insert(key.to_owned(), chars.start.0..chars.end.0);
-            }
+        if let Some(range) = output.cursor_range
+            && (output.response.has_focus() || output.response.lost_focus())
+        {
+            let chars = range.as_sorted_char_range();
+            self.text_ranges
+                .insert(key.to_owned(), chars.start.0..chars.end.0);
         }
         let mut changed = output.response.changed();
         if changed {
@@ -1125,21 +1125,20 @@ impl Editor {
                 .as_object()
                 .and_then(|v| v.keys().next())
                 .cloned()
+                && geometry[field][&unit].is_object()
             {
-                if geometry[field][&unit].is_object() {
-                    ui.label(format!("{} · {} coordinates", field, unit.to_lowercase()));
-                    for dimension in ["x", "y"] {
-                        changed |= number(
-                            ui,
-                            &mut geometry[field][&unit],
-                            dimension,
-                            dimension,
-                            "",
-                            &mut self.controls,
-                        );
-                        if let Some(rect) = self.controls.get(dimension).copied() {
-                            self.controls.insert(format!("{field}_{dimension}"), rect);
-                        }
+                ui.label(format!("{} · {} coordinates", field, unit.to_lowercase()));
+                for dimension in ["x", "y"] {
+                    changed |= number(
+                        ui,
+                        &mut geometry[field][&unit],
+                        dimension,
+                        dimension,
+                        "",
+                        &mut self.controls,
+                    );
+                    if let Some(rect) = self.controls.get(dimension).copied() {
+                        self.controls.insert(format!("{field}_{dimension}"), rect);
                     }
                 }
             }
@@ -1412,41 +1411,41 @@ impl Editor {
             )),
             _ => None,
         };
-        if let Some((node, key)) = visibility {
-            if let Some(mut value) = node[key].as_bool() {
-                let is_title = target == "chart_title" || target.starts_with("axis_title_");
-                if is_title
+        if let Some((node, key)) = visibility
+            && let Some(mut value) = node[key].as_bool()
+        {
+            let is_title = target == "chart_title" || target.starts_with("axis_title_");
+            if is_title
+                && node["text"]["segments"].as_array().is_some_and(|segments| {
+                    segments
+                        .iter()
+                        .all(|s| s["text"].as_str().is_none_or(|v| v.trim().is_empty()))
+                })
+            {
+                value = false;
+            }
+            let label = if key == "line_visible" {
+                "Axis line"
+            } else {
+                "Visible"
+            };
+            let response = ui.checkbox(&mut value, label);
+            self.controls.insert("visible".into(), response.rect);
+            if response.changed() {
+                node[key] = json!(value);
+                if value
+                    && is_title
                     && node["text"]["segments"].as_array().is_some_and(|segments| {
                         segments
                             .iter()
                             .all(|s| s["text"].as_str().is_none_or(|v| v.trim().is_empty()))
                     })
                 {
-                    value = false;
+                    node["text"]["segments"] = json!(renderer::text::rich_segments_from_text(
+                        &object_name(target, c.data)
+                    ));
                 }
-                let label = if key == "line_visible" {
-                    "Axis line"
-                } else {
-                    "Visible"
-                };
-                let response = ui.checkbox(&mut value, label);
-                self.controls.insert("visible".into(), response.rect);
-                if response.changed() {
-                    node[key] = json!(value);
-                    if value
-                        && is_title
-                        && node["text"]["segments"].as_array().is_some_and(|segments| {
-                            segments
-                                .iter()
-                                .all(|s| s["text"].as_str().is_none_or(|v| v.trim().is_empty()))
-                        })
-                    {
-                        node["text"]["segments"] = json!(renderer::text::rich_segments_from_text(
-                            &object_name(target, c.data)
-                        ));
-                    }
-                    changed = true;
-                }
+                changed = true;
             }
         }
         let rich = match target {

@@ -221,7 +221,7 @@ impl SurfaceWindow {
                         if candidates.is_empty() {candidates.push((renderer::LayerRef::Base,"data_area".into()));}
                         candidates
                     };
-                    self.editor.review_target(p,&c,targets);
+                    self.editor.review_target(p,c,targets);
                 }
                 if self.editor.drawing.tool != crate::drawing::Tool::Select {
                     // press_origin is cleared when egui processes a release.
@@ -262,8 +262,8 @@ impl SurfaceWindow {
                         self.editor.layout_probe.push_back(probe);
                         while self.editor.layout_probe.len()>64 {self.editor.layout_probe.pop_front();}
                     }
-                    if let Some(origin) = origin {
-                        if image_rect.contains(origin)
+                    if let Some(origin) = origin
+                        && image_rect.contains(origin)
                             && self.editor.drawing.gesture.is_none()
                             && (response.drag_started()
                                 || response.clicked()
@@ -273,7 +273,6 @@ impl SurfaceWindow {
                                 .drawing
                                 .begin(surface.frame.annotation_space(), to_local(origin));
                         }
-                    }
                     if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
                         self.editor.drawing.update(to_local(p));
                     }
@@ -283,8 +282,8 @@ impl SurfaceWindow {
                             image_rect.min.y + p[1] * image_rect.height() / logical_size.1 as f32,
                         )
                     });
-                    if ctx.input(|i| i.pointer.any_released()) {
-                        if let Some(item) = self.editor.drawing.finish() {
+                    if ctx.input(|i| i.pointer.any_released())
+                        && let Some(item) = self.editor.drawing.finish() {
                             if matches!(
                                 &item.kind,
                                 model::annotation::AnnotationKind::Text { .. }
@@ -307,7 +306,6 @@ impl SurfaceWindow {
                                 self.editor.inspector_open = true;
                             }
                         }
-                    }
                     if response.dragged() || response.clicked() {
                         ctx.request_repaint();
                     }
@@ -385,9 +383,9 @@ impl SurfaceWindow {
                         }
                     }
                 }
-                if response.dragged() {
-                    if let Some(selected) = chart.decorations().selected.clone() {
-                        if let Some((id, _)) = map.entries().find(|(_, e)| e.id == selected) {
+                if response.dragged()
+                    && let Some(selected) = chart.decorations().selected.clone()
+                        && let Some((id, _)) = map.entries().find(|(_, e)| e.id == selected) {
                             let d = ctx.input(|i| {
                                 if response.drag_started() {
                                     i.pointer
@@ -413,13 +411,10 @@ impl SurfaceWindow {
                                 }
                             }
                         }
-                    }
-                }
-                if response.dragged() {
-                    if let Some(renderer::DecorationId::Annotation(index)) =
+                if response.dragged()
+                    && let Some(renderer::DecorationId::Annotation(index)) =
                         chart.decorations().selected
-                    {
-                        if let Some(id) = surface.annotations.annotations().find(index) {
+                        && let Some(id) = surface.annotations.annotations().find(index) {
                             let delta = ctx.input(|i| i.pointer.delta());
                             let dx = delta.x * logical_size.0 as f32 / image_rect.width();
                             let dy = delta.y * logical_size.1 as f32 / image_rect.height();
@@ -442,8 +437,6 @@ impl SurfaceWindow {
                                 );
                             }
                         }
-                    }
-                }
                 if response.drag_stopped() {
                     self.handle = None;
                 }

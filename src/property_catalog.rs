@@ -554,8 +554,8 @@ pub(crate) fn review_object_bindings_json(settings: &str) -> PyResult<String> {
             if node.key.starts_with("bounded/series/") {
                 for name in ["series", "slices", "split/children"] {
                     let path = format!("{root}/{name}");
-                    if let Some(items) = state.pointer(&path).and_then(Value::as_array) {
-                        if let Some(i) = items.iter().enumerate().find_map(|(i, v)| {
+                    if let Some(items) = state.pointer(&path).and_then(Value::as_array)
+                        && let Some(i) = items.iter().enumerate().find_map(|(i, v)| {
                             let fallback = if name == "slices" {
                                 format!("slice_0_{i}")
                             } else if name == "split/children" {
@@ -564,9 +564,9 @@ pub(crate) fn review_object_bindings_json(settings: &str) -> PyResult<String> {
                                 String::new()
                             };
                             (v["id"].as_str().unwrap_or(&fallback) == target).then_some(i)
-                        }) {
-                            return vec![format!("{path}/{i}")];
-                        }
+                        })
+                    {
+                        return vec![format!("{path}/{i}")];
                     }
                 }
             }
@@ -585,12 +585,11 @@ pub(crate) fn review_object_bindings_json(settings: &str) -> PyResult<String> {
         if node.kind == "panel" {
             return vec![panel];
         }
-        if node.kind == "layer" {
-            if let renderer::LayerRef::Overlay(i) | renderer::LayerRef::SubplotOverlay(_, i) =
+        if node.kind == "layer"
+            && let renderer::LayerRef::Overlay(i) | renderer::LayerRef::SubplotOverlay(_, i) =
                 node.layer
-            {
-                return vec![format!("{panel}/overlays/{i}")];
-            }
+        {
+            return vec![format!("{panel}/overlays/{i}")];
         }
         if target.ends_with("colorbar_title") {
             return vec![format!("{panel}/colorbar/axis/title_option")];
@@ -1246,22 +1245,20 @@ fn build(state: &Value, node: &navigation::Node, sources: &[Value]) -> Object {
                 }
             }
         }
-        if kind == "radial" {
-            if let Some((group, index)) = target
+        if kind == "radial"
+            && let Some((group, index)) = target
                 .strip_prefix("slice_")
                 .and_then(|v| v.split_once('_'))
                 .and_then(|(g, i)| Some((g.parse().ok()?, i.parse().ok()?)))
-            {
-                if let Some(path) = radial_compat::slice_path(chart, group, index) {
-                    optional::bounded_series(
-                        fields,
-                        state,
-                        kind,
-                        chart.pointer(&path).unwrap(),
-                        &format!("{root}{path}"),
-                    );
-                }
-            }
+            && let Some(path) = radial_compat::slice_path(chart, group, index)
+        {
+            optional::bounded_series(
+                fields,
+                state,
+                kind,
+                chart.pointer(&path).unwrap(),
+                &format!("{root}{path}"),
+            );
         }
     } else {
         let config = state.pointer(&panel).unwrap();
@@ -1281,21 +1278,21 @@ fn build(state: &Value, node: &navigation::Node, sources: &[Value]) -> Object {
                     walk(fields, value, &path, group, "");
                 }
             }
-        } else if let Some(path) = path {
-            if let Some(value) = state.pointer(&path) {
-                optional::category_axis(fields, config, value, &path);
-                walk(
-                    fields,
-                    value,
-                    &path,
-                    if short == "data_area" {
-                        "Panel geometry"
-                    } else {
-                        "Layout and appearance"
-                    },
-                    "",
-                );
-            }
+        } else if let Some(path) = path
+            && let Some(value) = state.pointer(&path)
+        {
+            optional::category_axis(fields, config, value, &path);
+            walk(
+                fields,
+                value,
+                &path,
+                if short == "data_area" {
+                    "Panel geometry"
+                } else {
+                    "Layout and appearance"
+                },
+                "",
+            );
         }
         if node.kind == "axis"
             && let Some(axis) = crate::axis_edit::address(state, target, node.layer)
@@ -1393,34 +1390,34 @@ fn build(state: &Value, node: &navigation::Node, sources: &[Value]) -> Object {
                 "",
             );
         }
-        if target == "figure" {
-            if let Some(layout) = state["identity"].get("layout").filter(|v| v.is_object()) {
-                for key in ["gap", "row_weights", "column_weights"] {
-                    walk(
-                        fields,
-                        &layout[key],
-                        &format!("/identity/layout/{key}"),
-                        "Figure grid",
-                        key,
-                    );
-                }
-                for (slot, value) in layout["placement"].as_object().unwrap() {
-                    fields.push(Field {
-                        id: format!("Figure grid/slot/{slot}"),
-                        path: format!("/identity/layout/placement/{}", pointer(slot)),
-                        group: "Figure grid".into(),
-                        label: format!("Chart in slot {slot}"),
-                        kind: "choice".into(),
-                        value: value.clone(),
-                        choices: layout["placement"]
-                            .as_object()
-                            .unwrap()
-                            .values()
-                            .cloned()
-                            .collect(),
-                        integer: false,
-                    });
-                }
+        if target == "figure"
+            && let Some(layout) = state["identity"].get("layout").filter(|v| v.is_object())
+        {
+            for key in ["gap", "row_weights", "column_weights"] {
+                walk(
+                    fields,
+                    &layout[key],
+                    &format!("/identity/layout/{key}"),
+                    "Figure grid",
+                    key,
+                );
+            }
+            for (slot, value) in layout["placement"].as_object().unwrap() {
+                fields.push(Field {
+                    id: format!("Figure grid/slot/{slot}"),
+                    path: format!("/identity/layout/placement/{}", pointer(slot)),
+                    group: "Figure grid".into(),
+                    label: format!("Chart in slot {slot}"),
+                    kind: "choice".into(),
+                    value: value.clone(),
+                    choices: layout["placement"]
+                        .as_object()
+                        .unwrap()
+                        .values()
+                        .cloned()
+                        .collect(),
+                    integer: false,
+                });
             }
         }
     }
@@ -1477,14 +1474,13 @@ impl editor::Editor {
                     .press_origin()
                     .is_some_and(|p| self.stage.contains(p))
         });
-        if let Some((name, owner, preferred, revision, value)) = &self.property_cache {
-            if name == target
-                && *owner == layer
-                && preferred == &self.inspector_owner
-                && (dragging || *revision == c.data.revision)
-            {
-                return Some(value.clone());
-            }
+        if let Some((name, owner, preferred, revision, value)) = &self.property_cache
+            && name == target
+            && *owner == layer
+            && preferred == &self.inspector_owner
+            && (dragging || *revision == c.data.revision)
+        {
+            return Some(value.clone());
         }
         let value = selected(
             &c.snapshot(),
@@ -1552,11 +1548,9 @@ impl editor::Editor {
                         let response = ui.push_id((&object.id,&field.id),|ui|match field.kind.as_str() {
                             "rectangle" => {
                                 let mut numbers=value.as_array().unwrap().iter().filter_map(Value::as_f64).collect::<Vec<_>>();
-                                if numbers.is_empty() {
-                                    if let Ok(frame)=c.document_frame() {
-                                        if let Some(r)=frame.decorations().entries().find(|(_,e)|e.id.element_id()=="data_area").and_then(|(id,_)|frame.decorations().bounds(id)) {numbers=vec![r.x as f64,r.y as f64,r.width as f64,r.height as f64];}
-                                    }
-                                }
+                                if numbers.is_empty()
+                                    && let Ok(frame)=c.document_frame()
+                                        && let Some(r)=frame.decorations().entries().find(|(_,e)|e.id.element_id()=="data_area").and_then(|(id,_)|frame.decorations().bounds(id)) {numbers=vec![r.x as f64,r.y as f64,r.width as f64,r.height as f64];}
                                 let mut response=ui.label(&field.label);
                                 if numbers.len()==4 {
                                     for (i,key) in ["x","y","width","height"].into_iter().enumerate() {
@@ -2236,13 +2230,13 @@ pub(crate) fn editor_catalog_json(
 ) -> PyResult<String> {
     let state: Settings = parse(settings)?;
     if let Some(id) = object_id {
-        return Ok(serde_json::to_string(
+        return serde_json::to_string(
             &for_object(&state, id).ok_or_else(|| invalid("unknown chart object"))?,
         )
-        .map_err(runtime)?);
+        .map_err(runtime);
     }
     if !compact {
-        return Ok(serde_json::to_string(&catalog(&state)).map_err(runtime)?);
+        return serde_json::to_string(&catalog(&state)).map_err(runtime);
     }
     let mut objects = serde_json::to_value(catalog_with_sources(&state, &[])).map_err(runtime)?;
     for object in objects.as_array_mut().unwrap() {

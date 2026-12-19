@@ -67,10 +67,9 @@ impl WindowHandle {
                 if let Some(updated) = value["target_comments"]
                     .as_array()
                     .and_then(|items| items.iter().find(|v| v["id"] == comment["id"]))
+                    && updated.get("attachments").is_some()
                 {
-                    if updated.get("attachments").is_some() {
-                        comment["attachments"] = updated["attachments"].clone();
-                    }
+                    comment["attachments"] = updated["attachments"].clone();
                 }
             }
         }
@@ -546,20 +545,19 @@ impl SurfaceWindow {
                     .as_ref()
                     .and_then(|p| p.refs.first())
                     .map(|p| p.series_id().to_owned());
-            } else if let Some(target) = &self.selected {
-                if c.element(target)
+            } else if let Some(target) = &self.selected
+                && c.element(target)
                     .ok()
                     .and_then(|id| c.data.hitmap.get(id))
                     .is_some_and(|e| e.as_draggable().is_some())
-                {
-                    // Screen up is negative y; data up is positive y.
-                    c.drag(
-                        target,
-                        dx as f32 / self.scale,
-                        -(dy * step) as f32 / self.scale,
-                        None,
-                    )?;
-                }
+            {
+                // Screen up is negative y; data up is positive y.
+                c.drag(
+                    target,
+                    dx as f32 / self.scale,
+                    -(dy * step) as f32 / self.scale,
+                    None,
+                )?;
             }
         }
         self.last_revision = u64::MAX;
@@ -946,18 +944,17 @@ impl SurfaceWindow {
                 if self.handle.is_none()
                     && let Some(target) = self.selected.as_deref()
                     && target.starts_with("annotation:")
+                    && let Ok(index) = c.annotation_index(target)
                 {
-                    if let Ok(index) = c.annotation_index(target) {
-                        self.handle = self
-                            .view
-                            .as_ref()
-                            .and_then(|view| {
-                                view.annotation_map().find(index).and_then(|id| {
-                                    view.annotation_map().hit_resize_handle(id, [x, y])
-                                })
-                            })
-                            .map(|h| format!("{h:?}"));
-                    }
+                    self.handle = self
+                        .view
+                        .as_ref()
+                        .and_then(|view| {
+                            view.annotation_map()
+                                .find(index)
+                                .and_then(|id| view.annotation_map().hit_resize_handle(id, [x, y]))
+                        })
+                        .map(|h| format!("{h:?}"));
                 }
                 if self.handle.is_none() {
                     let index = interaction::panel_index(c.data.chart.config().active_layer());
@@ -1281,35 +1278,34 @@ impl SurfaceWindow {
                         .unwrap_or(0);
                     let mut targets = interaction::decorations_at(&display, index, self.cursor)
                         .into_iter()
-                        .map(|(layer, target)| (layer, target))
                         .collect::<Vec<_>>();
-                    if index == 0 && c.data.chart.config().annotations.visible {
-                        if let Some(i) = self.view.as_ref().and_then(|v| {
+                    if index == 0
+                        && c.data.chart.config().annotations.visible
+                        && let Some(i) = self.view.as_ref().and_then(|v| {
                             let map = v.annotation_map();
                             map.element(map.hit_test([self.cursor.0, self.cursor.1])?)
                                 .map(|a| a.index)
-                        }) {
-                            targets = vec![(
-                                renderer::LayerRef::Annotations,
-                                format!(
-                                    "annotation:{}",
-                                    c.data.chart.config().annotations.items[i].id
-                                ),
-                            )];
-                        }
+                        })
+                    {
+                        targets = vec![(
+                            renderer::LayerRef::Annotations,
+                            format!(
+                                "annotation:{}",
+                                c.data.chart.config().annotations.items[i].id
+                            ),
+                        )];
                     }
-                    if targets.iter().all(|(_, v)| v.ends_with("data_area")) {
-                        if let Ok(hits) = c.pick_panel_candidates(
+                    if targets.iter().all(|(_, v)| v.ends_with("data_area"))
+                        && let Ok(hits) = c.pick_panel_candidates(
                             index,
                             GpuPickRequest::new([self.cursor.0, self.cursor.1], panel, scale, 6.),
-                        ) {
-                            if !hits.is_empty() {
-                                targets = hits
-                                    .into_iter()
-                                    .map(|h| (h.layer, h.reference.series_id().to_owned()))
-                                    .collect();
-                            }
-                        }
+                        )
+                        && !hits.is_empty()
+                    {
+                        targets = hits
+                            .into_iter()
+                            .map(|h| (h.layer, h.reference.series_id().to_owned()))
+                            .collect();
                     }
                     self.editor.review_target(
                         egui::pos2(
@@ -1371,7 +1367,8 @@ impl SurfaceWindow {
                         self.last_revision = u64::MAX;
                     }
                     match action {
-                        Some(target_chooser::Action::Choose(choice)) => {
+                        Some(target_chooser::Action::Choose(index)) => {
+                            let choice = chooser.choices[index].clone();
                             if let Err(e) = self.choose_target(&mut c, choice) {
                                 self.editor.error = e.to_string();
                             }
@@ -1470,37 +1467,37 @@ impl SurfaceWindow {
         self.panel = panel;
         self.scale = scale;
         // Use the final stage after inspector docking/resizing, like the chart.
-        if !self.settings_only && !display.subplots.is_empty() {
-            if let Some(index) = self
+        if !self.settings_only
+            && !display.subplots.is_empty()
+            && let Some(index) = self
                 .chooser
                 .as_ref()
                 .and_then(|v| v.preview())
                 .map(|v| interaction::panel_index(v.layer))
                 .or_else(|| self.panel_focus.index(&display, c.data.identity.as_ref()))
-            {
-                let dpr = output.pixels_per_point;
-                let r = interaction::panel(&display, index).chart_area.0;
-                let rect = egui::Rect::from_min_size(
-                    egui::pos2(r.x as f32 / dpr, r.y as f32 / dpr),
-                    egui::vec2(r.width as f32 / dpr, r.height as f32 / dpr),
-                )
-                .shrink(2.);
-                // This is a chart-stage decoration. Keep it below egui's
-                // floating windows and menus, including their opaque fills.
-                // Appending it paints the outline through review text inputs.
-                output.shapes.insert(
-                    0,
-                    egui::epaint::ClippedShape {
-                        clip_rect: self.editor.stage,
-                        shape: egui::Shape::rect_stroke(
-                            rect,
-                            3.,
-                            egui::Stroke::new(1.5, egui::Color32::from_rgb(38, 99, 173)),
-                            egui::StrokeKind::Inside,
-                        ),
-                    },
-                );
-            }
+        {
+            let dpr = output.pixels_per_point;
+            let r = interaction::panel(&display, index).chart_area.0;
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(r.x as f32 / dpr, r.y as f32 / dpr),
+                egui::vec2(r.width as f32 / dpr, r.height as f32 / dpr),
+            )
+            .shrink(2.);
+            // This is a chart-stage decoration. Keep it below egui's
+            // floating windows and menus, including their opaque fills.
+            // Appending it paints the outline through review text inputs.
+            output.shapes.insert(
+                0,
+                egui::epaint::ClippedShape {
+                    clip_rect: self.editor.stage,
+                    shape: egui::Shape::rect_stroke(
+                        rect,
+                        3.,
+                        egui::Stroke::new(1.5, egui::Color32::from_rgb(38, 99, 173)),
+                        egui::StrokeKind::Inside,
+                    ),
+                },
+            );
         }
         let current_stamp = c
             .renderer
@@ -1810,14 +1807,13 @@ impl ApplicationHandler for App {
                     p.upgrade()
                         .is_some_and(|p| !p.close.load(Ordering::Acquire))
                 });
-            if !keep {
-                if let Some(core) = w.core.upgrade() {
-                    if let Ok(mut data) = core.lock() {
-                        let gpu = Arc::clone(&data.gpu);
-                        if let Ok(mut renderer) = gpu::lock(&gpu) {
-                            FigureAccess::new(&gpu, &mut data, &mut renderer).end_edit();
-                        }
-                    }
+            if !keep
+                && let Some(core) = w.core.upgrade()
+                && let Ok(mut data) = core.lock()
+            {
+                let gpu = Arc::clone(&data.gpu);
+                if let Ok(mut renderer) = gpu::lock(&gpu) {
+                    FigureAccess::new(&gpu, &mut data, &mut renderer).end_edit();
                 }
             }
             keep
@@ -1829,10 +1825,10 @@ impl ApplicationHandler for App {
                 if !std::mem::take(&mut w.editor.advanced_requested) {
                     return None;
                 }
-                if let Some(existing) = w.control.settings.lock().unwrap().as_ref() {
-                    if !existing.close.load(Ordering::Acquire) {
-                        return None;
-                    }
+                if let Some(existing) = w.control.settings.lock().unwrap().as_ref()
+                    && !existing.close.load(Ordering::Acquire)
+                {
+                    return None;
                 }
                 Some((w.core.upgrade()?, Arc::clone(&w.control)))
             })
@@ -1928,17 +1924,15 @@ impl ApplicationHandler for App {
                 button: MouseButton::Left,
                 ..
             }
-        ) {
-            if let Some(core) = w.core.upgrade() {
-                if let Ok(mut data) = core.lock() {
-                    let gpu = Arc::clone(&data.gpu);
-                    if let Ok(mut renderer) = gpu::lock(&gpu) {
-                        let mut c = FigureAccess::new(&gpu, &mut data, &mut renderer);
-                        c.end_edit();
-                        if w.cursor.1 > 58. * w.ctx.pixels_per_point() {
-                            c.begin_edit("Edit object");
-                        }
-                    }
+        ) && let Some(core) = w.core.upgrade()
+            && let Ok(mut data) = core.lock()
+        {
+            let gpu = Arc::clone(&data.gpu);
+            if let Ok(mut renderer) = gpu::lock(&gpu) {
+                let mut c = FigureAccess::new(&gpu, &mut data, &mut renderer);
+                c.end_edit();
+                if w.cursor.1 > 58. * w.ctx.pixels_per_point() {
+                    c.begin_edit("Edit object");
                 }
             }
         }

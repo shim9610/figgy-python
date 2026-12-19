@@ -129,7 +129,8 @@ impl FigureAccess<'_> {
         );
         let single_precision = arrays
             .iter()
-            .filter_map(|(field, array)| matches!(array, Array::F32(_)).then(|| field.clone()))
+            .filter(|(_, array)| matches!(array, Array::F32(_)))
+            .map(|(field, _)| field.clone())
             .collect::<Vec<_>>();
         if !single_precision.is_empty() {
             self.data

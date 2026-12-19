@@ -208,15 +208,13 @@ pub(super) fn validate_range_rows(
             .render_type
             .range_bars()
             .and_then(|bars| bars.progress.as_ref())
+            && let Some(rows) = count(&spec.x_column)
+            && count(&progress.column) != Some(rows)
         {
-            if let Some(rows) = count(&spec.x_column)
-                && count(&progress.column) != Some(rows)
-            {
-                return Err(invalid(format!(
-                    "series {} needs one progress value per bar ({} rows)",
-                    spec.series_id, rows
-                )));
-            }
+            return Err(invalid(format!(
+                "series {} needs one progress value per bar ({} rows)",
+                spec.series_id, rows
+            )));
         }
         let Some(links) = spec.render_type.range_links() else {
             continue;

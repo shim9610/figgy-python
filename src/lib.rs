@@ -832,23 +832,23 @@ fn positive_data_bounds(
             continue;
         }
         if s.is_dataless() {
-            if axis == "y" {
-                if let Some(levels) = s.render_type.energy_levels() {
-                    for energy in levels
-                        .levels
-                        .iter()
-                        .map(|v| v.energy)
-                        .chain(levels.limits.iter().map(|v| v.energy))
-                    {
-                        extent.union(&renderer::FitExtent::point(energy));
-                    }
+            if axis == "y"
+                && let Some(levels) = s.render_type.energy_levels()
+            {
+                for energy in levels
+                    .levels
+                    .iter()
+                    .map(|v| v.energy)
+                    .chain(levels.limits.iter().map(|v| v.energy))
+                {
+                    extent.union(&renderer::FitExtent::point(energy));
                 }
             }
-            if let Some(diagram) = s.render_type.feynman() {
-                if matches!(axis, "x" | "y") {
-                    for at in diagram.positions().map_err(invalid)? {
-                        extent.union(&renderer::FitExtent::point(at[usize::from(axis == "y")]));
-                    }
+            if let Some(diagram) = s.render_type.feynman()
+                && matches!(axis, "x" | "y")
+            {
+                for at in diagram.positions().map_err(invalid)? {
+                    extent.union(&renderer::FitExtent::point(at[usize::from(axis == "y")]));
                 }
             }
             continue;
@@ -995,13 +995,12 @@ fn validate_config(config: &Config) -> PyResult<()> {
 }
 
 fn validate_background(color: Option<Color>) -> PyResult<()> {
-    if let Some(c) = color {
-        if [c.r, c.g, c.b, c.a]
+    if let Some(c) = color
+        && [c.r, c.g, c.b, c.a]
             .iter()
             .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
-        {
-            return Err(invalid("background must be finite RGBA in 0..1"));
-        }
+    {
+        return Err(invalid("background must be finite RGBA in 0..1"));
     }
     Ok(())
 }
@@ -1143,7 +1142,7 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
                     let path = format!("{path}.{key}");
                     if key == "font_size"
                         && let Some(size) = value.as_f64()
-                        && !(size > 0.)
+                        && size <= 0.
                     {
                         return Err(invalid(format!("{path} must be greater than 0 pixels")));
                     }
@@ -2830,7 +2829,7 @@ fn theme_names() -> Vec<&'static str> {
 #[pyfunction]
 fn color_palettes_json() -> PyResult<String> {
     let palettes: std::collections::BTreeMap<_, _> = model::preset::ColorCycle::ALL
-        .into_iter()
+        .iter()
         .map(|palette| (palette.name(), palette.colors()))
         .collect();
     serde_json::to_string(&palettes).map_err(runtime)
