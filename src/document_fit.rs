@@ -2,6 +2,48 @@
 use super::*;
 use renderer::FitExtent;
 
+/// Bounds for one immutable pair of source columns, before axis transforms,
+/// offsets or padding. A change of primitive can make an isolated point visible.
+pub(super) struct XyBounds {
+    columns: [String; 2],
+    mode: renderer::GpuSeriesFitMode,
+    pub errors: [Option<renderer::data_config::ErrorRef>; 2],
+    pub bounds: [FitExtent; 2],
+}
+
+impl XyBounds {
+    pub fn new(spec: &SeriesConfig, bounds: [FitExtent; 2]) -> Option<Self> {
+        let renderer::DataRenderType::Xy(xy) = &spec.render_type else {
+            return None;
+        };
+        Some(Self {
+            columns: [spec.x_column.clone(), spec.y_column.clone()],
+            mode: renderer::GpuSeriesFitMode::from_render_type(&spec.render_type)?,
+            errors: xy
+                .errors
+                .as_ref()
+                .map_or([None, None], |e| [e.x.clone(), e.y.clone()]),
+            bounds,
+        })
+    }
+
+    pub fn same_pair(&self, spec: &SeriesConfig) -> bool {
+        self.columns[0] == spec.x_column && self.columns[1] == spec.y_column
+    }
+
+    pub fn matches(&self, spec: &SeriesConfig) -> bool {
+        let renderer::DataRenderType::Xy(xy) = &spec.render_type else {
+            return false;
+        };
+        self.same_pair(spec)
+            && Some(self.mode) == renderer::GpuSeriesFitMode::from_render_type(&spec.render_type)
+            && match &xy.errors {
+                None => self.errors == [None, None],
+                Some(e) => self.errors[0] == e.x && self.errors[1] == e.y,
+            }
+    }
+}
+
 /// Apply a series constructor's edits to shared axes before the renderer
 /// normalizes a follower panel from its owner. Both hosts use this path.
 pub(super) fn addition_config(json: &str, previous: &Config) -> PyResult<Config> {

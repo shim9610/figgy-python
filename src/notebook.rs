@@ -19,12 +19,6 @@ struct PairedExtents {
     segments: [AxisExtent; 2],
 }
 
-struct ErrorbarExtents {
-    columns: [String; 2],
-    errors: [Option<renderer::data_config::ErrorRef>; 2],
-    bounds: [AxisExtent; 2],
-}
-
 #[pyclass(module = "figgyplot._native")]
 pub struct NotebookFigure {
     identity: Option<Value>,
@@ -38,7 +32,7 @@ pub struct NotebookFigure {
     history: edit_history::History,
     fit_extents: HashMap<String, [renderer::FitExtent; 2]>,
     paired_extents: HashMap<String, HashMap<String, PairedExtents>>,
-    errorbar_extents: HashMap<String, ErrorbarExtents>,
+    errorbar_extents: HashMap<String, document_fit::XyBounds>,
 }
 #[pymethods]
 impl NotebookFigure {
@@ -512,21 +506,10 @@ impl NotebookFigure {
         y: Option<ExtentInput>,
     ) -> PyResult<()> {
         let series: SeriesConfig = parse(spec)?;
-        let renderer::DataRenderType::Xy(renderer::XySeries {
-            errors: Some(errors),
-            ..
-        }) = series.render_type
-        else {
-            return Err(invalid("expected a series with error bars"));
-        };
-        self.errorbar_extents.insert(
-            series.series_id,
-            ErrorbarExtents {
-                columns: [series.x_column, series.y_column],
-                errors: [errors.x, errors.y],
-                bounds: [fit_extent(x)?, fit_extent(y)?],
-            },
-        );
+        let bounds = document_fit::XyBounds::new(&series, [fit_extent(x)?, fit_extent(y)?])
+            .filter(|entry| entry.errors != [None, None])
+            .ok_or_else(|| invalid("expected a series with error bars"))?;
+        self.errorbar_extents.insert(series.series_id, bounds);
         Ok(())
     }
     fn log_bounds(&self, axis: &str) -> PyResult<(f64, f64)> {
@@ -826,9 +809,11 @@ impl NotebookFigure {
         let Some(errors) = &style.errors else {
             return points;
         };
-        let Some(cached) = self.errorbar_extents.get(&spec.series_id).filter(|cached| {
-            cached.columns[0] == spec.x_column && cached.columns[1] == spec.y_column
-        }) else {
+        let Some(cached) = self
+            .errorbar_extents
+            .get(&spec.series_id)
+            .filter(|cached| cached.same_pair(spec))
+        else {
             return points;
         };
         let actual = [&errors.x, &errors.y];

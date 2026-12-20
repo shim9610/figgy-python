@@ -294,6 +294,7 @@ struct FigureCore {
     hitmap: HitMap,
     elements: Vec<(String, HitId)>,
     columns: HashMap<String, ColumnMetadata>,
+    xy_bounds: HashMap<String, document_fit::XyBounds>,
     single_precision: HashMap<String, Vec<String>>,
     revision: u64,
     history: edit_history::History,
@@ -1293,6 +1294,7 @@ impl FigureCore {
                 hitmap,
                 elements,
                 columns: HashMap::new(),
+                xy_bounds: HashMap::new(),
                 single_precision: HashMap::new(),
                 revision: 0,
                 history: Default::default(),
@@ -1375,6 +1377,8 @@ impl FigureAccess<'_> {
         gpu::remove_resource(self.renderer, &gpu::column_id(self.data.figure_id, id))
             .map_err(runtime)?;
         self.data.columns.remove(id);
+        // Removed names may be reused by a retry with different data.
+        self.data.xy_bounds.clear();
         self.data.single_precision.remove(id);
         Ok(())
     }
@@ -1691,7 +1695,7 @@ impl FigureAccess<'_> {
                 .cloned()
                 .collect();
             if !xy.is_empty() {
-                let bounds = Self::drawn_fit_extents(self.renderer, self.data, &xy)?;
+                let bounds = self.drawn_fit_extents(Some(&xy))?;
                 for (spec, range) in xy.into_iter().zip(bounds) {
                     if let Some(range) = range {
                         geometry.insert(spec.series_id, range[usize::from(axis == "y")]);
@@ -1808,17 +1812,25 @@ impl FigureAccess<'_> {
         self.fit_domain(py, padding, false, true)
     }
     fn drawn_fit_extents(
-        renderer: &mut Renderer,
-        data: &FigureCore,
-        specs: &[SeriesConfig],
+        &mut self,
+        subset: Option<&[SeriesConfig]>,
     ) -> PyResult<Vec<Option<[renderer::FitExtent; 2]>>> {
         use renderer::FitExtent;
-        let mut jobs = Vec::with_capacity(specs.len());
+        let data = &mut *self.data;
+        let specs = subset.unwrap_or(&data.series);
+        let renderer = &mut *self.renderer;
+        let mut result = vec![None; specs.len()];
+        let mut jobs = Vec::new();
         let mut started = None;
         let mut engine_ready = false;
-        for spec in specs {
+        for (i, spec) in specs.iter().enumerate() {
             if !data.needs_fit_reduction(spec) {
-                jobs.push(None);
+                continue;
+            }
+            if let Some(cached) = data.xy_bounds.get(&spec.series_id)
+                && cached.matches(spec)
+            {
+                result[i] = Some(cached.bounds);
                 continue;
             }
             if !engine_ready {
@@ -1827,35 +1839,36 @@ impl FigureAccess<'_> {
                 engine_ready = true;
             }
             let scoped = gpu::series(data.figure_id, std::slice::from_ref(spec));
-            jobs.push(
-                renderer
-                    .begin_series_fit_extent(&scoped[0])
-                    .map_err(runtime)?,
-            );
+            if let Some(job) = renderer
+                .begin_series_fit_extent(&scoped[0])
+                .map_err(runtime)?
+            {
+                jobs.push((i, job));
+            }
         }
-        if jobs.iter().any(Option::is_some) {
+        if !jobs.is_empty() {
             renderer.wait_idle().map_err(runtime)?;
             data.host_work.finish("native_fit_reduction", started);
         }
-        jobs.into_iter()
-            .map(|job| {
-                let Some(job) = job else {
-                    return Ok(None);
-                };
-                let bounds = pollster::block_on(job.resolve()).map_err(runtime)?;
-                Ok(Some(bounds.map_or([FitExtent::EMPTY; 2], |e| {
-                    [e.x, e.y].map(|axis| FitExtent {
-                        min: axis.min,
-                        max: axis.max,
-                        min_positive: axis.min_positive,
-                    })
-                })))
-            })
-            .collect()
+        for (i, job) in jobs {
+            let extent = pollster::block_on(job.resolve()).map_err(runtime)?;
+            let bounds = extent.map_or([FitExtent::EMPTY; 2], |e| {
+                [e.x, e.y].map(|axis| FitExtent {
+                    min: axis.min,
+                    max: axis.max,
+                    min_positive: axis.min_positive,
+                })
+            });
+            if let Some(cached) = document_fit::XyBounds::new(&specs[i], bounds) {
+                data.xy_bounds.insert(specs[i].series_id.clone(), cached);
+            }
+            result[i] = Some(bounds);
+        }
+        Ok(result)
     }
     fn fitted_series_extents(&mut self) -> PyResult<Vec<[renderer::FitExtent; 2]>> {
+        let drawn = self.drawn_fit_extents(None)?;
         let specs = &self.data.series;
-        let drawn = Self::drawn_fit_extents(self.renderer, self.data, specs)?;
         let mut extents = Vec::with_capacity(specs.len());
         for (spec, bounds) in specs.iter().zip(drawn) {
             let mut bounds = match bounds {

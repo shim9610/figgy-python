@@ -103,7 +103,7 @@ def test_noncontiguous_input_and_png_scale(plot):
 def test_heatmap_orientation_and_series_selection(plot):
     fig, ax = plot
     ax.imshow(np.array([[0., 0., 0.], [1., 1., 1.]]), origin="lower", id="image")
-    image = fig.render_rgba()
+    fig.render_rgba()
     cfg = fig.get_settings()["config"]
     assert cfg["colorbar"]["axis"]["min"] == 0
     assert cfg["left_y"]["inverted"] is False
@@ -353,6 +353,45 @@ def test_complete_xy_fits_reuse_column_statistics_but_errors_and_gaps_reduce(mon
         fig.axes[0].plot([0, 1, 2, 3], [1, 2, np.nan, 500])
         assert fig.info["host_work"]["native_fit_reduction"]["count"] == 1
         assert fig.axes[0].get_ylim()[1] < 3
+
+
+def test_native_error_bounds_survive_style_range_and_unrelated_series_edits(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        error = ax.errorbar([1, 2, 3], [2, 5, 10], yerr=[[1, 7, 1], [0, 2, 10]])
+        error.set_errorbar_style(color="C2", width=2, capsize=1, capthick=1)
+        ax.set_ylim(-100, 100)
+        fig.fit(padding=0)
+        assert ax.get_ylim() == pytest.approx([-2, 20])
+        ax.plot([2., 4.], [1., 4.])
+        fig.fit(padding=0.1)
+        assert ax.get_xlim() == pytest.approx([0.7, 4.3])
+        assert ax.get_ylim() == pytest.approx([-4.2, 22.2])
+        ax.set_yscale("log")
+        assert ax.get_ylim() == pytest.approx([1, 20])
+        assert fig.info["host_work"]["native_fit_reduction"]["count"] == 1
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_adding_markers_invalidates_segment_bounds_for_isolated_points(backend, monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        line, = ax.plot([0, 1, 2, 3], [1, 2, np.nan, 500])
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        fig.fit(padding=0)
+        assert ax.get_ylim() == pytest.approx([1, 2])
+        original = fig.get_settings()
+        line.set_marker("o")
+        fig.fit(padding=0)
+        assert ax.get_ylim() == pytest.approx([1, 500])
+        fig.apply_settings(original)
+        fig.fit(padding=0)
+        assert ax.get_ylim() == pytest.approx([1, 2])
+        if backend == "native":
+            assert fig.info["host_work"]["native_fit_reduction"]["count"] == 3
 
 
 def test_off_canvas_pick_clears_selection_without_preparing_an_edited_chart(monkeypatch):
