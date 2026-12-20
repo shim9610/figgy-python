@@ -659,8 +659,6 @@ class Session:
                     empty_membership(bootstrap['config'])
                     fig.apply_settings(bootstrap)
                 if not family and settings['series']:
-                    if fig.backend=='webgpu':
-                        for spec in settings['series']:fig._native.cache_series_extents(json.dumps(spec))
                     fig._native.add_series_batch(json.dumps(settings['series']),json.dumps(settings['config']))
                 fig.apply_settings(settings)
                 if persistent(fig.get_settings())!=persistent(settings):

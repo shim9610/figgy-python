@@ -166,31 +166,20 @@ class NotebookData:
                 spec["series_id"],
                 *[(a, b, a if a > 0 else (b if b > 0 else None)) for a, b in bounds],
             )
-        if (
-            "Vector" in spec["render_type"]
-            and "Data" in style["style"]["scale"]
-            and "Points" in style["components"]
-        ):
-            x, y = self._array(spec["x_column"]), self._array(spec["y_column"])
-            u, v = (self._array(style["components"]["Points"][key]) for key in ("u", "v"))
-            factor = style["style"]["scale"]["Data"]["factor"]
-            pivot = style["style"].get("pivot", "Tail")
-            start, end = {"Tail": (0, 1), "Middle": (-0.5, 0.5), "Tip": (-1, 0)}[pivot]
-            valid = np.isfinite(x) & np.isfinite(y) & np.isfinite(u) & np.isfinite(v)
-            extents = []
+        if kind == "Vector" and "Points" in style["components"]:
+            self.model._cache_vectors(self.columns, spec_json)
 
-            def endpoint(origin, component, offset):
-                if offset == 0:
-                    return _finite_extent(origin, valid)
-                delta = np.multiply(component, offset * factor, dtype=np.float64)
-                np.add(delta, origin, out=delta)
-                return _finite_extent(delta, valid)
+    def _refresh_vectors(self):
+        if self.columns:
+            self.model._cache_vectors(self.columns)
 
-            for origin, component in ((x, u), (y, v)):
-                extents.append(_combined_extent(
-                    endpoint(origin, component, offset) for offset in (start, end)
-                ))
-            self.model.cache_fit_extent(spec["series_id"], *extents)
+    def fit(self, padding):
+        self._refresh_vectors()
+        return self.model.fit(padding)
+
+    def fit_active(self, padding):
+        self._refresh_vectors()
+        return self.model.fit_active(padding)
 
     def _error_extent(self, values, valid, ref, center):
         if ref is None:
@@ -212,6 +201,7 @@ class NotebookData:
         ])
 
     def add_series_fitted(self, spec_json, config=None, bounds=None):
+        self._refresh_vectors()
         self.cache_series_extents(spec_json)
         return self.model.add_series_fitted(spec_json, config, bounds)
 
@@ -222,6 +212,7 @@ class NotebookData:
         return values
 
     def add_series_batch(self, spec_json, config_json, *, identity=None, category_columns=None):
+        self._refresh_vectors()
         specs = json.loads(spec_json)
         config = json.loads(config_json)
 

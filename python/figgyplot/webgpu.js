@@ -1318,12 +1318,51 @@ export function render({model,el}) {
     }while(controls!==controlQueue);
     if(rendererFitError&&rendererFitError.request===model.get('renderer_fit_request').id)throw Error(rendererFitError.error);
   }
+  async function fitUploadedVectors({layers,factors},padding){
+    const original=chart.activeLayer();
+    const fit=async()=>{
+      for(const layer of layers){chart.setActiveLayer(layer);await chart.autoFitAll(padding);}
+      chart.setActiveLayer(original);
+    };
+    if(!factors.length){await fit();return;}
+    // #712. Only the fit query sees signed, tail-anchored arrows. A
+    // centred arrow needs two half-lengths referencing the same columns.
+    const before=chart.getConfigJson(),saved=chart.getSeriesJson();
+    const config=JSON.parse(before),series=JSON.parse(saved);
+    const byId=new Map(series.map(s=>[s.series_id,s]));
+    const owners=cfg=>[...(cfg.subplots??[]),...(cfg.overlays??[]),
+      ...(cfg.subplots??[]).flatMap(panel=>panel.config.overlays??[])];
+    const extra=new Set();
+    for(const [id,scale,reverse] of factors){
+      const item=byId.get(id),style=item.render_type.Vector.style;
+      style.pivot='Tail';style.scale.Data.factor=scale;
+      if(reverse==null)continue;
+      const other=clone(item);
+      let name='__figgy_fit_'+series.length;
+      while(byId.has(name))name+='_';
+      other.series_id=name;delete other.label;
+      other.render_type.Vector.style.scale.Data.factor=reverse;
+      for(const owner of owners(config))if(owner.series?.includes(id))owner.series.push(name);
+      series.push(other);extra.add(name);
+    }
+    let result=before;
+    try{
+      chart.set_host_state(JSON.stringify(config),JSON.stringify(series));
+      await fit();
+      const fitted=JSON.parse(chart.getConfigJson());
+      for(const owner of owners(fitted))if(owner.series)owner.series=owner.series.filter(id=>!extra.has(id));
+      result=JSON.stringify(fitted);
+    }finally{
+      chart.set_host_state(result,saved);
+    }
+  }
   function scheduleRendererFit(){
     const request=model.get('renderer_fit_request'),base=model.get('state').revision;
     const key=`${request.id}:${base}`;
     if(!request.id||scheduledRendererFit===key)return;
     const fitDiagrams=request.revision===base&&request.diagram_layers.length;
-    if(!fitDiagrams&&!request.radius_panels.length)return;
+    const vectors=request.revision===base&&request.vector_fit;
+    if(!fitDiagrams&&!vectors&&!request.radius_panels.length)return;
     scheduledRendererFit=key;
     const stillCurrent=()=>request.id===model.get('renderer_fit_request').id&&base===model.get('state').revision;
     const operation=controlQueue.then(async()=>{
@@ -1333,6 +1372,7 @@ export function render({model,el}) {
         const before=chart.getConfigJson();
         const cells=local.identity.panels.flatMap((panel,index)=>request.radius_panels.includes(panel.id)?[index]:[]);
         try{
+          if(vectors)await fitUploadedVectors(vectors,request.diagram_padding);
           if(fitDiagrams)chart.fit_host_feynman(JSON.stringify(request.diagram_layers),request.diagram_padding);
           if(cells.length&&needsRadiusLabels())await chart.fit_host_radial_labels(JSON.stringify(cells));
         }catch(error){chart.setConfigJson(before);throw error;}
@@ -1353,7 +1393,7 @@ export function render({model,el}) {
         const body=Object.values(s.render_type)[0];
         return body.line||body.scatter;
       });
-    if(!kind&&(cartesianXY||config.subplots?.length||config.overlays?.length||local.series.some(s=>s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
+    if(!kind&&(cartesianXY||config.subplots?.length||config.overlays?.length||local.series.some(s=>s.render_type.Vector||s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
       replayEdit('fit');return;
     }
     enqueue(async()=>{if(kind){const s=snapshot();s[kind].decorations.data_area=null;if(kind==='boxplot'||kind==='radar')s[kind].value_range=null;install(s);}

@@ -267,9 +267,25 @@ field.set_field_fill(mode="bands", shading="interpolated", alpha=0.7)
 
 Contour labels use explicit data positions/tangents; an empty positions list
 restores automatic placement. `set_labels(None)` removes the optional label
-configuration. Vector scaling has Figgy semantics: `units="data"` multiplies
-components in data units, while `units="pixels"` specifies logical pixels per
-component unit. It is not Matplotlib's reciprocal `quiver(scale=...)` convention.
+configuration.
+
+For point vectors, `units="data"` multiplies each component by `scale`.
+The anchor can be the arrow's tail, middle or tip. `fit()` includes both
+ends in data units. Pixel-scaled vectors and grid vectors fit their anchors.
+After Jupyter releases the transfer buffers, a scale or pivot edit can
+require a fit on the browser GPU. Await synchronization before reading
+limits or saving the edited settings.
+
+```python
+arrows = ax.quiver(x, y, u, v, units="data")
+arrows.vectors.set(pivot="middle", scale=0.5)
+ax.fit(padding=0.05)
+await fig.sync()  # In a displayed Jupyter widget
+```
+
+`units="pixels"` uses logical pixels per component unit. Both scales are
+multipliers. Matplotlib's `quiver(scale=...)` uses a reciprocal convention.
+
 Polar projection uses `ax.set_polar_options(unit="radians", zero=90,
 clockwise=True, interpolation="arc", pieces=8)`; zero/label angles are degrees,
 sector endpoints use the selected unit. Unsupported polar plot combinations

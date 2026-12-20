@@ -815,3 +815,54 @@ def test_flat_stem_and_trisurf_use_their_own_panel_projection(backend):
         assert not fig.get_settings()["config"]["subplots"][0]["config"].get("view_3d")
         if backend == "native":
             assert fig.to_png().startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_point_vector_fit_follows_live_scale_pivot_and_units(backend, monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        q = ax.quiver(
+            np.array([0, 1], dtype=np.float32), [0., 1.],
+            [1., 1.], np.array([2, 2], dtype=np.float32), units="pixels", id="v",
+        )
+
+        def check(bounds):
+            before = fig.get_settings()["series"]
+            fig.fit(padding=0)
+            assert (*ax.get_xlim(), *ax.get_ylim()) == pytest.approx(bounds)
+            assert fig.get_settings()["series"] == before
+
+        check((0, 1, 0, 1))
+        q.vectors.set(units="data", scale=3)
+        check((0, 4, 0, 7))
+        q.vectors.set(pivot="middle")
+        check((-1.5, 2.5, -3, 4))
+        q.vectors.set(pivot="tip")
+        check((-3, 1, -6, 1))
+        q.vectors.set(color="C1", linewidth=1.5)
+        check((-3, 1, -6, 1))
+        q.vectors.set(scale=-3)
+        ax.plot([0, 1], [0, 1])
+        assert ax.get_ylim()[1] >= 7
+        check((0, 4, 0, 7))
+        if backend == "webgpu":
+            fig._native.acknowledged()
+            assert not fig._native.columns
+            check((0, 4, 0, 7))
+        else:
+            assert fig.info["host_work"]["native_fit_reduction"]["count"] == 4
+        q.vectors.set(units="pixels")
+        check((0, 1, 0, 1))
+        assert fig._renderer_fit_request is None
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_missing_vector_component_keeps_its_finite_anchor(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.quiver([1., 20., 3.], [1., 2., 30.], [3., np.nan, 100.], [1., 100., np.nan], units="data")
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        fig.fit(padding=0)
+        assert (*ax.get_xlim(), *ax.get_ylim()) == pytest.approx((1, 20, 1, 30))

@@ -44,6 +44,73 @@ impl XyBounds {
     }
 }
 
+/// Offsets from each anchor, in data units. The 0.19.8 fit kernel
+/// measures origin + factor * component, ignoring the drawn pivot
+/// (shim9610/figgy#712). Use tail-anchored copies only for fit queries.
+/// Source columns, drawing, selection, and the saved document stay intact.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct VectorFactors(pub f64, pub Option<f64>);
+
+impl VectorFactors {
+    pub fn for_series(spec: &SeriesConfig) -> Option<Self> {
+        use renderer::data_config::{VectorComponents, VectorPivot, VectorScale};
+        let renderer::DataRenderType::Vector(vector) = &spec.render_type else {
+            return None;
+        };
+        let (VectorComponents::Points { .. }, VectorScale::Data { factor }) =
+            (&vector.components, &vector.style.scale)
+        else {
+            return None;
+        };
+        Some(match vector.style.pivot {
+            VectorPivot::Tail => Self(*factor, None),
+            VectorPivot::Middle => Self(factor * 0.5, Some(factor * -0.5)),
+            VectorPivot::Tip => Self(-factor, None),
+        })
+    }
+
+    pub fn project(self, spec: &mut SeriesConfig) -> Option<SeriesConfig> {
+        use renderer::data_config::{VectorPivot, VectorScale};
+        let renderer::DataRenderType::Vector(vector) = &mut spec.render_type else {
+            return None;
+        };
+        vector.style.pivot = VectorPivot::Tail;
+        vector.style.scale = VectorScale::Data { factor: self.0 };
+        let factor = self.1?;
+        let mut other = spec.clone();
+        if let renderer::DataRenderType::Vector(vector) = &mut other.render_type {
+            vector.style.scale = VectorScale::Data { factor };
+        }
+        Some(other)
+    }
+}
+
+/// Each series owns immutable input columns. Only one reduction is retained,
+/// so changing the scale repeatedly does not grow the cache.
+pub(super) enum DrawnBounds {
+    Xy(XyBounds),
+    Vector(VectorFactors, [FitExtent; 2]),
+}
+
+impl DrawnBounds {
+    pub fn new(spec: &SeriesConfig, bounds: [FitExtent; 2]) -> Option<Self> {
+        if let Some(factors) = VectorFactors::for_series(spec) {
+            return Some(Self::Vector(factors, bounds));
+        }
+        XyBounds::new(spec, bounds).map(Self::Xy)
+    }
+
+    pub fn get(&self, spec: &SeriesConfig) -> Option<[FitExtent; 2]> {
+        match self {
+            Self::Xy(xy) if xy.matches(spec) => Some(xy.bounds),
+            Self::Vector(factors, bounds) if Some(*factors) == VectorFactors::for_series(spec) => {
+                Some(*bounds)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Apply a series constructor's edits to shared axes before the renderer
 /// normalizes a follower panel from its owner. Both hosts use this path.
 pub(super) fn addition_config(json: &str, previous: &Config) -> PyResult<Config> {
@@ -178,14 +245,10 @@ pub(super) fn include_energy_levels(
     }
 }
 
-pub(super) fn fit(
-    config: &Config,
-    series: &[SeriesConfig],
-    extents: &[[FitExtent; 2]],
-    padding: f64,
-    active_only: bool,
-) -> Config {
-    let mut result = Chart::new(config.clone());
+pub(super) fn layers(config: &Config, active_only: bool) -> Vec<renderer::LayerRef> {
+    if active_only {
+        return vec![config.active_layer()];
+    }
     let mut layers = vec![renderer::LayerRef::Base];
     layers.extend((0..config.overlays.len()).map(renderer::LayerRef::Overlay));
     for (i, subplot) in config.subplots.iter().enumerate() {
@@ -194,10 +257,18 @@ pub(super) fn fit(
             (0..subplot.config.overlays.len()).map(|o| renderer::LayerRef::SubplotOverlay(i, o)),
         );
     }
-    for layer in layers {
-        if active_only && layer != config.active_layer() {
-            continue;
-        }
+    layers
+}
+
+pub(super) fn fit(
+    config: &Config,
+    series: &[SeriesConfig],
+    extents: &[[FitExtent; 2]],
+    padding: f64,
+    active_only: bool,
+) -> Config {
+    let mut result = Chart::new(config.clone());
+    for layer in layers(config, active_only) {
         let mut x = FitExtent::EMPTY;
         let mut y = FitExtent::EMPTY;
         for (spec, extent) in series.iter().zip(extents) {

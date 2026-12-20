@@ -1002,6 +1002,54 @@ def test_cartesian_hosts_share_ticks_and_selected_character_formatting(tmp_path)
         execute("copy=fig.to_code(); other,bx=figgy.subplots(backend='webgpu'); bx.plot([0,1,2],[2,1,2],id='signal'); exec(copy,{'fig':other}); assert other.get_settings()['config']['chart_title']['text']['segments']==fig.get_settings()['config']['chart_title']['text']['segments']; other.close()")
 
 
+@pytest.mark.skipif(NEEDS_UI, reason="requires X11 input tools and FIGGY_TEST_JUPYTER=1")
+def test_vector_fit_after_notebook_transfer_uses_resident_columns(tmp_path):
+    source = """import json
+import figgyplot as fg
+fig, (left, ax) = fg.subplots(1, 2, figsize=(9, 4), backend='webgpu')
+left.plot([100, 200], [300, 400], id='trace')
+q = ax.quiver([0., 1.], [0., 1.], [1., 1.], [2., 2.], units='data', id='arrows')
+left.activate()
+display(fig.widget())"""
+    with notebook(tmp_path / "vectors", source) as (page, execute):
+        execute("await fig.sync(); assert not fig._native.columns")
+
+        def check(expected):
+            state = json.loads(execute(
+                "await fig.sync(); assert not fig._native.columns; "
+                "assert fig._renderer_fit_request is None; print(json.dumps(fig.get_settings()))"
+            ))
+            browser = page.evaluate(ROOT + ".snapshot()")
+            assert browser["series"] == state["series"]
+            assert [s["series_id"] for s in state["series"]] == ["trace", "arrows"]
+            for doc in (state, browser):
+                panel = doc["config"]["subplots"][0]
+                assert panel["series"] == ["arrows"]
+                limits = tuple(
+                    panel["config"][axis][key]
+                    for axis in ("bottom_x", "left_y") for key in ("min", "max")
+                )
+                assert limits == pytest.approx(expected)
+
+        execute("q.vectors.set(scale=3); fig.fit(padding=0)")
+        check((0, 4, 0, 7))
+        execute("assert fig.get_settings()['config'].get('active_layer', 'Base') == 'Base'")
+        execute("q.vectors.set(pivot='middle'); ax.fit(padding=0)")
+        check((-1.5, 2.5, -3, 4))
+        execute("fig.undo()")
+        check((0, 4, 0, 7))
+        execute("fig.redo()")
+        check((-1.5, 2.5, -3, 4))
+        execute("q.vectors.set(pivot='tip'); ax.fit(padding=0)")
+        check((-3, 1, -6, 1))
+        execute("assert left.get_xlim() == (100., 200.) and left.get_ylim() == (300., 400.)")
+        execute("q.vectors.set(units='pixels'); ax.fit(padding=0)")
+        check((0, 1, 0, 1))
+        execute("q.vectors.set(units='data', pivot='middle'); await fig.sync()")
+        click_button(page, "[data-fit]")
+        check((-1.7, 2.7, -3.35, 4.35))
+
+
 @pytest.mark.skipif(NEEDS_UI, reason='requires X11 input tools and FIGGY_TEST_JUPYTER=1')
 @pytest.mark.parametrize('family', ['nearest', 'bilinear', 'contour', 'contourf', 'matrix_overlay'])
 def test_matrix_fit_is_tight_in_both_hosts(tmp_path, family):

@@ -1120,8 +1120,11 @@ class Figure(FigureMethods):
                 layer = _document.target_layer(state, owner, overlay)
                 if (panel_id is None or layer == state["config"].get("active_layer", "Base")) and layer not in diagram_layers:
                     diagram_layers.append(layer)
-        if radius_panels or diagram_layers:
-            pending = self._renderer_fit_request
+        vectors = None
+        if diagram_padding is not None:
+            vectors = self._native._vector_fit_request(panel_id is not None)
+        pending = self._renderer_fit_request
+        if radius_panels or diagram_layers or vectors:
             if pending is not None:
                 radius_panels.update(pending["radius_panels"])
             self._renderer_fit_serial += 1
@@ -1131,8 +1134,13 @@ class Figure(FigureMethods):
                 "revision": self.revision,
                 "radius_panels": [owner for owner in panels if owner in radius_panels],
                 "diagram_layers": diagram_layers,
+                "vector_fit": json.loads(vectors) if vectors else None,
                 "diagram_padding": diagram_padding,
             })
+        elif pending and pending.get("vector_fit") and not pending["radius_panels"]:
+            # A newer synchronous fit (for example, back to pixel units)
+            # supersedes the pending reduction of a different vector scale.
+            self._set_renderer_fit_request(None)
 
     def configure(self, *, config=None, series=None, identity=None, reset=False):
         """Apply advanced layout/style patches to existing plotted data.

@@ -1,5 +1,6 @@
 //! GPU-free document model for a browser-owned resident renderer.
 use super::*;
+use pyo3::types::PyDict;
 
 type AxisExtent = renderer::FitExtent;
 type ExtentInput = (f64, f64, Option<f64>);
@@ -19,6 +20,99 @@ struct PairedExtents {
     segments: [AxisExtent; 2],
 }
 
+/// Borrow the transfer snapshots during reduction. Only axis bounds and
+/// their scale key survive acknowledgement by the browser.
+struct VectorExtents {
+    anchors: [AxisExtent; 2],
+    tips: Option<(document_fit::VectorFactors, [AxisExtent; 2])>,
+}
+
+impl VectorExtents {
+    fn current(&self, series: &SeriesConfig) -> Option<[AxisExtent; 2]> {
+        let Some(factors) = document_fit::VectorFactors::for_series(series) else {
+            return Some(self.anchors);
+        };
+        self.tips
+            .filter(|(key, _)| *key == factors)
+            .map(|(_, value)| value)
+    }
+
+    fn reduce(series: &SeriesConfig, snapshots: &Bound<'_, PyDict>) -> PyResult<Self> {
+        use renderer::data_config::{VectorComponents, VectorSeries};
+        let renderer::DataRenderType::Vector(VectorSeries {
+            components: VectorComponents::Points { u, v, .. },
+            ..
+        }) = &series.render_type
+        else {
+            return Err(invalid("expected a point vector series"));
+        };
+        let read = |name: &str| -> PyResult<_> {
+            let (dtype, values): (String, Bound<'_, PyBytes>) = snapshots
+                .get_item(name)?
+                .ok_or_else(|| invalid(format!("missing point vector column {name}")))?
+                .extract()?;
+            let stride = match dtype.as_str() {
+                "float32" => 4,
+                "float64" => 8,
+                _ => return Err(invalid("expected f32/f64 point vectors")),
+            };
+            Ok((values, stride))
+        };
+        let columns = [
+            read(&series.x_column)?,
+            read(&series.y_column)?,
+            read(u)?,
+            read(v)?,
+        ];
+        let mut samples = columns
+            .each_ref()
+            .map(|(values, stride)| values.as_bytes().chunks_exact(*stride).map(read_float));
+        let rows = samples[0].len();
+        if !samples.iter().all(|it| it.len() == rows) {
+            return Err(invalid("point vectors require equal x/y/u/v lengths"));
+        }
+        let mut anchors = [AxisExtent::EMPTY; 2];
+        let factors = document_fit::VectorFactors::for_series(series);
+        let mut tips = [AxisExtent::EMPTY; 2];
+        for _ in 0..rows {
+            let [x, y, u, v] = samples.each_mut().map(|it| it.next().unwrap());
+            if !x.is_finite() || !y.is_finite() {
+                continue;
+            }
+            anchors[0].union(&AxisExtent::point(x));
+            anchors[1].union(&AxisExtent::point(y));
+            // A missing component hides the arrow but leaves its anchor.
+            if let Some(factors) = factors
+                && u.is_finite()
+                && v.is_finite()
+            {
+                for scale in [Some(factors.0), factors.1].into_iter().flatten() {
+                    let (tx, ty) = (x + scale * u, y + scale * v);
+                    if tx.is_finite() && ty.is_finite() {
+                        tips[0].union(&AxisExtent::point(tx));
+                        tips[1].union(&AxisExtent::point(ty));
+                    }
+                }
+            }
+        }
+        for (axis, point) in tips.iter_mut().zip(anchors) {
+            axis.union(&point);
+        }
+        Ok(Self {
+            anchors,
+            tips: factors.map(|key| (key, tips)),
+        })
+    }
+}
+
+fn read_float(bytes: &[u8]) -> f64 {
+    if bytes.len() == 4 {
+        f32::from_le_bytes(bytes.try_into().unwrap()) as f64
+    } else {
+        f64::from_le_bytes(bytes.try_into().unwrap())
+    }
+}
+
 #[pyclass(module = "figgyplot._native")]
 pub struct NotebookFigure {
     identity: Option<Value>,
@@ -33,6 +127,7 @@ pub struct NotebookFigure {
     fit_extents: HashMap<String, [renderer::FitExtent; 2]>,
     paired_extents: HashMap<String, HashMap<String, PairedExtents>>,
     sources: identity::SeriesSources,
+    vector_extents: HashMap<String, VectorExtents>,
     errorbar_extents: HashMap<String, document_fit::XyBounds>,
 }
 #[pymethods]
@@ -65,6 +160,7 @@ impl NotebookFigure {
             fit_extents: HashMap::new(),
             paired_extents: HashMap::new(),
             sources: Default::default(),
+            vector_extents: HashMap::new(),
             errorbar_extents: HashMap::new(),
         })
     }
@@ -159,10 +255,14 @@ impl NotebookFigure {
         // A failed batch can leave precomputed bounds even if formatting
         // failed before add_series_batch. The caller rolls back its columns.
         // Only accepted series can still own a bound after that rollback.
-        if !self.fit_extents.is_empty() || !self.errorbar_extents.is_empty() {
+        if !self.fit_extents.is_empty()
+            || !self.errorbar_extents.is_empty()
+            || !self.vector_extents.is_empty()
+        {
             let live: std::collections::HashSet<_> =
                 self.series.iter().map(|spec| &spec.series_id).collect();
             self.fit_extents.retain(|id, _| live.contains(id));
+            self.vector_extents.retain(|id, _| live.contains(id));
             self.errorbar_extents.retain(|id, _| live.contains(id));
         }
     }
@@ -260,6 +360,7 @@ impl NotebookFigure {
                 && !old_series.iter().any(|s| s.series_id == spec.series_id)
             {
                 self.fit_extents.remove(&spec.series_id);
+                self.vector_extents.remove(&spec.series_id);
                 self.errorbar_extents.remove(&spec.series_id);
             }
             self.chart = Chart::new(old_config);
@@ -462,6 +563,76 @@ impl NotebookFigure {
     fn mark_edit_baseline(&mut self) -> PyResult<()> {
         let state = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
         self.history.mark_baseline(state)
+    }
+    #[pyo3(signature=(snapshots, spec=None))]
+    fn _cache_vectors(
+        &mut self,
+        snapshots: &Bound<'_, PyDict>,
+        spec: Option<&str>,
+    ) -> PyResult<()> {
+        if let Some(json) = spec {
+            let series: SeriesConfig = parse(json)?;
+            if self.series.iter().any(|s| s.series_id == series.series_id) {
+                return Err(invalid("series IDs must be unique"));
+            }
+            let extents = VectorExtents::reduce(&series, snapshots)?;
+            self.vector_extents.insert(series.series_id, extents);
+        } else if !self.vector_extents.is_empty() {
+            for series in &self.series {
+                if let Some(bounds) = self.vector_extents.get_mut(&series.series_id)
+                    && bounds.current(series).is_none()
+                {
+                    *bounds = VectorExtents::reduce(series, snapshots)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn _vector_fit_request(&self, active_only: bool) -> PyResult<Option<String>> {
+        // A factor changed after the last transfer. Only the browser owns
+        // the data now. Query each affected owner, including linked axes.
+        if self.vector_extents.is_empty() {
+            return Ok(None);
+        }
+        let pending: Vec<_> = self
+            .series
+            .iter()
+            .filter(|s| {
+                self.vector_extents
+                    .get(&s.series_id)
+                    .is_some_and(|v| v.current(s).is_none())
+            })
+            .collect();
+        if pending.is_empty() {
+            return Ok(None);
+        }
+        let config = self.chart.config();
+        let layers: Vec<_> = document_fit::layers(config, active_only)
+            .into_iter()
+            .filter(|layer| {
+                pending
+                    .iter()
+                    .any(|s| config.series_fit_roles(*layer, &s.series_id) != (false, false))
+            })
+            .collect();
+        if layers.is_empty() {
+            return Ok(None);
+        }
+        let mut overrides = Vec::new();
+        for s in &self.series {
+            if let Some(key) = document_fit::VectorFactors::for_series(s)
+                && let renderer::DataRenderType::Vector(v) = &s.render_type
+                && v.style.pivot != renderer::data_config::VectorPivot::Tail
+                && layers
+                    .iter()
+                    .any(|layer| config.series_fit_roles(*layer, &s.series_id) != (false, false))
+            {
+                overrides.push((&s.series_id, key.0, key.1));
+            }
+        }
+        serde_json::to_string(&json!({"layers":layers, "factors":overrides}))
+            .map(Some)
+            .map_err(runtime)
     }
     #[pyo3(signature=(id, x, y))]
     fn cache_fit_extent(
@@ -793,6 +964,9 @@ impl NotebookFigure {
     }
 
     fn geometry_extent(&self, spec: &SeriesConfig) -> Option<[AxisExtent; 2]> {
+        if let Some(vector) = self.vector_extents.get(&spec.series_id) {
+            return Some(vector.current(spec).unwrap_or(vector.anchors));
+        }
         let renderer::DataRenderType::Xy(style) = &spec.render_type else {
             return self.fit_extents.get(&spec.series_id).copied();
         };
@@ -1006,11 +1180,7 @@ impl NotebookFigure {
                     .chunks_exact(stride)
                     .nth(*index)
                     .ok_or_else(|| invalid("range link row is outside its bars"))?;
-                Ok(if *f32 {
-                    f32::from_le_bytes(bytes.try_into().unwrap()) as f64
-                } else {
-                    f64::from_le_bytes(bytes.try_into().unwrap())
-                })
+                Ok(read_float(bytes))
             })
             .collect()
     }

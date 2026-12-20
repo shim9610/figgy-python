@@ -295,7 +295,7 @@ struct FigureCore {
     elements: Vec<(String, HitId)>,
     columns: HashMap<String, ColumnMetadata>,
     sources: identity::SeriesSources,
-    xy_bounds: HashMap<String, document_fit::XyBounds>,
+    drawn_bounds: HashMap<String, document_fit::DrawnBounds>,
     single_precision: HashMap<String, Vec<String>>,
     revision: u64,
     history: edit_history::History,
@@ -1242,7 +1242,14 @@ impl FigureCore {
         let Some(mode) = GpuSeriesFitMode::from_render_type(&spec.render_type) else {
             return false;
         };
-        if !matches!(spec.render_type, renderer::DataRenderType::Xy(_)) {
+        if !matches!(
+            spec.render_type,
+            renderer::DataRenderType::Xy(_)
+                | renderer::DataRenderType::Vector(renderer::data_config::VectorSeries {
+                    components: renderer::data_config::VectorComponents::Points { .. },
+                    ..
+                })
+        ) {
             return true;
         }
         let min_rows = match mode {
@@ -1315,7 +1322,7 @@ impl FigureCore {
                 elements,
                 columns: HashMap::new(),
                 sources: Default::default(),
-                xy_bounds: HashMap::new(),
+                drawn_bounds: HashMap::new(),
                 single_precision: HashMap::new(),
                 revision: 0,
                 history: Default::default(),
@@ -1399,7 +1406,7 @@ impl FigureAccess<'_> {
             .map_err(runtime)?;
         self.data.columns.remove(id);
         // Removed names may be reused by a retry with different data.
-        self.data.xy_bounds.clear();
+        self.data.drawn_bounds.clear();
         self.data.single_precision.remove(id);
         Ok(())
     }
@@ -1845,10 +1852,12 @@ impl FigureAccess<'_> {
             if !data.needs_fit_reduction(spec) {
                 continue;
             }
-            if let Some(cached) = data.xy_bounds.get(&spec.series_id)
-                && cached.matches(spec)
+            if let Some(bounds) = data
+                .drawn_bounds
+                .get(&spec.series_id)
+                .and_then(|entry| entry.get(spec))
             {
-                result[i] = Some(cached.bounds);
+                result[i] = Some(bounds);
                 continue;
             }
             if !engine_ready {
@@ -1856,19 +1865,24 @@ impl FigureAccess<'_> {
                 pollster::block_on(renderer.ensure_errorbar_extent_engine()).map_err(runtime)?;
                 engine_ready = true;
             }
-            let scoped = gpu::series(data.figure_id, std::slice::from_ref(spec));
-            if let Some(job) = renderer
-                .begin_series_fit_extent(&scoped[0])
-                .map_err(runtime)?
+            let mut scoped = gpu::series(data.figure_id, std::slice::from_ref(spec));
+            if let Some(factors) = document_fit::VectorFactors::for_series(spec)
+                && let Some(other) = factors.project(&mut scoped[0])
             {
-                jobs.push((i, job));
+                scoped.push(other);
+            }
+            for query in &scoped {
+                if let Some(job) = renderer.begin_series_fit_extent(query).map_err(runtime)? {
+                    jobs.push((i, job));
+                }
             }
         }
         if !jobs.is_empty() {
             renderer.wait_idle().map_err(runtime)?;
             data.host_work.finish("native_fit_reduction", started);
         }
-        for (i, job) in jobs {
+        let mut jobs = jobs.into_iter().peekable();
+        while let Some((i, job)) = jobs.next() {
             let extent = pollster::block_on(job.resolve()).map_err(runtime)?;
             let bounds = extent.map_or([FitExtent::EMPTY; 2], |e| {
                 [e.x, e.y].map(|axis| FitExtent {
@@ -1877,10 +1891,16 @@ impl FigureAccess<'_> {
                     min_positive: axis.min_positive,
                 })
             });
-            if let Some(cached) = document_fit::XyBounds::new(&specs[i], bounds) {
-                data.xy_bounds.insert(specs[i].series_id.clone(), cached);
+            let combined = result[i].get_or_insert([FitExtent::EMPTY; 2]);
+            for (total, axis) in combined.iter_mut().zip(bounds) {
+                total.union(&axis);
             }
-            result[i] = Some(bounds);
+            // A centred vector has two jobs. Publish only after both resolve.
+            if jobs.peek().is_none_or(|(next, _)| *next != i)
+                && let Some(cached) = document_fit::DrawnBounds::new(&specs[i], *combined)
+            {
+                data.drawn_bounds.insert(specs[i].series_id.clone(), cached);
+            }
         }
         Ok(result)
     }
