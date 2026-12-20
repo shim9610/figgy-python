@@ -467,24 +467,28 @@ def _typography(cfg, typo):
         if value is not None:
             node['font_size'] = value
 
+    def style_axis(axis):
+        rich(axis['title_option']['text'], 'label_size')
+        label = axis['label_style']
+        for src, dst in [('font', 'label_font'), ('color', 'color')]:
+            if src in typo:
+                label[dst] = copy.deepcopy(typo[src])
+        value = _font_size(typo, 'label_size')
+        if value is not None:
+            label['font_size'] = value
+
     rich(cfg['chart_title']['text'], 'title_size')
     rich(cfg['legend']['content'], 'legend_size')
-    axes = [cfg[key] for key in ('bottom_x', 'top_x', 'left_y', 'right_y')]
+    for key in ('bottom_x', 'top_x', 'left_y', 'right_y'):
+        style_axis(cfg[key])
     if cfg.get('colorbar'):
-        axes.append(cfg['colorbar']['axis'])
+        style_axis(cfg['colorbar']['axis'])
     for layer in cfg.get('overlays', []):
         for dimension in ('x', 'y'):
             if _document.overlay_owns_axis(layer, dimension):
-                axes.append(layer[dimension + '_axis'])
-    for axis in axes:
-        rich(axis['title_option']['text'], 'label_size')
-        label=axis['label_style']
-        for src,dst in [('font','label_font'),('color','color')]:
-            if src in typo:
-                label[dst] = copy.deepcopy(typo[src])
-        value=_font_size(typo,'label_size')
-        if value is not None:
-            label['font_size'] = value
+                style_axis(layer[dimension + '_axis'])
+        if layer.get('legend') is not None:
+            rich(layer['legend']['content'], 'legend_size')
 
 
 def _axis_apply(axis,patch,limits):

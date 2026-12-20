@@ -122,3 +122,20 @@ def test_twiny_style_token_round_trip_keeps_appearance_separate_from_limits(fig)
         assert other.get_xlim() == twin.get_xlim()
         assert other.spines["top"].get_edgecolor() != twin.spines["top"].get_edgecolor()
         assert other._overlay(target.get_settings())["y_axis"] == hidden
+
+
+def test_typography_reaches_visible_twin_and_colorbar_once_without_touching_unused_axis(fig):
+    ax, twin = scene(fig, "other")
+    points = ax.scatter([1, 2], [2, 3], c=[0.2, 0.6])
+    fig.colorbar(points, ax=ax)
+    fig.artist("response").set_label("Response")
+    twin.legend()
+    hidden = twin._overlay(fig.get_settings())["y_axis"]
+    fig.apply_style(fg.StyleToken(dict(typography=dict(font_size=13, legend_size=17))))
+    state = fig.get_settings()
+    overlay = twin._overlay(state)
+    assert overlay["y_axis"] == hidden
+    panel = ax._config(state)
+    for axis in (panel["bottom_x"], panel["colorbar"]["axis"], overlay["x_axis"]):
+        assert axis["label_style"]["font_size"] == pytest.approx(13 * fig.dpi / 72)
+    assert overlay["legend"]["content"]["font_size"] == pytest.approx(17 * fig.dpi / 72)
