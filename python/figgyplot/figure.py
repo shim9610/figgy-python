@@ -1390,6 +1390,12 @@ class Figure(FigureMethods):
         save_project(self, file)
 
     def select(self, x, y, *, edit_area=False):
+        """Select the item at logical document pixels, including inside subplots.
+
+        Set edit_area=True to select the plot or frame instead of its data.
+        Selecting a decoration activates its panel for subsequent drags.
+        Picking data leaves the active axes unchanged.
+        """
         with self._lock:
             self._require_open()
             if self.backend != "native":
@@ -1399,14 +1405,10 @@ class Figure(FigureMethods):
                 self._selection = json.loads(self._native.pick_json(x, y))
                 self._changed()
                 return self._selection
-            hit = self._native.hit_test(x, y)
-            if hit in (None, "data_area") and not edit_area:
-                picked = json.loads(self._native.pick_json(x, y))
-                hit = picked["target"] if picked else None
-            else:
-                self._native.clear_data_selection()
-            self._selection = hit
-            return hit
+            self._selection = self._native._select_target(x, y, bool(edit_area))
+            if self._windows or self._widgets:
+                self._changed()
+            return self._selection
 
     def select_object(self, target):
         with self._lock:

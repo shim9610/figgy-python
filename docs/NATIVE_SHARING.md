@@ -73,7 +73,13 @@ Python GC never waits for that renderer lock from a destructor.
 The last prepared offscreen view can serve repeated `fig.select(x, y)` calls.
 The first pick may still need the renderer's ink mask. An edit that changes
 the drawn geometry or canvas invalidates the view. The next pick prepares it
-if no redraw has already done so.
+if no redraw has already done so. A grid or overlay export uses a separate
+view, so its first pick can require one preparation even after a redraw.
+
+Offscreen coordinates are logical document pixels. A data pick follows the
+panel under the pointer without changing the active axes. Selecting a title
+or axis activates its panel so the next drag uses the correct bounds.
+Use `edit_area=True` to select a frame or plot area in the active edit layer.
 
 For a finite line with at least two samples or a scatter series with at least
 one point, the renderer's column extents suffice for the initial fit. Gaps,

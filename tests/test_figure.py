@@ -186,6 +186,78 @@ def test_log_axes_render_and_pick_in_native_coordinates(plot):
     assert ax.get_xscale() == ax.get_yscale() == "linear"
 
 
+@pytest.mark.parametrize("focused", ["a", "b", "c"])
+def test_native_pick_routes_data_and_decorations_across_panels(monkeypatch, focused):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native", grid=[["a", "b", "c"]], figsize=(12, 5)) as fig:
+        for name in "abc":
+            ax = fig.subplots[name].axes
+            ax.scatter([.25, .75], [.5, .5], id="dots_" + name)
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
+            ax.set_title("Panel " + name)
+        fig.configure(config={"layout_state": "fitted"})
+        areas, titles = {}, {}
+        for name in "abc":
+            fig.subplots[name].axes.activate()
+            areas[name] = json_bounds(fig, "data_area")["rect"]
+            titles[name] = json_bounds(fig, "chart_title")["rect"]
+        fig.subplots[focused].axes.activate()
+        fig.render_rgba()
+        before = fig.get_settings()
+        uploads = fig.info["column_uploads"]
+        # A grid export does not prepare a registered view. The first pick
+        # can do that once. Changing panels and rows must reuse that work.
+        for name in ("b", "a", "c", "c", "b", "a"):
+            x, y, w, h = areas[name]
+            for index, x_fraction in enumerate((.25, .75)):
+                assert fig.select(x + w * x_fraction, y + h / 2) == "dots_" + name
+                row = fig.selection_details()
+                assert (row["series_id"], row["index"]) == ("dots_" + name, index)
+            assert fig.select(x + w / 2, y + h / 3) is None
+            assert fig.selection_details() is None
+        assert fig.get_settings() == before
+        assert fig.info["column_uploads"] == uploads
+        assert fig.info["host_work"].get("native_pick_prepare", {}).get("count", 0) <= 1
+        x, y, w, h = areas[focused]
+        prefixes = {"a": "", "b": "subplot_0:", "c": "subplot_1:"}
+        assert fig.select(x + w / 4, y + h / 2, edit_area=True) == prefixes[focused] + "data_area"
+        for name in ("c", "a", "b"):
+            x, y, w, h = titles[name]
+            title = prefixes[name] + "chart_title"
+            assert fig.select(x + w / 2, y + h / 2) == title
+            assert fig.selection_bounds()["rect"] == pytest.approx(titles[name])
+            assert fig.drag(title, 8, 0)
+            assert fig.selection_bounds()["rect"][0] == pytest.approx(x + 8)
+            fig.undo()
+            assert json_bounds(fig, title)["rect"] == pytest.approx(titles[name])
+
+
+def test_native_pick_preserves_matrix_and_twin_axis_identities():
+    with figgy.Figure(backend="native", grid=[["a", "b"]], figsize=(11, 4)) as fig:
+        image, points = fig.axes
+        image.imshow(np.arange(9).reshape((3, 3)), origin="lower", id="matrix")
+        ix, iy, iw, ih = json_bounds(fig, "data_area")["rect"]
+        points.scatter([.25, .75], [.5, .5], id="samples")
+        twin = points.twinx(id="counts")
+        twin.scatter([.5], [4], id="total")
+        points.set_xlim(0, 1)
+        points.set_ylim(0, 1)
+        twin.set_ylim(0, 8)
+        x, y, w, h = json_bounds(fig, "data_area")["rect"]
+        fig.render_rgba()
+        for axes in (image, points, twin):
+            axes.activate()
+            before = fig.get_settings()["config"].get("active_layer", "Base")
+            assert fig.select(ix + iw / 2, iy + ih / 2) == "matrix"
+            assert fig.selection_details()["value"] == 4
+            assert fig.select(x + w / 2, y + h / 2) == "total"
+            assert fig.selection_details()["y"] == 4
+            assert fig.select(x + w * .75, y + h / 2) == "samples"
+            assert fig.selection_details()["index"] == 1
+            assert fig.get_settings()["config"].get("active_layer", "Base") == before
+
+
 def test_native_pick_reuses_preparation_until_document_changes(monkeypatch):
     monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
     with figgy.Figure(backend="native") as fig:

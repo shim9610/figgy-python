@@ -1663,24 +1663,14 @@ impl FigureAccess<'_> {
             &next.config,
             self.data.chart.config(),
         )?;
-        let old = self.data.series.clone();
-        let series_changed = next.series != old;
-        if series_changed
-            || next.config != *self.data.chart.config()
-            || next.config.colorbar.as_ref().map(|bar| &bar.colormap)
-                != self
-                    .data
-                    .chart
-                    .config()
-                    .colorbar
-                    .as_ref()
-                    .map(|bar| &bar.colormap)
-        {
-            identity::refresh_legends(&mut next.config, &next.series);
-        }
-        document_fit::refit_subplots(&mut next.config);
+        let series_changed = next.series != self.data.series;
+        let (chart, same_draw_inputs) = document_fit::edited_chart(
+            next.config,
+            self.data.chart.config(),
+            &next.series,
+            series_changed,
+        );
         let radial_changed = document.as_ref() != self.data.document.as_ref().map(|r| &r.chart);
-        let chart = Chart::new(next.config);
         if chart.config() == self.data.chart.config()
             && !series_changed
             && !radial_changed
@@ -1689,14 +1679,14 @@ impl FigureAccess<'_> {
         {
             return Ok(());
         }
-        let keep_pick = if !series_changed && self.data.pick_stamp.is_some() {
-            let registered = PickStamp::current(self.context, self.renderer, self.data.chart_id)?;
-            let mut previous = self.data.chart.config().clone();
-            previous.picked_data.clone_from(&chart.config().picked_data);
-            Some(registered) == self.data.pick_stamp && &previous == chart.config()
-        } else {
-            false
-        };
+        let keep_pick = same_draw_inputs
+            && self.data.pick_stamp.is_some()
+            && self.data.pick_stamp
+                == Some(PickStamp::current(
+                    self.context,
+                    self.renderer,
+                    self.data.chart_id,
+                )?);
         // Config and series can introduce or remove dependencies together
         // (for example, a point color map and its colorbar). Let the renderer
         // validate and commit the complete state without an invalid interim.
@@ -2232,6 +2222,18 @@ impl FigureAccess<'_> {
         if self.data.document.is_some() {
             return py.detach(|| self.pick_document(x, y));
         }
+        let picked = self.pick_coordinate(py, x, y, self.data.chart.config().active_layer())?;
+        let value =
+            picked.map(|p| json!({"target":p.1.series_id(), "distance_px":p.0, "identity":p.1}));
+        serde_json::to_string(&value).map_err(runtime)
+    }
+    fn pick_coordinate(
+        &mut self,
+        py: Python<'_>,
+        x: f32,
+        y: f32,
+        layer: renderer::LayerRef,
+    ) -> PyResult<Option<(f32, renderer::config::PickedDataRef)>> {
         // A pointer outside the canvas and its entire pick radius cannot
         // hit data. Avoid waking the GPU, but still clear an old selection.
         const RADIUS: f32 = 6.0;
@@ -2242,7 +2244,7 @@ impl FigureAccess<'_> {
             || y > (area.y + area.height) as f32 + RADIUS
         {
             self.clear_data_selection()?;
-            return Ok("null".to_owned());
+            return Ok(None);
         }
         let picked = py.detach(|| {
             self.renderer
@@ -2270,12 +2272,21 @@ impl FigureAccess<'_> {
                 self.data.host_work.finish("native_pick_prepare", started);
             }
             let request = GpuPickRequest::new([x, y], area, 1.0, RADIUS);
-            let ticket = self
-                .renderer
-                .chart_mut(self.data.chart_id)
-                .and_then(|mut chart| chart.pick_data(request))
-                .map_err(runtime)?;
-            ticket.resolve_blocking().map_err(runtime)
+            // Base routes to the subplot under the pointer. A temporary
+            // route outside the focused panel must not change the user's
+            // active axes, even if submitting the pick fails.
+            let id = self.data.chart_id;
+            let active = self.data.chart.config().active_layer();
+            let mut chart = self.renderer.chart_mut(id).map_err(runtime)?;
+            if layer != active {
+                chart.set_active_layer(layer).map_err(runtime)?;
+            }
+            let ticket = chart.pick_data(request);
+            if layer != active {
+                chart.set_active_layer(active).map_err(runtime)?;
+                self.data.pick_stamp = Some(PickStamp::current(self.context, self.renderer, id)?);
+            }
+            ticket.map_err(runtime)?.resolve_blocking().map_err(runtime)
         })?;
         let picked = picked.map(|p| {
             let mut reference = p.to_ref();
@@ -2290,9 +2301,7 @@ impl FigureAccess<'_> {
             cfg.picked_data = selected;
             self.commit_config(cfg)?;
         }
-        let value =
-            picked.map(|p| json!({"target":p.1.series_id(), "distance_px":p.0, "identity":p.1}));
-        serde_json::to_string(&value).map_err(runtime)
+        Ok(picked)
     }
     fn clear_data_selection(&mut self) -> PyResult<()> {
         if let Some(radial) = self.data.document.as_mut() {
@@ -2577,6 +2586,15 @@ impl NativeFigure {
     }
     fn pick_json(&self, py: Python<'_>, x: f32, y: f32) -> PyResult<String> {
         self.with(|core| core.pick_json(py, x, y))
+    }
+    fn _select_target(
+        &self,
+        py: Python<'_>,
+        x: f32,
+        y: f32,
+        edit_area: bool,
+    ) -> PyResult<Option<String>> {
+        self.with(|core| core.select_target(py, x, y, edit_area))
     }
     fn clear_data_selection(&self) -> PyResult<()> {
         self.with(|core| core.clear_data_selection())

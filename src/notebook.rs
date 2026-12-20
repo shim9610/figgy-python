@@ -924,27 +924,17 @@ impl NotebookFigure {
         chart_api::hide_fill_boundaries(&mut s.series);
         self.sources
             .validate(&s.series, &self.series, &s.config, self.chart.config())?;
-        if s.series != self.series
-            || s.config != *self.chart.config()
-            || s.config.colorbar.as_ref().map(|bar| &bar.colormap)
-                != self
-                    .chart
-                    .config()
-                    .colorbar
-                    .as_ref()
-                    .map(|bar| &bar.colormap)
-        {
-            identity::refresh_legends(&mut s.config, &s.series);
-        }
-        document_fit::refit_subplots(&mut s.config);
-        if s.series != self.series
-            || s.config != *self.chart.config()
+        let series_changed = s.series != self.series;
+        let (chart, _) =
+            document_fit::edited_chart(s.config, self.chart.config(), &s.series, series_changed);
+        if series_changed
+            || chart.config() != self.chart.config()
             || document != self.document
             || s.background != self.background
             || s.identity != self.identity
         {
             self.document = document;
-            self.chart = Chart::new(s.config);
+            self.chart = chart;
             self.series = s.series;
             self.background = s.background;
             self.identity = s.identity;

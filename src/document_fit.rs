@@ -100,7 +100,7 @@ pub(super) fn addition_config(json: &str, previous: &Config) -> PyResult<Config>
 /// document can still have panels opted into fitting by set_plot_bounds().
 /// Measure them in context so the renderer uses the drawn subplot text scale
 /// and linked axes. Keep the stored frames and all manually placed panels.
-pub(super) fn refit_subplots(config: &mut Config) {
+fn refit_subplots(config: &mut Config) {
     if config.layout_state.is_fitted()
         || !config
             .subplots
@@ -121,6 +121,31 @@ pub(super) fn refit_subplots(config: &mut Config) {
     if let Some(before) = before {
         config.follow_parent_areas(&before, None);
     }
+}
+
+/// Both hosts already hold the renderer's measured layout. Changing only
+/// the pointer layer or highlighted datum preserves bands, legend and ink.
+/// Return whether those draw inputs match the previously accepted chart.
+pub(super) fn edited_chart(
+    mut config: Config,
+    previous: &Config,
+    series: &[SeriesConfig],
+    series_changed: bool,
+) -> (Chart, bool) {
+    if !series_changed {
+        let active = config.active_layer();
+        config.set_active_layer(previous.active_layer());
+        let selection = std::mem::replace(&mut config.picked_data, previous.picked_data.clone());
+        let unchanged = &config == previous;
+        config.picked_data = selection;
+        config.set_active_layer(active);
+        if unchanged {
+            return (Chart::as_given(config), true);
+        }
+    }
+    identity::refresh_legends(&mut config, series);
+    refit_subplots(&mut config);
+    (Chart::new(config), false)
 }
 
 pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {

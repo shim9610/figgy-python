@@ -10,6 +10,61 @@ pub(super) fn validate_point(x: f32, y: f32) -> PyResult<()> {
 }
 
 impl FigureAccess<'_> {
+    /// Resolve decorations and data against the same panel. The renderer's
+    /// base hit map names a subplot frame, while a map inside it names
+    /// the plot "subplot_N:data_area". Neither is a series ID.
+    pub(super) fn select_target(
+        &mut self,
+        py: Python<'_>,
+        x: f32,
+        y: f32,
+        edit_area: bool,
+    ) -> PyResult<Option<String>> {
+        use renderer::LayerRef;
+        validate_point(x, y)?;
+        if edit_area {
+            let target = self.hit_test(x, y)?;
+            self.clear_data_selection()?;
+            return Ok(target);
+        }
+        let config = self.data.chart.config();
+        let active = config.active_layer();
+        let focused = interaction::panel_index(active);
+        let panel = interaction::pointer_panel(config, (x, y));
+        let hit = if panel == focused {
+            self.hit_test(x, y)?.map(|name| (active, name))
+        } else {
+            interaction::decorations_at(config, panel, (x, y))
+                .into_iter()
+                .next()
+        };
+        if let Some((owner, name)) = hit {
+            let area = name == "data_area"
+                || identity::subplot_element(&name).is_some_and(|(_, local)| local == "data_area");
+            if !area {
+                if owner == active {
+                    self.clear_data_selection()?;
+                } else {
+                    // A decoration's bounds and drag handles belong to the
+                    // active hit map. Activate its owner in the same edit.
+                    let mut next = self.data.chart.config().clone();
+                    next.set_active_layer(owner);
+                    next.picked_data = None;
+                    self.commit_config(next)?;
+                }
+                return Ok(Some(name));
+            }
+        }
+        let layer = if panel == focused {
+            active
+        } else {
+            LayerRef::Base
+        };
+        Ok(self
+            .pick_coordinate(py, x, y, layer)?
+            .map(|(_, picked)| picked.series_id().to_owned()))
+    }
+
     pub(super) fn selected_data(&self) -> Option<&PickedDataRef> {
         self.data
             .chart

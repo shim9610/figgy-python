@@ -34,6 +34,21 @@ pub(super) fn contains(rect: Rect, point: (f32, f32)) -> bool {
         && point.0 < (rect.x + rect.width) as f32
         && point.1 < (rect.y + rect.height) as f32
 }
+
+/// An explicitly focused layer wins inside its own frame, including an
+/// overlap. Elsewhere follow the renderer's topmost subplot routing.
+pub(super) fn pointer_panel(config: &Config, point: (f32, f32)) -> usize {
+    let active = config.active_layer();
+    let focused = panel_index(active);
+    if config.subplots.is_empty()
+        || active == LayerRef::Annotations
+        || (active != LayerRef::Base && contains(panel(config, focused).chart_area.0, point))
+    {
+        return focused;
+    }
+    config.subplot_at(point.0, point.1).map_or(0, |i| i + 1)
+}
+
 pub(super) fn panel_label(config: &Config, identity: Option<&Value>, index: usize) -> String {
     let title: String = panel(config, index)
         .chart_title
