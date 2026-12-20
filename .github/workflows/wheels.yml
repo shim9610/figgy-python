@@ -57,6 +57,11 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment }}
       FIGGYPLOT_PYTHON: ${{ matrix.python }}
       FIGGYPLOT_COMPATIBILITY: ${{ matrix.compatibility }}
+      # A slow PyPI connection on hosted Intel Macs can otherwise discard
+      # the whole build while installing the wheel's validation tools.
+      UV_HTTP_CONNECT_TIMEOUT: '30'
+      UV_HTTP_TIMEOUT: '90'
+      UV_HTTP_RETRIES: '5'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -102,7 +107,6 @@ jobs:
         if: ${{ !matrix.linux }}
         shell: bash
         run: |
-          uv python install "$FIGGYPLOT_PYTHON"
           uv venv .wheel-test --python "$FIGGYPLOT_PYTHON"
           if [ -f .wheel-test/Scripts/python.exe ]; then
             test_python=.wheel-test/Scripts/python.exe
