@@ -36,7 +36,7 @@ def main():
             handle = session._handles['plot']
             inputs = Inputs(handle)
 
-            def send(*command):
+            def send(*command, handle=handle, inputs=inputs, session=session):
                 before = json.loads(handle.info_json())['surface_frames']
                 inputs.xdo(*command)
                 deadline = time.monotonic()+10

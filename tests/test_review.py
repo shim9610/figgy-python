@@ -7,9 +7,8 @@ import sys
 import numpy as np
 import pytest
 
-import figgyplot as fg
 from figgyplot.review import Session
-from figgyplot._review_diff import changes, persistent, preserved
+from figgyplot._review_diff import changes, preserved
 from recovery_assertions import RecordedUploads, record_uploads, assert_arrays, assert_cached_columns, assert_cached_bounded, assert_renderer_columns
 
 
@@ -70,7 +69,8 @@ def test_complete_binary_checkpoint_restores_all_families(tmp_path,family,backen
 
 def test_all_figure_barrier_comments_and_idempotent_submission(tmp_path):
     with Session(tmp_path,backend='webgpu') as session:
-        a=create(session,'a');b=create(session,'b')
+        a = create(session, 'a')
+        create(session, 'b')
         session.start();a.axes[0].set_title('Human edit')
         accepted=session.submit('a','request_changes',comments='Move the legend')
         assert not session.events()

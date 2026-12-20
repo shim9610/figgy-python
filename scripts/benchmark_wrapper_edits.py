@@ -96,7 +96,7 @@ with fg.Figure(
         }
         meta = {"groups": groups}
         measure(
-            f"linked_chain_{n}", lambda: _document.tick_owners(meta, "0", "bottom_x"), 3
+            f"linked_chain_{n}", lambda meta=meta: _document.tick_owners(meta, "0", "bottom_x"), 3
         )
     state = fig.get_settings()
     for n in (100, 1000):

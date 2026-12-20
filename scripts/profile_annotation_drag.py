@@ -62,7 +62,7 @@ def main():
                 for _ in range(12):
                     pump()
                 wid = subprocess.check_output(['xdotool', 'search', '--pid', str(os.getpid()), '--name', '^Figgy$'], text=True).splitlines()[-1]
-                def send(*command):
+                def send(*command, window=window):
                     before = json.loads(window.info_json())['surface_frames']
                     subprocess.run(['xdotool', *map(str, command)], check=True)
                     deadline = time.monotonic()+10

@@ -311,7 +311,7 @@ def main():
             name = f"run-{run+1:02d}.png"
             xdo("type", "--clearmodifiers", str(args.workdir / name)); pump(130)
             xdo("key", "Return"); pump(115)
-            wait_for(lambda: name in xdo("getwindowname", editor_wid))
+            wait_for(lambda name=name: name in xdo("getwindowname", editor_wid))
         capture(2400)
         chrome(ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).crop((0,0,*SIZE)).convert("RGB")).save(args.workdir / "batch-preview.png")
         # A shared palette avoids flicker; dither is disabled for crisp UI text.

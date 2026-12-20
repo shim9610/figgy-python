@@ -335,7 +335,7 @@ def test_diagram_input_aliases_and_styled_labels_are_not_mutated(backend):
     ]
     before = copy.deepcopy((vertices, edges))
     with fg.Figure(backend=backend, dpi=144) as f:
-        d = f.axes[0].feynman(vertices, edges)
+        f.axes[0].feynman(vertices, edges)
         assert body(f)["vertices"][0]["label"]["segments"][0]["font_size"] == 18
         assert body(f)["propagators"][0]["particle"] == "AntiFermion"
         assert (

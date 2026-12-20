@@ -31,7 +31,7 @@ row["first_draw"], px = ms(fig.render_rgba)
 assert px.shape == (600, 960, 4), px.shape
 edits = []
 for i in range(1, 6):
-    edits.append(ms(lambda: (ax.set_xlim(i * 0.2, 100 + i * 0.2), fig.render_rgba()))[0])
+    edits.append(ms(lambda offset=i * 0.2: (ax.set_xlim(offset, 100 + offset), fig.render_rgba()))[0])
 row["xlim_edit_redraw"] = st.median(edits)
 # Pick on the line near the plot centre, right after the last render.
 cx = 115 + 815 / 2

@@ -80,14 +80,14 @@ def rows():
         with fg.Figure(backend="webgpu", id="inventory", **({"grid": [["left", "right"]]} if case == "panels" else {})) as fig:
             build(fig, case)
 
-            def collect():
+            def collect(case=case, fig=fig):
                 for owner in fig.editor_properties():
                     for field in owner["fields"]:
                         inventory.add((case, owner["id"], field["id"], field["path"], field["kind"],
                                        'Editor::catalog_properties / specialized form', 'webgpu.js::catalogProperties / properties',
                                        "Figure.edit_property", "group behavior + code replay"))
 
-            def command(owner, field, value):
+            def command(owner, field, value, fig=fig):
                 fig.edit_property(owner, field, value, expected_revision=fig.revision)
 
             collect()

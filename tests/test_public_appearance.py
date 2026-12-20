@@ -356,7 +356,6 @@ def test_bounded_element_overrides_and_decorations_public_replay(backend, kind):
             chart.set_split_inner_radius(0.5)
             chart.decoration("slice_label", index=0).set_offset((2, 3))
         else:
-            state = source.get_settings()
             sid = next(iter(chart.get_series()))
             categories = list(chart.get_categories())
             if kind == "radar":

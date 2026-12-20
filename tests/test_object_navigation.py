@@ -1,7 +1,6 @@
 """A searchable object hierarchy must route edits without a target dropdown."""
 import json
 
-import numpy as np
 import pytest
 import figgyplot as figgy
 from figgyplot._native import object_outline_json

@@ -57,9 +57,12 @@ def test_numeric_format_and_precision_editing_in_both_hosts(tmp_path):
                     click_control('label_format');inputs.click('label_format_'+notation)
                     assert style(fig.get_settings(),key)['format']==notation
                 # A format edit changes neither range nor tick spacing.
-                axis=lambda s:s['config']['colorbar']['axis'] if key=='colorbar' else s['config'][key]
+                def axis(state, key=key):
+                    config = state['config']
+                    return config['colorbar']['axis'] if key == 'colorbar' else config[key]
+                current = fig.get_settings()
                 for field in ['min','max','major_spacing','scale']:
-                    assert axis(fig.get_settings())[field]==axis(before)[field]
+                    assert axis(current)[field] == axis(before)[field]
                 native_styles[key]=style(fig.get_settings(),key)
                 assert not inputs.info()['error']
             fig.savefig(tmp_path/'native-formatted.png')

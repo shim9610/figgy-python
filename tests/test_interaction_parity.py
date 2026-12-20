@@ -1897,7 +1897,6 @@ def test_annotation_drawing_editing_and_cancel_in_both_hosts(tmp_path, family):
         'polar': "ax.set_polar();ax.plot([0,1,2],[1,2,1])",
     }[family]
     kind = 'boxplot' if family.startswith('boxplot') else family if family in {'categorical','radial','radar'} else None
-    horizontal = family == 'boxplot_horizontal'
     axes = [False,False] if family in {'radial','radar','polar'} else [True,True]
     tools = ['arrow'] + (['vline','vspan'] if axes[0] else []) + (['hline','hspan'] if axes[1] else [])
     def owner(state): return state['radial'] if kind=='radial' else state['config']
@@ -3234,7 +3233,6 @@ def test_native_review_long_comments_keep_approval_controls_reachable(tmp_path,f
                 or props[1]+props[3]<=review[1] or review[1]+review[3]<=props[1])
         session.comment(fig.id,'Preserve the original data',target={'series_id':'signal'})
         inputs.click('review_comments')
-        import subprocess
         set_clipboard(comments)
         inputs.key('ctrl+v');inputs.pump();session.poll()
         info=inputs.info();width,height=info['surface_size']
@@ -3562,7 +3560,6 @@ def test_element_review_comments_use_selected_font_and_preserve_ssot(tmp_path):
         inputs.input_frame('mousemove','--window',inputs.wid,*map(round,point));inputs.input_frame('click',3)
         target=next(v['id'] for v in fig.editor_properties() if v['target']=='annotation:note')
         inputs.click('review_target:'+target);inputs.click('review_target_text')
-        import subprocess
         set_clipboard(text)
         inputs.key('ctrl+v');inputs.pump()
         ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(tmp_path/'native-element-comment.png')

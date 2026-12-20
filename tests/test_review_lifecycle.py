@@ -1,6 +1,5 @@
 """Review acceptance follows actual settings AND data, across complete rounds."""
 import json
-from pathlib import Path
 import runpy
 import subprocess
 import sys

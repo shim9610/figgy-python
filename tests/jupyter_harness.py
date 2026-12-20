@@ -232,9 +232,9 @@ def notebook(tmp_path, source, *, allow_closed=False, initial_views=1):
             try:
                 urllib.request.urlopen(base+'/api/status', timeout=1).close()
                 break
-            except Exception:
+            except Exception as exc:
                 if time.monotonic() > deadline:
-                    raise RuntimeError((tmp_path/'server.log').read_text())
+                    raise RuntimeError((tmp_path/'server.log').read_text()) from exc
                 time.sleep(.1)
         phase('server-ready')
         with sync_playwright() as p:

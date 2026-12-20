@@ -1,7 +1,6 @@
 from object_navigation import ObjectNavigator
 """Real JupyterLab/comm/WASM/WebGPU integration. Opt in with FIGGY_TEST_JUPYTER=1."""
 import json,os,shutil,socket,subprocess,sys,time,urllib.request,uuid,io
-from pathlib import Path
 import numpy as np
 import pytest
 from jupyter_harness import chromium_webgpu_args
@@ -39,8 +38,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
         deadline=time.monotonic()+40
         while True:
             try:urllib.request.urlopen(base+'/api/status',timeout=1).close();break
-            except Exception:
-                if time.monotonic()>deadline:raise RuntimeError((tmp_path/'server.log').read_text())
+            except Exception as exc:
+                if time.monotonic() > deadline:
+                    raise RuntimeError((tmp_path/'server.log').read_text()) from exc
                 time.sleep(.1)
         with sync_playwright() as p:
             browser_env=dict(os.environ)
@@ -62,9 +62,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             page.evaluate('''async()=>{const app=window.jupyterapp;await app.restored;const panel=app.shell.currentWidget;await panel.context.ready;await panel.sessionContext.ready;await app.commands.execute('notebook:run-all-cells');}''')
             try:
                 page.wait_for_function("document.querySelector('.figgy-editor [data-status]')?.textContent.includes(" + ("'Ready'" if auto_prepare else "'Not prepared'") + ")",timeout=30000)
-            except Exception:
+            except Exception as exc:
                 page.screenshot(path=str(tmp_path/'failed.png'))
-                raise AssertionError(str(page.locator('.jp-OutputArea').all_text_contents()) + str(errors))
+                raise AssertionError(str(page.locator('.jp-OutputArea').all_text_contents()) + str(errors)) from exc
             with urllib.request.urlopen(base+'/api/sessions') as response:session=next(s for s in json.load(response) if s['path']=='check.ipynb')
             client=BlockingKernelClient(connection_file=str(runtime/f"kernel-{session['kernel']['id']}.json"));client.load_connection_file();client.start_channels()
             def execute(code):

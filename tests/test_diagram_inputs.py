@@ -217,7 +217,6 @@ def test_energy_appearance_replay_preserves_destination_energies_and_line_metada
                 ],
             )
         source.set_theme("midnight")
-        before = target.get_settings()
         identity = target.id
         exec(source.to_code(), {"fig": target})
         body = target.get_settings()["series"][0]["render_type"]["EnergyLevels"]

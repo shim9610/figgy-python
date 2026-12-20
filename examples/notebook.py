@@ -1,4 +1,5 @@
 # %%
+from IPython.display import display
 import numpy as np
 import figgyplot as figgy
 

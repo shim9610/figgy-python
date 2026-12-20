@@ -160,7 +160,7 @@ def test_index_download_cannot_use_another_build(inputs, monkeypatch):
 @pytest.mark.parametrize("target", ["testpypi", "pypi"])
 @pytest.mark.parametrize("corrupt", [None, "download", "installed"])
 def test_download_uses_isolated_index_and_rejects_bad_bytes(inputs, monkeypatch, corrupt, target):
-    manifest = release["prepare"](*inputs)
+    release["prepare"](*inputs)
     wheel = next(inputs[2].glob("*cp312*manylinux*.whl"))
     tag = next(iter(release["parse_wheel_filename"](wheel.name)[3]))
     monkeypatch.setitem(download["main"].__globals__, "sys_tags", lambda: iter([tag]))

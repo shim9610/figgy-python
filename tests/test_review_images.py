@@ -3,19 +3,14 @@ import base64
 import copy
 import io
 import json
-import os
 from pathlib import Path
 import runpy
-import shutil
-import subprocess
-import sys
 
 from PIL import Image
 import pytest
 from jsonschema import Draft202012Validator
 
 from figgyplot.review import Session
-from figgyplot._review_diff import persistent
 
 
 def picture(format='PNG', color='#E69F00'):
@@ -119,7 +114,8 @@ def test_staged_upload_survives_collection_and_duplicate_images_share_one_file(t
 @pytest.mark.parametrize('bad',['not an image','truncated_png','path_escape','bad_metadata','oversized_dimensions'])
 def test_invalid_images_fail_without_mutating_review_comments(tmp_path,bad):
     with Session(tmp_path,backend='webgpu') as session:
-        figure(session);session.start();before=session.snapshot()
+        figure(session)
+        session.start()
         if bad=='path_escape':
             ref=session.attach_image('plot',picture());ref['file']='../outside.png';image=ref
         elif bad=='bad_metadata':

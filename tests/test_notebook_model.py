@@ -1,5 +1,4 @@
 """Kernel document/transfer policy is testable without any GPU initialization."""
-import json
 import asyncio
 import numpy as np
 import pytest

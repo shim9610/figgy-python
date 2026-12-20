@@ -197,7 +197,7 @@ def test_axis_names_survive_first_bounded_chart(backend, style, method, horizont
             ax = fig.axes[0]
             if early:
                 ax.set_xlabel('Requested X'); ax.set_ylabel('Requested Y')
-            kind = populate(ax, method, **({'orientation': 'horizontal'} if method == 'boxplot' and horizontal else {}))
+            populate(ax, method, **({'orientation': 'horizontal'} if method == 'boxplot' and horizontal else {}))
             if not early:
                 ax.set_xlabel('Requested X'); ax.set_ylabel('Requested Y')
             charts.append(fig.get_settings()['config'])
@@ -384,7 +384,7 @@ def test_legend_location_helpers_share_model_and_invalid_edits_are_atomic(backen
         assert 'Secondary' in ''.join(s['text'] for s in overlay_legend['content']['segments'])
     with fg.Figure(backend=backend) as fig:
         ax = fig.axes[0]; ax.bar(['A'], [2])
-        before, revision = fig.get_settings(), fig.revision
+        before = fig.get_settings()
         ax.legend(loc='upper left')
         assert fig.get_settings()['config']['legend']['corner'] == 'TopLeft'
         assert fig.get_settings()['series'] == before['series']
