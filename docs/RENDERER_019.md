@@ -383,9 +383,16 @@ Figures loaded from projects retain their notebook data by default.
 
 ## Themes, layout and axes
 
-The themes are `gallery`, `cool-slate`, `midnight` and `warm-paper`.
+`fig.theme_names()` lists the installed renderer themes. Version 0.19.8
+includes `gallery`, `cool-slate`, `midnight`, `warm-paper`, `dashboard` and
+`dashboard-dark`.
 `fig.set_theme(name)` applies the renderer theme across the document and fits its
-layout. `fig.tight_layout()` uses upstream text and decoration measurements;
+layout. It keeps the current axis limits. If larger markers reach the plot
+edge, call `ax.fit(padding=0.10)` on that panel to refit its data with extra
+room. Pass `preserve_series=True` to `set_theme` to keep custom series styles
+and color scales.
+
+`fig.tight_layout()` uses upstream text and decoration measurements.
 `fig.constrained_layout()` is an alias for that explicit layout pass.
 Native and notebook editor toolbars provide theme selection and **Auto layout**.
 The theme fit keeps long vertical category labels from taking over the data
@@ -405,11 +412,13 @@ ready. Pass either parameter of `ax.set_polar_options(label_angle=30,
 labels_skipped=1)` to fix that value while the renderer chooses the other.
 
 The [theme gallery](../examples/renderer_019.py) draws stem, violin, waterfall
-and RGB charts with all four themes. Native exports are available for
+and RGB charts with all six themes. Native exports are available for
 [gallery](images/renderer-019-gallery.png),
 [cool-slate](images/renderer-019-cool-slate.png),
-[midnight](images/renderer-019-midnight.png) and
-[warm-paper](images/renderer-019-warm-paper.png).
+[midnight](images/renderer-019-midnight.png),
+[warm-paper](images/renderer-019-warm-paper.png),
+[dashboard](images/renderer-019-dashboard.png) and
+[dashboard-dark](images/renderer-019-dashboard-dark.png).
 Run the two example scripts from the repository root.
 
 ```bash

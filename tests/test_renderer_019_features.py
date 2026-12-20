@@ -3,6 +3,8 @@
 import copy
 import hashlib
 import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import figgyplot as fg
@@ -127,6 +129,16 @@ def test_surface_uses_grid_indices_and_accepts_box_aspect(backend):
         assert extents["surface/y"] == [0, 2]
         ax.view_init(box_aspect=(1, 2, .8))
         assert fig.get_settings()["config"]["view_3d"]["box_aspect"] == [1, 2, .8]
+
+
+def test_theme_guide_links_a_preview_for_every_installed_renderer_theme():
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    guide = (docs / "RENDERER_019.md").read_text(encoding="utf-8")
+    for name in fg.Figure.theme_names():
+        preview = f"images/renderer-019-{name}.png"
+        assert f"({preview})" in guide
+        with (docs / preview).open("rb") as image:
+            assert image.read(8) == b"\x89PNG\r\n\x1a\n"
 
 
 @pytest.mark.parametrize("kind", KINDS)

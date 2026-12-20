@@ -296,10 +296,11 @@ Axis and Artist setters for Cartesian appearance. The code targets matching
 panels and source columns, retaining the destination Figure identity. Renderer
 features without public setters remain in an explicit advanced block. Common bounded appearance uses named `ax.chart` controls.
 
-Use `fig.to_code(mode="exact")` for complete SSOT recovery, including stable
-identities, tick policies, rich text and advanced layout. This compact form
-restores omitted defaults and preserves resident arrays without uploading them
-again. `compact=False` expands the diagnostic form. See the
+Use `fig.to_code(mode="exact")` to restore the source identities, tick
+policies, rich text and advanced layout on matching data. Both modes keep the
+destination's values, including pie slices and their children. They restore
+settings without uploading resident arrays again. Use `compact=False` to
+expand the diagnostic form. See the
 [Matplotlib-shaped API, scoped appearance controls and supported subset](docs/MATPLOTLIB_API.md) for object
 handles, units, coordinate conventions and explicit limitations.
 
@@ -381,13 +382,13 @@ for run in range(3):
         fig.savefig(f"run-{run + 1:02d}.png")
 ```
 
-You can also obtain the code directly with `edited_fig.to_code()`. An export
-contains settings, not NumPy arrays: recreate the plotted series with the same
-IDs, kinds and DPI before applying it. Axis ranges and titles are included;
-override them afterward when a dataset needs different values. Scoped appearance
-objects cover palettes, vectors, contours, annotations, colorbars and bounded
-materials; see the [API guide](docs/MATPLOTLIB_API.md#complete-appearance-controls).
-`to_code(mode="exact")` provides full document recovery.
+You can also obtain the code directly with `edited_fig.to_code()`. Recreate
+the plotted series with the same IDs, kinds and DPI before applying it.
+Override axis ranges and titles afterward if the new data needs different
+values. To include the plotted data, save a `.figgy` project or use
+`edited_fig.to_code(mode="standalone")`. For a displayed WebGPU figure, use
+`await edited_fig.to_code_async(mode="standalone")`. The [API guide](docs/MATPLOTLIB_API.md#complete-appearance-controls)
+covers palettes, vectors, contours, annotations, colorbars and bounded materials.
 
 ## Multiple windows
 
@@ -467,10 +468,12 @@ Wait for pending browser edits before reading or exporting the Python state:
 ```python
 await fig.sync()
 code = fig.to_code()
-await fig.savefig_async("edited.png", dpi=240)
+await fig.savefig_async("edited.png", dpi=240, timeout=180)
 ```
 
-The Jupyter toolbar groups the save button, format and resolution scale.
+The default timeout is 60 seconds. The example allows three minutes for
+high-resolution output on software GPUs. The Jupyter toolbar groups the
+save button, format and resolution scale.
 Create all series before displaying the widget. Browser export is asynchronous;
 there is no silent fallback when WebGPU is unavailable. An explicit kernel PNG
 fallback is available when a native kernel GPU exists. See
@@ -488,7 +491,7 @@ commands and expected outputs.
 | [multiple_windows.py](examples/multiple_windows.py) | Edit independent figures in separate windows |
 | [quickstart.py](examples/quickstart.py) | Plot and export a PNG |
 | [interactive.ipynb](examples/interactive.ipynb) | Browser WebGPU editing in Jupyter |
-| [renderer_019.py](examples/renderer_019.py) | Render four built-in themes with a waterfall example |
+| [renderer_019.py](examples/renderer_019.py) | Compare all built-in themes on four charts, including a waterfall |
 | [renderer_019_editing.py](examples/renderer_019_editing.py) | Edit a Gantt chart, zoom inset, energy levels and Feynman diagram |
 
 ## Scope and performance

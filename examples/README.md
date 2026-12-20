@@ -102,7 +102,7 @@ window creation/event processing belongs on Python's main thread. See the
 ## Renderer 0.19
 
 [renderer_019.py](renderer_019.py) renders stem, violin, waterfall with
-connectors, and RGB images in all four built-in themes.
+connectors, and RGB images in every installed [renderer theme](../docs/RENDERER_019.md#themes-layout-and-axes).
 [renderer_019_editing.py](renderer_019_editing.py) opens or exports one figure
 with a zoom inset, a Gantt timeline with progress and dependencies, an energy
 level diagram with wavelength labels, and a Feynman diagram.

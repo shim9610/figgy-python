@@ -16,6 +16,8 @@ def draw(theme, output, formats=("png",)):
         ax = fig.subplots["stem"].axes
         x = np.arange(9, dtype=np.float32)
         ax.stem(x, np.sin(x * 0.6) + 1.5, label="Observations")
+        # Leave room for the largest marker radius when applying the theme.
+        ax.fit(padding=0.10)
         ax.set_title("Stem")
         ax.set_xlabel("Sample")
         ax.set_ylabel("Value")

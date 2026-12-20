@@ -124,8 +124,10 @@ finally:
 
 The supported plotting API follows Matplotlib's object and unit conventions.
 Existing objects remain editable through handles such as `line.set(color="C2")`
-and `ax.title.set_fontsize(14)`. Copy Python generates public setters by default;
-`fig.to_code(mode="exact")` retains full document recovery. See the
+and `ax.title.set_fontsize(14)`. Copy Python generates public setters by default.
+`fig.to_code(mode="exact")` also restores source identities and advanced layout.
+Both forms keep the destination data. To include the data, save a `.figgy`
+project or generate a standalone script with `fig.to_code(mode="standalone")`. See the
 [API subset and limits](https://github.com/shim9610/figgy-python/blob/main/docs/MATPLOTLIB_API.md).
 Matplotlib itself is not a runtime dependency.
 
@@ -136,7 +138,8 @@ Pass `transparent=True` to `savefig()` to clear the background for one export.
 
 In Jupyter, use `fg.subplots(backend="webgpu")` and display `fig.widget()`.
 Choose a format and resolution scale next to the save button or use
-`await fig.savefig_async("chart.pdf", dpi=300)`.
+`await fig.savefig_async("chart.pdf", dpi=300, timeout=180)`. This example
+allows extra rendering time on software GPUs. The default is 60 seconds.
 Selection and editing run in the notebook's browser. Both hosts expose tick
 visibility/direction, numeric notation/significant digits, rich text editing,
 axis/color logarithms and histogram-bin values. Matching opposite axes share
