@@ -368,6 +368,13 @@ class Figure(FigureMethods):
             self._axes_handles[key] = Axes(self, panel_id, overlay_id)
         return self._axes_handles[key]
 
+    def _sync_axes(self, state):
+        self.axes = [
+            self._axes_for(panel['id'], overlay)
+            for panel in state['identity']['panels']
+            for overlay in [None, *panel['overlays']]
+        ]
+
     def _artist_for(self, spec):
         """Reuse the handle for a series from the caller's document snapshot."""
         series_id = spec['series_id']
@@ -634,9 +641,7 @@ class Figure(FigureMethods):
             if self._renderer_fit_request is not None:
                 self._set_renderer_fit_request(None)
             self._selection = None
-            accepted = self.get_settings()
-            self.axes = [self._axes_for(p['id'], overlay) for p in accepted['identity']['panels']
-                         for overlay in [None, *p['overlays']]]
+            self._sync_axes(self.get_settings())
         self._changed()
         return self
 
@@ -704,11 +709,13 @@ class Figure(FigureMethods):
                     self._native.apply_settings(json.dumps(previous, allow_nan=False))
                     raise
                 return self
-            if settings.get('schema_version') == 1 and 'identity' not in settings:
+            if settings.get('schema_version') == 1 and settings.get('identity') is None:
                 current = previous.get('identity')
                 if current is not None:
                     settings['identity'] = copy.deepcopy(current)
                     settings['schema_version'] = 2
+            if settings.get('schema_version') == 2 and settings.get('identity') is None:
+                raise ValueError('schema 2 requires identity metadata')
             with _document.reading_settings():
                 _document.prune_tick_modes(previous, settings)
                 _document.validate(settings)
@@ -721,10 +728,14 @@ class Figure(FigureMethods):
                 self._native.apply_settings(json.dumps(settings, allow_nan=False), dpi=self.dpi)
             else:
                 self._native.apply_settings(json.dumps(settings, allow_nan=False))
-            accepted = json.loads(self._native.settings_json())
-            if 'identity' in accepted:
-                self.axes = [self._axes_for(p['id'], overlay) for p in accepted['identity']['panels']
-                             for overlay in [None, *p['overlays']]]
+            # Axis handles depend only on accepted panel and overlay IDs. An
+            # ordinary edit need not read back every series and column binding.
+            if settings.get('identity') is not None:
+                panels = settings['identity']['panels']
+                if not previous.get('identity') or panels != previous['identity']['panels']:
+                    self._sync_axes(self.get_settings())
+                else:
+                    self._sync_axes(previous)
         self._changed()
         return self
 

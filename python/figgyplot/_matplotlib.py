@@ -2276,11 +2276,7 @@ def _StateFigure(state, defaults, dpi):
             self._axes_handles = {}
             self._artist_handles = {}
             self._native = object()
-            self.axes = [
-                self._axes_for(p["id"], overlay)
-                for p in state["identity"]["panels"]
-                for overlay in [None, *p["overlays"]]
-            ]
+            self._sync_axes(state)
             from ._document import Subplots
 
             self.subplots = Subplots(self)

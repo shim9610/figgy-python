@@ -10,6 +10,28 @@ import figgyplot as figgy
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_legacy_null_identity_retains_handles_and_schema_two_requires_them(backend):
+    with figgy.Figure(backend=backend, grid=[["a", "b"]]) as fig:
+        main = fig.axes[1]
+        twin = main.twiny(id="extra")
+        before = fig.get_settings()
+        legacy = dict(before, schema_version=1, identity=None)
+        fig.apply_settings(legacy)
+        assert fig.get_settings() == before
+        assert fig.axes[1] is main and fig.axes[2] is twin
+        assert twin.get_ylim() == main.get_ylim()
+        with fig.batch_update():
+            for metadata in (dict(identity=None), {}):
+                invalid = dict(before)
+                del invalid["identity"]
+                invalid.update(metadata)
+                with pytest.raises(ValueError, match="requires identity"):
+                    fig.apply_settings(invalid)
+                assert fig.get_settings() == before
+        assert fig.get_settings() == before
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_malformed_panel_and_series_settings_are_atomic_during_replay(backend):
     with figgy.Figure(backend=backend, grid=[["left", "right"]]) as fig:
         fig.axes[0].plot([0, 1], [1, 2], id="signal")
