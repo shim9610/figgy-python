@@ -210,8 +210,9 @@ ax.boxplot([[1, 2, 3, 8], [2, 4, 5]])
 ax.bxp([dict(q1=1, med=2, q3=3, whislo=0, whishi=4, fliers=[7])])
 ```
 
-`errorbar` accepts scalar, N-element symmetric or 2-by-N asymmetric magnitudes;
-errors must be finite and nonnegative. `linestyle=None` omits connecting lines.
+`errorbar` accepts scalar, N-element symmetric or 2-by-N asymmetric magnitudes.
+Use finite nonnegative errors. A mask or NaN hides the corresponding bar on
+that axis while keeping the central observation. `linestyle=None` omits connecting lines.
 `hist` delegates bin calculation to NumPy; `stairs` accepts explicit edges and
 counts. Selecting a histogram bin shows its index, start/end bounds and stored
 value (count, weighted total, density or stairs height) in both hosts. Contours
@@ -236,8 +237,8 @@ They are data points, not extra boxes or selection handles. With the default
 `whis=1.5`, the fences are `Q1 - 1.5*IQR` and `Q3 + 1.5*IQR`; whiskers extend
 to the most extreme observations inside those fences.
 
-Use `fig.configure_bounded(style={...}, ...)` or the returned artist's
-`set`/`set_style` for selective SSOT patches. Unspecified fields are preserved;
+Use `ax.chart.get_style()` and `ax.chart.set_style(...)` for appearance
+on a bar, box or radar panel. Unspecified fields are preserved and
 these setters do not perform automatic layout or adjust ticks. Constructors and
 `fit()` are convenience helpers that may compute statistics, ranges, ticks or
 layout. Copy Python replays style/configuration against matching category and
@@ -259,7 +260,8 @@ still have to satisfy both fields' model constraints.
 For Cartesian charts, `ax.legend(loc="upper left")` accepts upper/lower left/right
 and their renderer names (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`).
 `fig.update("legend", corner="TopLeft", fontsize=11)` edits the existing legend.
-Bounded legends expose visibility through `ax.legend(False)`; `loc` is rejected.
+These locations also work on bar, box and radar panels. Radial figures
+use slice labels.
 
 Use `ax.invert_yaxis()` for depth increasing downwards, after setting increasing
 limits such as `ax.set_ylim(0, 700)`. Inversion preserves limits and tick spacing;

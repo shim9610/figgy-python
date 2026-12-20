@@ -40,8 +40,8 @@ python examples/desktop_editor.py
 
 Source builds require Rust 1.99 or later and a system C/C++ toolchain: MSVC Build
 Tools on Windows, Xcode Command Line Tools on macOS, or a compiler/linker on
-Linux. PyPI provides 0.3.0; this checkout includes the subsequent renderer 0.18
-migration. Compatible prebuilt wheels
+Linux. This checkout includes the [renderer 0.19 integration](RENDERER_019.md).
+Compatible prebuilt wheels
 do not require Rust. PR CI checks native/Jupyter interaction parity and packaged assets; see
 [validation records](HOST_VALIDATION.md) for tested builds.
 
@@ -287,8 +287,9 @@ See [edit and reuse](README_DEMO.md) for the complete workflow.
 
 Pies and donuts use a dedicated native property form for slice values/colors,
 materials, textures, camera tilt and extrusion. They support hover, click/toggle selection, arrow-key navigation, title/label
-dragging, plot-area resizing, Copy Python and Save PNG. Categorical bars and
-boxplots use the same bounded-chart interaction host. These gestures also apply
+dragging, plot-area resizing, Copy Python and PNG, SVG or PDF export.
+Category bars, boxplots and radar charts use the coordinate editor and can
+share a grid with other charts. These gestures also apply
 in the Jupyter WebGPU widget, with properties initially hidden until selection. See [chart and style API](CHART_TYPES.md) and the
 [gallery recipes](../examples/README.md) for construction and host coverage.
 

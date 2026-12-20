@@ -116,11 +116,10 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
   Use `Figure.set_layout(..., gap=...)` to control the grid gutters. Category bar
   labels use automatic placement, which can put a label inside a tall bar.
   Hide value labels with `ax.chart.set_value_labels(position="none")`.
-- Tuple, partial and descending Cartesian limits are accepted. Boxplots and radar
-  accept an explicit increasing value range. Categorical bars use the renderer's
-  automatic range and reject manual limits with `NotImplementedError`; pie/donut
-  charts have no adjustable numeric axis. Automatic bounded ranges are not exposed
-  by the current renderer, so getters do not invent limits.
+- Tuple, partial and descending Cartesian limits are accepted. Bars, boxes
+  and radar plots expose their numeric limits. For example, use
+  `ax.set_ylim(0, 10)` on vertical bars and `ax.set_xlim(0, 10)` on horizontal
+  bars. Pie, donut and sunburst charts have no adjustable numeric axes.
 - `tick_params` supports direction, lengths, label sizes/colors/font family,
   boundary visibility and grid styling. Regular, zero-aligned ticks are
   supported. Arbitrary positions/labels, tick padding and custom callable
@@ -138,7 +137,8 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
   marker sizes before that, and removing markers while retaining their hidden
   style, are outside the supported subset.
 - Legends support corner locations, font sizes, family/size in `prop`, frame
-  colors/alpha and border padding. Bounded legends support visibility only.
+  colors/alpha and border padding. Bars, boxes and radar panels support
+  corner locations. Radial figures use slice labels.
 - `secondary_xaxis` / `secondary_yaxis` expose an existing boundary. Arbitrary
   transformed secondary axes are rejected; use `twinx()` for a separate Y scale.
 - `get_position` / `set_position` use normalized **data-area** bounds.
@@ -148,8 +148,8 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
   `set_ticklabel_offset`, and legend `set_offset` are named Figgy extensions;
   their lengths use points. `arrow()`'s legacy sizes also use points.
 
-Unsupported arguments fail explicitly. Renderer materials, bounded-chart
-containers and arbitrary decoration APIs are **not** full Matplotlib equivalents. Bounded charts expose named Figgy controls:
+Use the panel's `ax.chart` controls for category bars, boxes and radar plots.
+For example, on a category bar chart you can edit the first series and category.
 
 ```python
 ax.chart.set_label_style(fontsize=12)
@@ -158,10 +158,10 @@ ax.chart.set_category_label("category_0", "Baseline")
 ax.chart.set_material("paper")
 ```
 
-These setters keep existing values and IDs. Shared bounded labels have a renderer
-limit of 8–32 logical pixels (8–64 for pies), converted from points at the Figure
-DPI; an out-of-range request raises without changing the document. The chart
-title has independent typography. `set_orientation`, `set_group_width` and
+These setters keep existing values and IDs. `set_label_style` updates axis
+labels for coordinate charts. Pie label sizes are converted from points at
+the figure DPI and must fit 8–64 logical pixels. The chart title has
+independent typography. `set_orientation`, `set_group_width` and
 `set_gap` control categorical bars/boxes; `set_slice`, `set_startangle` and
 `set_inner_radius` control pies/donuts.
 
@@ -345,7 +345,8 @@ spaces, curved arrows and unsupported transforms remain guarded.
 For bounded charts, `ax.chart.get_style()` returns supported reusable keywords.
 `set_style` covers every chart-global material/style leaf, including box
 statistics/outliers, radial camera/light/corners/outlines and radar grid/fill.
-Returned bounded/radial artists use the same named `get_style`/`set_style` API.
+On bars, boxes and radar plots, use `ax.chart` for these methods. Pie and
+donut artists also expose `get_style` and `set_style` directly.
 `chart.get_series()` and `get_categories()` expose IDs with display labels;
 `get_slice_count(detail=True)` inspects detail slices without reading raw SSOT.
 `chart.series(id)`, `chart.cell(category_id, series_id)` and

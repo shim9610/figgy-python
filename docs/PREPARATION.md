@@ -8,9 +8,9 @@ readiness.
 ## Native
 
 Construct the Figure, register the actual series, then call `prepare()` before
-timing/drawing. For Cartesian charts it calls `Renderer.prewarm_all_observed`
-and waits for submitted GPU work. Pie/donut, categorical and boxplot charts
-prepare their own bounded renderer through the current document render. Both
+timing a draw. For coordinate charts, including bars, boxes and radar plots,
+it calls `Renderer::prewarm_all_blocking` and waits for submitted GPU work.
+Pie, donut and sunburst charts prepare their radial document by rendering it. Both
 paths complete one RGBA render of the current document. The call releases the GIL,
 reuses resident columns, preserves settings/revision, and does not encode PNG.
 Allocation/validation errors propagate as Python exceptions. The completed
@@ -92,18 +92,12 @@ performs a native smoke/prewarm operation and prints adapter/stage/timing data.
 Its Figure is closed on exit; it is a diagnostic command, not a reliable cache
 producer for later processes. There is no GPU installation hook.
 
-**Persistent pipeline cache save/restore is not implemented.** All current reports
-set `persistent_cache_supported=False`. Renderer 0.18.0's public construction
-path provides no cache injection; its pipeline descriptors use `cache: None`.
-Creating an unrelated wgpu cache in the wrapper would not cache those pipelines.
-
-An upstream public API must attach an actual cache before renderer pipeline
-creation for wrapper-managed disk persistence to work. wgpu 30 exposes persistent
-pipeline caching for Vulkan. DX12, Metal and browser WebGPU do not expose that
-same portable disk-cache path; any automatic driver/browser caches remain under
-their control. A future supported path must validate GPU/driver/wgpu/renderer
-identity, safely handle stale/corrupt caches, and report a real restored/missed
-cache separately from successful process-local prewarming.
+Preparation reports `persistent_cache_supported=False`. The Python binding
+reuses the native renderer in the current process and does not read or write
+pipeline cache files. Renderer 0.19.8 provides
+`RendererDevice::with_pipeline_cache` for a Vulkan device that requests the
+wgpu pipeline cache feature. The wrapper currently leaves this feature off.
+Metal, DX12 and browser WebGPU use their own driver or browser caches.
 
 Ordinary pip wheel installation copies prebuilt Rust/WASM code. GPU shader machine
 code is created on the target device at runtime, not embedded as a universal

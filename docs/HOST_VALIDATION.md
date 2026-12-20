@@ -1,11 +1,11 @@
 # Host verification history
 
-## Current 0.3 validation setup
+## Current validation
 
-The current binding is `figgyplot 0.3.0`, targeting `figgy-renderer 0.18.1`
-and `figgy-model 0.12.1`. The dated measurements and test totals below belong
-to earlier checkpoints; they are not a test count or performance claim for the
-current release candidate.
+For the current release candidate, see the [renderer integration](RENDERER_019.md)
+and [pull request checks](../.github/workflows/pr-tests.yml). The dated results
+below describe earlier checkpoints, including the development build with
+`figgy-renderer 0.18.1` and `figgy-model 0.12.1`.
 
 ### Native annotation binding and review lifecycle (2026-10-22)
 

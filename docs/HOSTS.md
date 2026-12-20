@@ -13,11 +13,11 @@ f32/f64 → hi/lo staging path. `NativeFigure` and the desktop host share one
 All native Figures in this process now share one GPU instance/adapter,
 device/queue, renderer, resident column pool and pipeline/picking resources.
 Each Figure owns its chart registration, settings, columns and export target.
-Pie/donut, categorical-bar and boxplot Figures own the corresponding upstream
-bounded model/renderer.
-They share the device/queue but use no Cartesian source columns. Native bounded-chart
-windows paint upstream frames to a GPU texture embedded in egui, without PNG or
-RGBA transfer during redraw. Small category values and box summaries remain in the bounded CPU model.
+Category bars, boxplots and radar charts use the same resident column pool as
+line charts. Pie, donut and sunburst figures store slice values in their radial
+document. They share the device and queue and use no Cartesian source columns.
+Radial windows paint frames to a GPU texture embedded in egui without PNG or
+RGBA transfer during redraw.
 Cartesian uploads retain no CPU array copy. See [native sharing](NATIVE_SHARING.md)
 for ownership, capacity, synchronization and explicit release behavior.
 
@@ -81,8 +81,8 @@ The process keeps one reusable main-thread winit loop for close/reopen. These
 APIs do not integrate automatically with a foreign Qt/Tk event loop or `%gui qt`.
 
 Native `fig.info` counts `column_uploads`, `rgba_readbacks`, `png_encodes`.
-For bounded-chart Figures, `allocation_mode="bounded"`; their retained export
-resources are included in `known_gpu_bytes`. Cartesian figures use `resident`.
+Radial figures report `allocation_mode="bounded"`. Coordinate figures,
+including category bars and boxes, report `allocation_mode="resident"`.
 These counters and `columns`/`figure_column_bytes` are per Figure. The
 `gpu_context_id`, `gpu_sharing="process"`, `active_figures`, `pool_capacity_bytes`
 and `pool_used_bytes` describe the shared context. `known_gpu_bytes` includes
@@ -179,6 +179,10 @@ images can take longer on a software GPU. For example,
 `await fig.savefig_async("edited.png", dpi=240, timeout=180)` allows three
 minutes for the browser response. Increasing the timeout does not change
 the data, image resolution or page size.
+
+Closing a view interrupts requests addressed to that view. Other open views
+can still export. After closing the last view, redisplay the figure if you
+created it with `retain_notebook_data=True`. Otherwise rerun the creation cell.
 
 WebGPU needs a supported browser and secure origin (HTTPS or localhost), with a
 usable GPU driver. No native GPU is required in the remote kernel. Unsupported
