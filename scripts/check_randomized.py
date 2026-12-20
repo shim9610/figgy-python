@@ -11,6 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import copy
 import faulthandler
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -133,6 +134,24 @@ def mutate(state, rng):
     else:
         parent[key] = value
     return state, {"path": path, "kind": kind, "value": value}
+
+
+def restore_settings(fig, before):
+    """Reset after one accepted mutation and verify the entire document."""
+    after = fig.get_settings()
+    if after == before:
+        return
+    # Only history may restore retired IDs. Replacing the figure itself
+    # starts a new history, so replay the snapshot for ordinary mutations.
+    if (
+        after["identity"]["figure"] == before["identity"]["figure"]
+        and after["identity"]["retired"] != before["identity"]["retired"]
+    ):
+        fig.undo()
+    else:
+        fig.apply_settings(before)
+    if fig.get_settings() != before:
+        raise AssertionError("failed to restore the pre-mutation document")
 
 
 def fresh(backend):
@@ -412,10 +431,10 @@ def sequential(args, rng, fig, ax, counts, fail, record):
                 fn = rng.choice(
                     [
                         fig.get_settings,
-                        lambda: fig.update("chart_title", text="closed"),
-                        lambda: ax.plot([1, 2]),
+                        partial(fig.update, "chart_title", text="closed"),
+                        partial(ax.plot, [1, 2]),
                         fig.fit,
-                        lambda: fig.show(block=False),
+                        partial(fig.show, block=False),
                     ]
                 )
                 try:
@@ -432,7 +451,7 @@ def sequential(args, rng, fig, ax, counts, fail, record):
             if args.phase == "settings":
                 value, detail = mutate(before[0], rng)
                 name = "apply_settings"
-                fn = lambda: fig.apply_settings(value)
+                fn = partial(fig.apply_settings, value)
             else:
                 name, detail, fn = operation(fig, ax, rng)
             event = {"index": i, "operation": name, "input": detail}
@@ -494,7 +513,7 @@ def sequential(args, rng, fig, ax, counts, fail, record):
                     fig.render_rgba()
                     counts["renders"] += 1
             if args.phase == "settings":
-                fig.apply_settings(before[0])
+                restore_settings(fig, before[0])
             elif i % 50 == 49:
                 fig.close()
                 fig, ax = fresh(args.backend)
@@ -530,10 +549,8 @@ def run_one(args, seed, backend, phase):
         str(directory),
     ]
     start = time.monotonic()
-    with (
-        open(directory / "stdout.log", "w") as out,
-        open(directory / "stderr.log", "w") as err,
-    ):
+    stdout, stderr = directory / "stdout.log", directory / "stderr.log"
+    with stdout.open("w") as out, stderr.open("w") as err:
         process = subprocess.Popen(
             command,
             stdout=out,

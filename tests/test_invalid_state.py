@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -211,11 +212,34 @@ def test_wrong_host_flags_and_async_timeouts_fail_before_transfer():
             asyncio.run(figure.prepare_async(timeout=0.01))
 
 
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_randomized_recovery_restores_renamed_panel_and_skips_noops(backend, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from check_randomized import fresh, restore_settings
+
+    fig, ax = fresh(backend)
+    with fig:
+        before = fig.get_settings()
+        changed = copy.deepcopy(before)
+        changed["identity"]["panels"][0]["id"] = "renamed"
+        fig.apply_settings(changed)
+        fig.apply_settings(fig.get_settings())
+        restore_settings(fig, before)
+        assert fig.get_settings() == before and fig.axes[0] is ax
+        revision = fig.revision
+        restore_settings(fig, before)
+        assert fig.revision == revision
+        changed = copy.deepcopy(before)
+        changed["identity"]["figure"] = "replacement"
+        fig.apply_settings(changed)
+        assert not fig.edit_history["can_undo"]
+        restore_settings(fig, before)
+        assert fig.get_settings() == before
+
+
 def test_small_randomized_campaign_in_subprocess(tmp_path):
-    import json
     import subprocess
     import sys
-    from pathlib import Path
 
     script = Path(__file__).resolve().parents[1] / "scripts" / "check_randomized.py"
     result = subprocess.run(

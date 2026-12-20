@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import time
 
-from check_randomized import mutate
+from check_randomized import mutate, restore_settings
 
 
 def exercise(fig, rng, steps, counts, record, fail):
@@ -108,7 +108,7 @@ def exercise(fig, rng, steps, counts, record, fail):
                         )
                 else:
                     counts["ui_accepted_edits"] += 1
-                    fig.apply_settings(before)
+                    restore_settings(fig, before)
                     pump()
                 xdo("key", "alt+F4")
                 pump()

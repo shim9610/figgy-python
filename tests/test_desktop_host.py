@@ -150,10 +150,9 @@ def test_surface_drag_resize_reopen_and_no_png(tmp_path):
         assert (tmp_path / "native.png").read_bytes().startswith(b"\x89PNG")
         from PIL import Image
 
-        with (
-            Image.open(tmp_path / "ui.png") as ui_png,
-            Image.open(tmp_path / "native.png") as python_png,
-        ):
+        with Image.open(tmp_path / "ui.png") as ui_png, Image.open(
+            tmp_path / "native.png"
+        ) as python_png:
             assert ui_png.size == python_png.size == (960, 600)
             assert np.array_equal(np.asarray(ui_png), np.asarray(python_png))
         assert not info()["properties_open"]
