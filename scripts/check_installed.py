@@ -1,14 +1,30 @@
 """Installed-wheel smoke check without requiring a kernel GPU or display."""
 from concurrent.futures import ThreadPoolExecutor
 import importlib.metadata
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
 
 import numpy as np
+from pypdf import PdfReader, PdfWriter
+
 import figgyplot
+from figgyplot._export_size import physical_size
 from figgyplot._native import NativeFigure
 from check_assets import check_assets
+
+
+def check_pdf_page_size():
+    # Exercise the installed pypdf version without a display or a GPU.
+    writer = PdfWriter()
+    writer.add_blank_page(375, 225)
+    raw = BytesIO()
+    writer.write(raw)
+    page = PdfReader(BytesIO(physical_size(raw.getvalue(), "pdf", 100))).pages[0]
+    for name in ("mediabox", "cropbox", "bleedbox", "trimbox", "artbox"):
+        bounds = tuple(map(float, getattr(page, name)))
+        assert bounds == (0, 0, 360, 216), (name, bounds)
 
 
 def check_style_isolation():
@@ -31,6 +47,7 @@ def main():
     assert (assets / "figgy_bg.wasm").read_bytes()[:4] == b"\x00asm"
     assert (root / "webgpu.js").is_file()
     check_assets(assets)
+    check_pdf_page_size()
     check_style_isolation()
     with figgyplot.Figure(backend="webgpu") as fig:
         fig.axes[0].plot(np.arange(8, dtype=np.float32), id="signal")

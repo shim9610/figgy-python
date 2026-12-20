@@ -10,6 +10,7 @@ from PIL import Image
 
 import figgyplot as fg
 import figgyplot.pyplot as plt
+from export_assertions import assert_page_size
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
@@ -251,7 +252,6 @@ def test_invalid_formats_fail_before_mutation(backend):
 
 @pytest.mark.parametrize("chart", ["line", "pie"])
 def test_native_transparent_export_preserves_state_and_subsequent_background(chart):
-    from pypdf import PdfReader
     from xml.etree.ElementTree import fromstring
 
     with fg.Figure(backend="native", figsize=(5, 4), dpi=100) as fig:
@@ -279,9 +279,7 @@ def test_native_transparent_export_preserves_state_and_subsequent_background(cha
         assert fromstring(binary.getvalue()).tag.endswith("}svg")
         binary = io.BytesIO()
         fig.savefig(binary, format="pdf", transparent=True)
-        assert tuple(map(float, PdfReader(binary).pages[0].mediabox)) == pytest.approx(
-            [0, 0, 360, 288]
-        )
+        assert_page_size(binary.getvalue(), "pdf", inches=(5, 4))
         assert (fig.get_settings(), fig.revision, fig.edit_history) == before
         assert Image.open(io.BytesIO(fig.to_png())).getpixel((0, 0)) == (255, 0, 0, 255)
 

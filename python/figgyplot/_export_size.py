@@ -28,8 +28,13 @@ def physical_size(data, format, dpi):
 
         reader = PdfReader(BytesIO(data))
         writer = PdfWriter()
-        for page in reader.pages:
-            writer.add_page(page).scale_by(factor)
+        for source in reader.pages:
+            page = writer.add_page(source)
+            # Older pypdf scales MediaBox before resolving the optional boxes
+            # that inherit it. Copy their original bounds to avoid scaling twice.
+            for name in ("cropbox", "bleedbox", "trimbox", "artbox"):
+                setattr(page, name, getattr(source, name))
+            page.scale_by(factor)
         if reader.metadata:
             writer.add_metadata(
                 {str(k): str(v) for k, v in reader.metadata.items() if v is not None}

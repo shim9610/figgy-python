@@ -300,6 +300,31 @@ def test_family_preset_fields_and_extracted_styles_are_applied(backend, preset):
             }
 
 
+def test_pdf_rescaling_preserves_explicit_and_inherited_page_boxes():
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import RectangleObject
+
+    from figgyplot._export_size import physical_size
+
+    source = PdfWriter()
+    source.add_blank_page(375, 225)
+    inset = source.add_blank_page(375, 225)
+    inset.cropbox = RectangleObject((10, 15, 365, 210))
+    inset.trimbox = RectangleObject((20, 25, 355, 200))
+    stream = BytesIO()
+    source.write(stream)
+
+    full, inset = PdfReader(BytesIO(physical_size(stream.getvalue(), "pdf", 100))).pages
+    for name in ("mediabox", "cropbox", "bleedbox", "trimbox", "artbox"):
+        assert tuple(map(float, getattr(full, name))) == pytest.approx((0, 0, 360, 216))
+    assert tuple(map(float, inset.mediabox)) == pytest.approx((0, 0, 360, 216))
+    for name in ("cropbox", "bleedbox", "artbox"):
+        assert tuple(map(float, getattr(inset, name))) == pytest.approx((9.6, 14.4, 350.4, 201.6))
+    assert tuple(map(float, inset.trimbox)) == pytest.approx((19.2, 24, 340.8, 192))
+
+
 @pytest.mark.parametrize("dpi", [72, 96, 120, 144])
 @pytest.mark.parametrize("kind", ["line", "pie", "subplot"])
 def test_native_vector_pages_keep_figure_inches_at_every_resolution(dpi, kind):
