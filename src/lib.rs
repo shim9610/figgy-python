@@ -187,6 +187,37 @@ struct Settings {
 }
 
 impl Settings {
+    /// Both hosts serialize the same model and keep the schema stamp
+    /// independent of the pinned renderer patch version.
+    fn from_parts(
+        config: Config,
+        series: Vec<SeriesConfig>,
+        identity: Option<Value>,
+        background: Option<Color>,
+        document: Option<bounded::DocumentChart>,
+    ) -> Self {
+        let mut state = Self {
+            schema_version: if identity.is_some() { 2 } else { 1 },
+            renderer_version: RENDERER_VERSION.into(),
+            config,
+            series,
+            identity,
+            background,
+            radial: None,
+            categorical: None,
+            boxplot: None,
+            radar: None,
+        };
+        use bounded::DocumentChart;
+        match document {
+            Some(DocumentChart::Radial(c)) => state.radial = Some(c),
+            Some(DocumentChart::Categorical(c)) => state.categorical = Some(c),
+            Some(DocumentChart::BoxPlot(c)) => state.boxplot = Some(c),
+            Some(DocumentChart::Radar(c)) => state.radar = Some(c),
+            None => {}
+        }
+        state
+    }
     fn document(&self) -> PyResult<Option<bounded::DocumentChart>> {
         validate_identity(self.identity.as_ref(), &self.config, self.schema_version)?;
         let docs = [
@@ -777,40 +808,16 @@ impl FigureAccess<'_> {
         result
     }
     fn snapshot(&self) -> Settings {
-        Settings {
-            schema_version: if self.data.identity.is_some() { 2 } else { 1 },
-            identity: self.data.identity.clone(),
-            radar: self.data.document.as_ref().and_then(|r| {
-                if let bounded::DocumentChart::Radar(c) = &r.chart {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            }),
-            renderer_version: RENDERER_VERSION.into(),
-            config: self.data.chart.config().clone(),
-            series: self.data.series.clone(),
-            radial: self
-                .data
-                .document
-                .as_ref()
-                .and_then(|r| r.chart.radial().cloned()),
-            categorical: self.data.document.as_ref().and_then(|r| {
-                if let bounded::DocumentChart::Categorical(c) = &r.chart {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            }),
-            boxplot: self.data.document.as_ref().and_then(|r| {
-                if let bounded::DocumentChart::BoxPlot(c) = &r.chart {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            }),
-            background: self.data.background,
-        }
+        self.snapshot_with_document(self.data.document.as_ref().map(|r| r.chart.clone()))
+    }
+    fn snapshot_with_document(&self, document: Option<bounded::DocumentChart>) -> Settings {
+        Settings::from_parts(
+            self.data.chart.config().clone(),
+            self.data.series.clone(),
+            self.data.identity.clone(),
+            self.data.background,
+            document,
+        )
     }
 }
 

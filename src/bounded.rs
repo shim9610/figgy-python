@@ -14,15 +14,6 @@ pub(super) enum DocumentChart {
     Radar(RadarChart),
 }
 impl DocumentChart {
-    pub fn value(&self) -> Value {
-        match self {
-            Self::Radial(c) => serde_json::to_value(c),
-            Self::Categorical(c) => serde_json::to_value(c),
-            Self::BoxPlot(c) => serde_json::to_value(c),
-            Self::Radar(c) => serde_json::to_value(c),
-        }
-        .unwrap()
-    }
     pub fn family(&self) -> &'static str {
         match self {
             Self::Radial(_) => "radial",
@@ -426,9 +417,8 @@ impl FigureAccess<'_> {
             .as_ref()
             .is_some_and(|d| d.chart.family() == chart.family())
         {
-            let mut state = serde_json::to_value(self.snapshot()).map_err(runtime)?;
-            state[chart.family()] = chart.value();
-            return self.apply_settings(&state.to_string());
+            let state = self.snapshot_with_document(Some(chart));
+            return self.apply_settings_model(state);
         }
         if !matches!(
             self.data.chart.config().draw_style,

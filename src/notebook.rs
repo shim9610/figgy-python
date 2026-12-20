@@ -294,37 +294,7 @@ impl NotebookFigure {
         Ok(())
     }
     fn settings_json(&self) -> PyResult<String> {
-        serde_json::to_string(&Settings {
-            schema_version: if self.identity.is_some() { 2 } else { 1 },
-            identity: self.identity.clone(),
-            radar: self.document.as_ref().and_then(|r| {
-                if let bounded::DocumentChart::Radar(c) = r {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            }),
-            renderer_version: RENDERER_VERSION.into(),
-            config: self.chart.config().clone(),
-            series: self.series.clone(),
-            radial: self.document.as_ref().and_then(|c| c.radial().cloned()),
-            categorical: self.document.as_ref().and_then(|c| {
-                if let bounded::DocumentChart::Categorical(c) = c {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            }),
-            boxplot: self.document.as_ref().and_then(|c| {
-                if let bounded::DocumentChart::BoxPlot(c) = c {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            }),
-            background: self.background,
-        })
-        .map_err(runtime)
+        serde_json::to_string(&self.snapshot()).map_err(runtime)
     }
     fn add_series_fitted(
         &mut self,
@@ -436,74 +406,7 @@ impl NotebookFigure {
         Ok(())
     }
     fn apply_settings(&mut self, json: &str) -> PyResult<()> {
-        let before: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
-        let base_revision = self.revision;
-        let mut s: Settings = parse(json)?;
-        if let Some(c) = s.radial.as_mut() {
-            c.normalize_labels();
-        }
-        if !self.history.restoring_identities() {
-            identity::track_identities(&before, &mut s)?;
-        }
-        s.config.sync_subplot_links(Some(self.chart.config()));
-        if !supported_settings_version(s.schema_version, &s.renderer_version) {
-            return Err(invalid("unsupported settings/renderer version"));
-        }
-        validate_config(&s.config)?;
-        validate_background(s.background)?;
-        let document = s.document()?;
-        if document.as_ref().map(|c| c.family()) != self.document.as_ref().map(|c| c.family()) {
-            return Err(invalid("settings cannot change the Figure's chart family"));
-        }
-        if let Some(d) = &document {
-            d.validate(s.config.chart_area.0)?;
-            if !matches!(s.config.draw_style, renderer::config::DrawStyle::Precise) {
-                return Err(invalid(
-                    "bounded charts use materials, not Cartesian draw styles",
-                ));
-            }
-        }
-        validate_draw_style(&s.config, &s.series)?;
-        validate_columns(&s.series, &self.columns.keys().cloned().collect())?;
-        identity::validate_range_rows(&s.series, |id| self.column_row_count(id))?;
-        identity::validate_percent_stacks(&s.config, &s.series, |id| {
-            self.column_extent(id).map(|v| v.min)
-        })?;
-        for series in &s.series {
-            validate_model_numbers(series, "series")?;
-        }
-        chart_api::hide_fill_boundaries(&mut s.series);
-        self.sources
-            .validate(&s.series, &self.series, &s.config, self.chart.config())?;
-        if s.series != self.series
-            || s.config != *self.chart.config()
-            || s.config.colorbar.as_ref().map(|bar| &bar.colormap)
-                != self
-                    .chart
-                    .config()
-                    .colorbar
-                    .as_ref()
-                    .map(|bar| &bar.colormap)
-        {
-            identity::refresh_legends(&mut s.config, &s.series);
-        }
-        if s.series != self.series
-            || s.config != *self.chart.config()
-            || document != self.document
-            || s.background != self.background
-            || s.identity != self.identity
-        {
-            self.document = document;
-            self.chart = Chart::new(s.config);
-            self.series = s.series;
-            self.background = s.background;
-            self.identity = s.identity;
-            self.revision += 1;
-            let after: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
-            self.history
-                .record(before, after, base_revision, self.revision, "Edit chart");
-        }
-        Ok(())
+        self.apply_settings_model(parse(json)?)
     }
     fn edit_history_json(&self) -> String {
         self.history.status().to_string()
@@ -532,12 +435,12 @@ impl NotebookFigure {
         self.history.operations().to_string()
     }
     fn begin_edit(&mut self, label: &str) -> PyResult<()> {
-        let state = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
+        let state = self.history_state()?;
         self.history.begin(state, self.revision, label);
         Ok(())
     }
     fn end_edit(&mut self) -> PyResult<()> {
-        let state = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
+        let state = self.history_state()?;
         self.history.finish(state, self.revision);
         Ok(())
     }
@@ -551,7 +454,7 @@ impl NotebookFigure {
         self.replay_edit(true)
     }
     fn reset_edits(&mut self) -> PyResult<()> {
-        let current = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
+        let current = self.history_state()?;
         let target = self.history.reset_target(&current)?;
         self.begin_edit("Reset edits")?;
         self.history.set_restoring(true);
@@ -561,7 +464,7 @@ impl NotebookFigure {
         result
     }
     fn mark_edit_baseline(&mut self) -> PyResult<()> {
-        let state = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
+        let state = self.history_state()?;
         self.history.mark_baseline(state)
     }
     #[pyo3(signature=(snapshots, spec=None))]
@@ -833,29 +736,40 @@ impl NotebookFigure {
             active_only,
         )?;
         self.fit_extra_axes(&mut fitted, padding, active_only);
-        validate_config(&fitted)?;
-        let mut state: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
-        if fit_exits {
-            let mut series = self.series.clone();
-            Python::attach(|py| {
-                range_links::update(&fitted, &mut series, None, active_only, |samples| {
-                    self.read_range_endpoints(py, samples)
-                })
-            })?;
-            state["series"] = serde_json::to_value(series).map_err(runtime)?;
+        // Public repeated fits can reuse an already validated document.
+        // During insertion (fit_exits=false) the staged series still need
+        // validation. Range links can also change without moving an axis.
+        let fit_links = fit_exits
+            && self
+                .series
+                .iter()
+                .any(|s| s.render_type.range_links().is_some());
+        if fit_exits && !fit_links && fitted == *self.chart.config() {
+            return Ok(());
         }
-        state["config"] = serde_json::to_value(fitted).map_err(runtime)?;
-        self.apply_settings(&state.to_string())
+        let mut state = self.snapshot();
+        state.config = fitted;
+        if fit_links {
+            Python::attach(|py| {
+                range_links::update(
+                    &state.config,
+                    &mut state.series,
+                    None,
+                    active_only,
+                    |samples| self.read_range_endpoints(py, samples),
+                )
+            })?;
+        }
+        self.apply_settings_model(state)
     }
     fn set_range(&mut self, axis: &str, min: f64, max: f64) -> PyResult<()> {
         if !min.is_finite() || !max.is_finite() || min >= max {
             return Err(invalid("range must be finite and increasing"));
         }
         let next = document_fit::set_range(self.chart.config(), axis, min, max, None)?;
-        validate_config(&next)?;
-        let mut state: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
-        state["config"] = serde_json::to_value(next).map_err(runtime)?;
-        self.apply_settings(&state.to_string())
+        let mut state = self.snapshot();
+        state.config = next;
+        self.apply_settings_model(state)
     }
 
     #[getter]
@@ -936,6 +850,90 @@ fn column_extents<T: Number>(a: &[T], allow_missing: bool) -> PyResult<NotebookC
 }
 
 impl NotebookFigure {
+    fn snapshot(&self) -> Settings {
+        self.snapshot_with_document(self.document.clone())
+    }
+    fn snapshot_with_document(&self, document: Option<bounded::DocumentChart>) -> Settings {
+        Settings::from_parts(
+            self.chart.config().clone(),
+            self.series.clone(),
+            self.identity.clone(),
+            self.background,
+            document,
+        )
+    }
+    fn history_state(&self) -> PyResult<Value> {
+        serde_json::to_value(self.snapshot()).map_err(runtime)
+    }
+    fn apply_settings_model(&mut self, mut s: Settings) -> PyResult<()> {
+        let before: Value = self.history_state()?;
+        let base_revision = self.revision;
+        if let Some(c) = s.radial.as_mut() {
+            c.normalize_labels();
+        }
+        if !self.history.restoring_identities() {
+            identity::track_identities(&before, &mut s)?;
+        }
+        s.config.sync_subplot_links(Some(self.chart.config()));
+        if !supported_settings_version(s.schema_version, &s.renderer_version) {
+            return Err(invalid("unsupported settings/renderer version"));
+        }
+        validate_config(&s.config)?;
+        validate_background(s.background)?;
+        let document = s.document()?;
+        if document.as_ref().map(|c| c.family()) != self.document.as_ref().map(|c| c.family()) {
+            return Err(invalid("settings cannot change the Figure's chart family"));
+        }
+        if let Some(d) = &document {
+            d.validate(s.config.chart_area.0)?;
+            if !matches!(s.config.draw_style, renderer::config::DrawStyle::Precise) {
+                return Err(invalid(
+                    "bounded charts use materials, not Cartesian draw styles",
+                ));
+            }
+        }
+        validate_draw_style(&s.config, &s.series)?;
+        validate_columns(&s.series, &self.columns.keys().cloned().collect())?;
+        identity::validate_range_rows(&s.series, |id| self.column_row_count(id))?;
+        identity::validate_percent_stacks(&s.config, &s.series, |id| {
+            self.column_extent(id).map(|v| v.min)
+        })?;
+        for series in &s.series {
+            validate_model_numbers(series, "series")?;
+        }
+        chart_api::hide_fill_boundaries(&mut s.series);
+        self.sources
+            .validate(&s.series, &self.series, &s.config, self.chart.config())?;
+        if s.series != self.series
+            || s.config != *self.chart.config()
+            || s.config.colorbar.as_ref().map(|bar| &bar.colormap)
+                != self
+                    .chart
+                    .config()
+                    .colorbar
+                    .as_ref()
+                    .map(|bar| &bar.colormap)
+        {
+            identity::refresh_legends(&mut s.config, &s.series);
+        }
+        if s.series != self.series
+            || s.config != *self.chart.config()
+            || document != self.document
+            || s.background != self.background
+            || s.identity != self.identity
+        {
+            self.document = document;
+            self.chart = Chart::new(s.config);
+            self.series = s.series;
+            self.background = s.background;
+            self.identity = s.identity;
+            self.revision += 1;
+            let after: Value = self.history_state()?;
+            self.history
+                .record(before, after, base_revision, self.revision, "Edit chart");
+        }
+        Ok(())
+    }
     fn column_extent(&self, id: &str) -> Option<&AxisExtent> {
         self.columns.get(id).map(|column| &column.raw)
     }
@@ -1086,7 +1084,7 @@ impl NotebookFigure {
         }
     }
     fn replay_edit(&mut self, redo: bool) -> PyResult<()> {
-        let current = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
+        let current = self.history_state()?;
         let target = self.history.target(redo, &current)?;
         let result = self.apply_settings(&target.to_string());
         self.history.complete(redo, result.is_ok());
@@ -1101,9 +1099,8 @@ impl NotebookFigure {
             .as_ref()
             .is_some_and(|d| d.family() == document.family())
         {
-            let mut state: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
-            state[document.family()] = document.value();
-            return self.apply_settings(&state.to_string());
+            let state = self.snapshot_with_document(Some(document));
+            return self.apply_settings_model(state);
         }
         if !self.series.is_empty()
             || !self.columns.is_empty()
