@@ -2023,42 +2023,44 @@ impl FigureAccess<'_> {
             .map(|el| el.element_id()))
     }
     fn bounds_json(&mut self, target: &str) -> PyResult<String> {
-        if self.data.document.is_some()
-            && let Some(index) = target
-                .strip_prefix("annotation_")
-                .and_then(|v| v.parse::<usize>().ok())
-        {
-            let frame = self.document_annotations()?;
-            let value = frame.annotations().find(index).and_then(|id|frame.annotations().selection_box(id)).map(|b|json!({"rect":[b.rect().x,b.rect().y,b.rect().width,b.rect().height],"handles":b.handles().iter().map(|r|vec![r.x,r.y,r.width,r.height]).collect::<Vec<_>>()}));
-            return serde_json::to_string(&value).map_err(runtime);
-        }
-
-        if target.starts_with("annotation:") {
+        let bounds = if self.data.document.is_some() {
+            self.document_target(target)?
+                .and_then(|t| t.selection_box())
+        } else if target.starts_with("annotation:") {
             let view = self.annotation_view()?;
             let map = view.annotation_map();
-            let value = map.find(self.annotation_index(target)?).and_then(|id| map.selection_box(id)).map(|b| json!({"rect":[b.rect().x,b.rect().y,b.rect().width,b.rect().height],"handles":b.handles().iter().map(|r|vec![r.x,r.y,r.width,r.height]).collect::<Vec<_>>() }));
-            return serde_json::to_string(&value).map_err(runtime);
-        }
-
-        if self.data.document.is_some() {
-            let frame = self.document_frame()?;
-            let map = frame.decorations();
-            let (id, _) = map
-                .entries()
-                .find(|(_, e)| e.id.element_id() == target)
-                .ok_or_else(|| invalid("unknown decoration"))?;
-            let value=map.selection_box(id).map(|b|json!({"rect":[b.rect().x,b.rect().y,b.rect().width,b.rect().height],"handles":b.handles().iter().map(|r|vec![r.x,r.y,r.width,r.height]).collect::<Vec<_>>()}));
-            return serde_json::to_string(&value).map_err(runtime);
-        }
-        let id = self.element(target)?;
-        let measure = CpuTextMeasure::for_style(&self.data.chart.config().draw_style);
-        let value = self.data.hitmap.selection_box(id, self.data.chart.config(), &measure).map(|b| json!({
-            "rect": [b.rect().x, b.rect().y, b.rect().width, b.rect().height],
-            "handles": b.handles().iter().map(|r| vec![r.x, r.y, r.width, r.height]).collect::<Vec<_>>()
-        }));
+            self.annotation_index(target)
+                .ok()
+                .and_then(|index| map.find(index))
+                .and_then(|id| map.selection_box(id))
+        } else {
+            self.active_element(target).and_then(|id| {
+                let config = self.data.chart.config();
+                self.data.hitmap.selection_box(
+                    id,
+                    config,
+                    &CpuTextMeasure::for_style(&config.draw_style),
+                )
+            })
+        };
+        // A refreshed editor can still hold the name of a removed object.
+        let value = bounds.map(|b| {
+            let r = b.rect();
+            json!({
+                "rect": [r.x, r.y, r.width, r.height],
+                "handles": b.handles().iter().map(|h| [h.x, h.y, h.width, h.height]).collect::<Vec<_>>()
+            })
+        });
         serde_json::to_string(&value).map_err(runtime)
     }
     fn resize_handle(&mut self, target: &str, x: f32, y: f32) -> PyResult<Option<String>> {
+        selection::validate_point(x, y)?;
+        if self.data.document.is_some() {
+            return Ok(self
+                .document_target(target)?
+                .and_then(|t| t.resize_handle([x, y]))
+                .map(|h| format!("{h:?}")));
+        }
         if target.starts_with("annotation:") {
             let view = self.annotation_view()?;
             return Ok(view

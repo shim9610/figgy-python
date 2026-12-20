@@ -17,6 +17,25 @@ def family(settings):
     return next((key for key in _BOUNDED_FAMILIES if settings.get(key) is not None), None)
 
 
+def remap_annotation(target, before, after):
+    """Bounded frames address annotations by position, documents by stable ID."""
+    if not isinstance(target, str) or not target.startswith("annotation_"):
+        return target
+    kind = family(before)
+    suffix = target[len("annotation_"):]
+    if not kind or not suffix.isdecimal():
+        return target  # A coordinate series may use the same name.
+    index = int(suffix)
+    previous = before[kind]["annotations"]["items"]
+    if index >= len(previous) or family(after) != kind:
+        return None
+    identity = previous[index]["id"]
+    for index, item in enumerate(after[kind].get("annotations", {}).get("items", [])):
+        if item["id"] == identity:
+            return f"annotation_{index}"
+    return None
+
+
 @contextmanager
 def reading_settings():
     """Normalize structural errors while unpacking user-supplied settings."""

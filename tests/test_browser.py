@@ -42,6 +42,10 @@ def test_live_editor_select_drag_copy_and_png(tmp_path, delayed_ack):
         release_ack = threading.Event()
         release_ack.set()
         release_started = threading.Event()
+        actions = []
+        pick_ack = threading.Event()
+        pick_ack.set()
+        pick_started = threading.Event()
         if delayed_ack:release_ack.clear()
 
         class Handler(BaseHTTPRequestHandler):
@@ -71,7 +75,11 @@ def test_live_editor_select_drag_copy_and_png(tmp_path, delayed_ack):
             def do_POST(self):
                 content = self.rfile.read(int(self.headers["Content-Length"]))
                 message=json.loads(content)
+                actions.append(message['action'])
                 editor.dispatch(message)
+                if message['action']=='pick':
+                    pick_started.set()
+                    if not pick_ack.wait(10):raise RuntimeError('pick acknowledgement gate was not opened')
                 if delayed_ack and message['action']=='release':
                     release_started.set()
                     if not release_ack.wait(10):raise RuntimeError('release acknowledgement gate was not opened')
@@ -122,14 +130,40 @@ def test_live_editor_select_drag_copy_and_png(tmp_path, delayed_ack):
                 assert "json.loads" not in copied
                 assert copied == fig.to_code()
                 assert page.evaluate('copyAttempts') == [copied]
+                undo = page.locator("[data-undo]")
+                assert undo.is_enabled()
+                before = fig.get_settings()["config"]["chart_title"]["offset_x"]
+                undo.click()
+                page.wait_for_function("editorModel.get('state').settings.config.chart_title.offset_x === 0")
+                page.locator("[data-redo]").click()
+                page.wait_for_function("x=>editorModel.get('state').settings.config.chart_title.offset_x === x",arg=before)
+                # Finish the next drag before the server acknowledges its pick.
+                # Save must include the final delta, grouped in the same undo.
+                page.wait_for_function("document.querySelector('[data-undo]').disabled === false")
+                pick_started.clear()
+                pick_ack.clear()
+                actions.clear()
+                page.mouse.move(x + 15, y + 5)
+                page.mouse.down()
+                assert pick_started.wait(5)
+                page.mouse.move(x + 34, y + 10)
+                page.mouse.up()
                 with page.expect_download() as event:
                     page.locator("[data-save]").click()
+                    pick_ack.set()
                 download = event.value
                 path = tmp_path / "download.png"; download.save_as(path)
                 assert Image.open(path).size == (960, 600)
+                assert actions == ["pick", "drag", "release"]
+                assert path.read_bytes() == editor.image
+                assert fig.get_settings()["config"]["chart_title"]["offset_x"] > before
+                assert undo.is_enabled()
+                undo.click()
+                page.wait_for_function("x=>editorModel.get('state').settings.config.chart_title.offset_x === x",arg=before)
                 page.screenshot(path=str(tmp_path / "editor-browser.png"))
                 assert not errors
                 browser.close()
         finally:
             release_ack.set()
+            pick_ack.set()
             server.shutdown(); server.server_close(); thread.join(timeout=5)

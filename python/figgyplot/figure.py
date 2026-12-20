@@ -728,6 +728,7 @@ class Figure(FigureMethods):
                 return self
             if self.backend == 'native':
                 self._native.apply_settings(json.dumps(settings, allow_nan=False), dpi=self.dpi)
+                self._selection = _document.remap_annotation(self._selection, previous, settings)
             else:
                 self._native.apply_settings(json.dumps(settings, allow_nan=False), series=settings.get('series'))
             # Axis handles depend only on accepted panel and overlay IDs. An
@@ -1410,19 +1411,30 @@ class Figure(FigureMethods):
             self._require_open()
             if self.backend != "native":
                 raise RuntimeError("select_object requires backend='native'; select objects in the WebGPU widget")
+            if not isinstance(target, str) or not target:
+                raise ValueError("select_object() requires an object ID")
             if not any(s["series_id"] == target for s in self.get_settings()["series"]):
-                self._native.bounds_json(target)  # Validate through renderer element IDs.
+                if self._native.bounds_json(target) == "null":
+                    raise ValueError(f"unknown or hidden decoration: {target}")
             self._native.clear_data_selection()
             self._selection = target
 
     def selection_bounds(self):
         with self._lock:
             self._require_open()
-            if isinstance(self._selection, dict):
-                return None
-            if self._selection is None or any(s["series_id"] == self._selection for s in self.get_settings()["series"]):
-                return None
-            return json.loads(self._native.bounds_json(self._selection))
+            return self._selection_bounds()
+
+    def _selection_bounds(self, state=None):
+        if not isinstance(self._selection, str):
+            return None
+        if state is None:
+            state = self.get_settings()
+        if any(s["series_id"] == self._selection for s in state["series"]):
+            return None
+        bounds = json.loads(self._native.bounds_json(self._selection))
+        if bounds is None:
+            self._selection = None
+        return bounds
 
     def selection_details(self):
         """Read the selected data row or cell as a dictionary, or None."""

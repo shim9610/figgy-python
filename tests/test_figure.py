@@ -477,3 +477,104 @@ def test_invalid_pointer_cannot_clear_the_previous_selection(bounded):
                     fig.select(x, y, edit_area=edit_area)
         assert (fig.get_settings(), fig.revision) == before
         assert (fig.selection_bounds() if bounded else fig.selection_details()) == selection
+
+
+@pytest.mark.parametrize("radial", [False, True])
+def test_editor_tracks_annotation_identity_through_deletion(radial):
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        if radial:
+            ax.pie([1, 2, 3])
+        else:
+            ax.plot([1, 2], [1, 2], id="signal")
+        ax.set_title("Title")
+        a, b, _ = [
+            ax.text(x, 0.4, name, id=name, coords="ratio")
+            for x, name in zip([0.25, 0.5, 0.75], "ABC")
+        ]
+        b.select()
+        fig.select_object("annotation_1" if radial else "annotation:B")
+        editor = EditorSession(fig)
+        before = editor.snapshot()
+        assert before["bounds"]
+        with pytest.raises(ValueError, match="unknown|no longer exists"):
+            fig.select_object("annotation_999" if radial else "annotation:missing")
+        assert fig.selection_bounds() == before["bounds"]
+        assert fig.revision == before["revision"]
+
+        with pytest.raises(RuntimeError, match="rollback"):
+            with fig.batch_update():
+                a.remove()
+                raise RuntimeError("rollback")
+        assert editor.snapshot()["selection"] == before["selection"]
+        a.remove()
+        after = editor.snapshot()
+        assert after["selection"] == ("annotation_0" if radial else "annotation:B")
+        assert after["bounds"] == before["bounds"]
+        # A delayed drag must never move C, which has inherited B's index.
+        stale = editor.dispatch(dict(action="drag", revision=before["revision"],
+                                     target=before["selection"], dx=10, dy=0))
+        assert "stale edit" in stale["error"]
+        assert stale["settings"] == after["settings"]
+        b.remove()
+        cleared = editor.snapshot()
+        assert cleared["selection"] is None and cleared["bounds"] is None
+        fig.select_object("chart_title")
+        ax.set_title("")
+        cleared = editor.snapshot()
+        assert cleared["selection"] is None and cleared["bounds"] is None
+
+
+def test_editor_resizes_radial_data_area_using_its_own_handles():
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        ax.pie([1, 2, 3])
+        ax.text(0.5, 0.5, "Note", coords="ratio", id="note")
+        fig.select_object("annotation_0")
+        editor = EditorSession(fig)
+
+        def send(action, **values):
+            state = editor.dispatch(dict(action=action, revision=fig.revision, **values))
+            assert not state["error"]
+            return state
+
+        # Pressing outside a non-resizable annotation should pick the new target.
+        assert send("pick", x=2, y=2, edit_area=True)["handle"] is None
+        send("release")
+        start = send("select", target="data_area")
+        box = start["bounds"]
+        x, y, w, h = box["handles"][0]
+        picked = send("pick", x=x + w/2, y=y + h/2, edit_area=True)
+        assert picked["handle"] == "NW"
+        send("drag", target="data_area", handle=picked["handle"], dx=10, dy=12)
+        final = send("release")["bounds"]["rect"]
+        x, y, w, h = box["rect"]
+        assert final == pytest.approx([x+10, y+12, w-10, h-12], abs=1)
+        fig.undo()
+        assert json_bounds(fig, "data_area")["rect"] == pytest.approx(box["rect"])
+
+
+def test_png_editor_does_not_leave_gestures_open_on_error_or_close(plot):
+    fig, ax = plot
+    ax.set_title("Initial")
+    widget = fig.widget(backend="png")
+
+    def send(action, **values):
+        widget._command(widget, {"action": action, "revision": fig.revision, **values}, [])
+        return widget.state
+
+    invalid = send("pick", x=float("nan"), y=2)
+    assert "finite" in invalid["error"]
+    assert not fig.edit_history["gesture_active"]
+    send("pick", x=2, y=2)
+    assert fig.edit_history["gesture_active"]
+    stale = send("release", revision=fig.revision - 1)
+    assert "stale" in stale["error"]
+    assert not fig.edit_history["gesture_active"]
+    send("pick", x=2, y=2)
+    assert fig.edit_history["gesture_active"]
+    widget.close()
+    assert not fig.edit_history["gesture_active"]
+    ax.set_title("After close")
+    fig.undo()
+    assert ax.get_title() == "Initial"

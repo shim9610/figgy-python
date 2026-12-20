@@ -82,6 +82,7 @@ class PNGFigureWidget(anywidget.AnyWidget):
             self._handling = False
 
     def close(self):
+        self._editor._finish_drag()
         self.figure._widgets.discard(self)
         super().close()
 

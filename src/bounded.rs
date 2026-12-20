@@ -382,6 +382,28 @@ impl DocumentFrame {
         f.hit_test(p).is_some() || f.hit_test_at_rest(p).is_some()
     }
 }
+// A hit ID is meaningful only in the map that produced it. Keep bounds,
+// resize handles and drag operations on the same renderer-owned geometry.
+pub(super) enum DocumentTarget {
+    Annotation(Arc<renderer::BoundedAnnotationFrame>, HitId),
+    Decoration(DocumentFrame, HitId),
+}
+
+impl DocumentTarget {
+    pub(super) fn selection_box(&self) -> Option<renderer::SelectionBox> {
+        match self {
+            Self::Annotation(frame, id) => frame.annotations().selection_box(*id),
+            Self::Decoration(frame, id) => frame.decorations().selection_box(*id),
+        }
+    }
+    pub(super) fn resize_handle(&self, point: [f32; 2]) -> Option<ResizeHandle> {
+        match self {
+            Self::Annotation(frame, id) => frame.annotations().hit_resize_handle(*id, point),
+            Self::Decoration(frame, id) => frame.decorations().hit_resize_handle(*id, point),
+        }
+    }
+}
+
 impl FigureAccess<'_> {
     pub(super) fn set_radial(&mut self, json: &str) -> PyResult<()> {
         self.set_document(DocumentChart::Radial(parse(json)?))
@@ -507,6 +529,22 @@ impl FigureAccess<'_> {
         };
         serde_json::to_string(&value).map_err(runtime)
     }
+    pub(super) fn document_target(&mut self, target: &str) -> PyResult<Option<DocumentTarget>> {
+        if let Some(index) = target
+            .strip_prefix("annotation_")
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            let frame = self.document_annotations()?;
+            let hit = frame.annotations().find(index);
+            return Ok(hit.map(|id| DocumentTarget::Annotation(frame, id)));
+        }
+        let frame = self.document_frame()?;
+        let hit = frame
+            .decorations()
+            .entries()
+            .find(|(_, e)| e.id.element_id() == target);
+        Ok(hit.map(|(id, _)| DocumentTarget::Decoration(frame, id)))
+    }
     pub(super) fn document_drag(
         &mut self,
         target: &str,
@@ -514,56 +552,47 @@ impl FigureAccess<'_> {
         dy: f32,
         handle: Option<&str>,
     ) -> PyResult<bool> {
-        if let Some(index) = target
-            .strip_prefix("annotation_")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            let frame = self.document_annotations()?;
-            let map = frame.annotations();
-            let id = map
-                .find(index)
-                .ok_or_else(|| invalid("annotation is not visible"))?;
-            let mut chart = self.data.document.as_ref().unwrap().chart.clone();
-            let result = if let Some(handle) = handle {
-                let handle = ALL_HANDLES
+        let target = self
+            .document_target(target)?
+            .ok_or_else(|| invalid("unknown or hidden decoration"))?;
+        let handle = handle
+            .map(|name| {
+                ALL_HANDLES
                     .into_iter()
-                    .find(|h| format!("{h:?}") == handle)
-                    .ok_or_else(|| invalid("unknown resize handle"))?;
-                map.resize_by(chart.annotations_mut(), id, handle, dx, dy)
-            } else {
-                map.drag_by(chart.annotations_mut(), id, dx, dy)
-            };
-            if result == Some(renderer::layout::NudgeResult::Moved) {
-                self.set_document(chart)?;
-                return Ok(true);
-            }
-            return Ok(false);
-        }
-        let frame = self.document_frame()?;
-        let map = frame.decorations();
-        let (id, _) = map
-            .entries()
-            .find(|(_, e)| e.id.element_id() == target)
-            .ok_or_else(|| invalid("unknown decoration"))?;
+                    .find(|h| format!("{h:?}") == name)
+                    .ok_or_else(|| invalid("unknown resize handle"))
+            })
+            .transpose()?;
         let mut chart = self.data.document.as_ref().unwrap().chart.clone();
-        let result = if let Some(handle) = handle {
-            let h = ALL_HANDLES
-                .into_iter()
-                .find(|h| format!("{h:?}") == handle)
-                .ok_or_else(|| invalid("unknown resize handle"))?;
-            map.resize_by(chart.decorations_mut(), id, h, dx, dy)
-        } else {
-            map.drag_by(chart.decorations_mut(), id, dx, dy)
+        let result = match &target {
+            DocumentTarget::Annotation(frame, id) => match handle {
+                Some(h) => frame
+                    .annotations()
+                    .resize_by(chart.annotations_mut(), *id, h, dx, dy),
+                None => frame
+                    .annotations()
+                    .drag_by(chart.annotations_mut(), *id, dx, dy),
+            },
+            DocumentTarget::Decoration(frame, id) => match handle {
+                Some(h) => frame
+                    .decorations()
+                    .resize_by(chart.decorations_mut(), *id, h, dx, dy),
+                None => frame
+                    .decorations()
+                    .drag_by(chart.decorations_mut(), *id, dx, dy),
+            },
         };
         if result != Some(renderer::layout::NudgeResult::Moved) {
             return Ok(false);
         }
-        let rect = self.data.chart.config().chart_area.0;
-        self.document_renderer()?
-            .renderer
-            .as_mut()
-            .unwrap()
-            .prepare(&chart, (rect.width, rect.height), 1.)?;
+        if matches!(target, DocumentTarget::Decoration(..)) {
+            let rect = self.data.chart.config().chart_area.0;
+            self.document_renderer()?
+                .renderer
+                .as_mut()
+                .unwrap()
+                .prepare(&chart, (rect.width, rect.height), 1.)?;
+        }
         self.set_document(chart)?;
         Ok(true)
     }
