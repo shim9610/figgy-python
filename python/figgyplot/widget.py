@@ -14,6 +14,11 @@ from .editor import EditorSession
 from .figure import _display_texts
 
 
+# Ship static texts. Path-backed anywidget assets subscribe each widget to
+# class-level file changes, keeping closed widgets and their Figures alive.
+_EDITOR_CSS = Path(__file__).with_name("editor.css").read_text(encoding="utf-8")
+
+
 def _calendar_origins(value, encode):
     """Carry timestamp i64 values across the JavaScript link as decimal text."""
     if isinstance(value, list):
@@ -49,8 +54,8 @@ def _fit_edited_titles(before, after):
 
 
 class PNGFigureWidget(anywidget.AnyWidget):
-    _esm = Path(__file__).with_name("editor.js")
-    _css = Path(__file__).with_name("editor.css")
+    _esm = Path(__file__).with_name("editor.js").read_text(encoding="utf-8")
+    _css = _EDITOR_CSS
     state = traitlets.Dict().tag(sync=True)
     image = traitlets.Bytes().tag(sync=True)
 
@@ -59,12 +64,13 @@ class PNGFigureWidget(anywidget.AnyWidget):
         figure._ensure_edit_baseline()
         self._editor = EditorSession(figure)
         self._handling = False
+        self._closed = False
         super().__init__()
         self.refresh()
         self.on_msg(self._command)
 
     def refresh(self):
-        if self._handling:
+        if self._closed or self._handling:
             return
         with self.hold_sync():
             state = self._editor.snapshot()
@@ -72,6 +78,8 @@ class PNGFigureWidget(anywidget.AnyWidget):
             self.image = self._editor.image
 
     def _command(self, widget, content, buffers):
+        if self._closed:
+            return
         self._handling = True
         try:
             state = self._editor.dispatch(content)
@@ -82,9 +90,13 @@ class PNGFigureWidget(anywidget.AnyWidget):
             self._handling = False
 
     def close(self):
+        if getattr(self, "_closed", True):
+            return
+        self._closed = True
         self._editor._finish_drag()
         self.figure._widgets.discard(self)
         super().close()
+        self.image = self._editor.image = b""
 
 
 class _AsyncSignal:
@@ -124,8 +136,8 @@ class _AsyncSignal:
 
 class FigureWidget(anywidget.AnyWidget):
     """Browser WebGPU host. Comm carries assets, binary columns and settings only."""
-    _esm = Path(__file__).with_name("webgpu.js")
-    _css = Path(__file__).with_name("editor.css")
+    _esm = Path(__file__).with_name("webgpu.js").read_text(encoding="utf-8")
+    _css = _EDITOR_CSS
     state = traitlets.Dict().tag(sync=True)
     manifest = traitlets.List().tag(sync=True)
     columns = traitlets.List(traitlets.Bytes()).tag(sync=True)
@@ -177,6 +189,13 @@ class FigureWidget(anywidget.AnyWidget):
                 with self.hold_sync():
                     self.manifest, self.columns = self.figure._native.payload(seal=seal)
 
+    def _release_payload(self):
+        # Widget traits own references independent of the Figure's snapshots.
+        # Keep the Figure usable if display was canceled or retention is on.
+        self.columns = []
+        self.wasm = b""
+        self.wasm_js = ""
+
     def _repr_mimebundle_(self, **kwargs):
         if not self._clients and not self._closed:
             # display(widget) can be followed immediately by await fig.sync()
@@ -206,7 +225,7 @@ class FigureWidget(anywidget.AnyWidget):
             self._ready_event.clear()
 
     def refresh(self):
-        if not self._handling:
+        if not self._closed and not self._handling:
             self._refresh_payload()
             settings = self.figure.get_settings()
             from ._codegen import editor_code_payload
@@ -227,6 +246,8 @@ class FigureWidget(anywidget.AnyWidget):
                           "log_bounds": {axis: self.figure._native.log_bounds(axis) for axis in dimensions}}
 
     def _command(self, widget, content, buffers):
+        if self._closed:
+            return
         action = content.get("action")
         if action == 'review_image':
             try:
@@ -263,8 +284,6 @@ class FigureWidget(anywidget.AnyWidget):
             except Exception as exc:
                 self.send(dict(action='review_result',error=str(exc)))
         elif action == "mounted":
-            if self._closed:
-                return
             self._refresh_payload(seal=True)
             if not self._clients:
                 self.status = "initializing"
@@ -278,9 +297,7 @@ class FigureWidget(anywidget.AnyWidget):
                 self.figure._native.acknowledged()
                 if not self.figure._native.retain:
                     with self.hold_sync():
-                        self.columns = []
-                        self.wasm = b""
-                        self.wasm_js = ""
+                        self._release_payload()
                 self.browser_info = content.get("info", {})
                 self.status = "ready"
                 self._clients[content.get("client")] = True
@@ -409,6 +426,8 @@ class FigureWidget(anywidget.AnyWidget):
                 future.cancel()
 
     def close(self):
+        if getattr(self, "_closed", True):
+            return
         self._closed = True
         self._ready_event.set()
         self._mounted_event.set()
@@ -416,5 +435,12 @@ class FigureWidget(anywidget.AnyWidget):
             if not future.done():
                 future.set_exception(RuntimeError("Figure widget closed"))
         self._pending.clear()
+        self._clients.clear()
         self.figure._widgets.discard(self)
         super().close()
+        # Close the comm before clearing traits so no final payload update is sent.
+        self._release_payload()
+        self.pdf_js = ""
+        self.review_font_data = b""
+        if "image_previews" in self.review:
+            self.review = {key: value for key, value in self.review.items() if key != "image_previews"}

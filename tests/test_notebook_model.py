@@ -45,6 +45,62 @@ def test_native_notebook_fallback_is_explicit():
     fig.close()
 
 
+@pytest.mark.parametrize("ready,retain", [(False, False), (True, True)])
+def test_closed_widget_releases_its_payload_and_cannot_seal_a_replacement(ready, retain):
+    fig, ax = subplots(backend="webgpu", retain_notebook_data=retain)
+    with fig:
+        x = np.arange(32, dtype=np.float32)
+        ax.plot(x, x)
+        widget = fig.widget(auto_prepare=False)
+        if ready:
+            for action in ("mounted", "ready"):
+                widget._command(widget, dict(action=action, client="old"), [])
+        assert widget.wasm and widget.columns
+        widget.review_font_data = b"font"
+        widget.review = {"approved": True, "image_previews": {"id": "image data"}}
+        widget.close()
+        widget.close()
+        assert not widget.columns and not widget.wasm and not widget.wasm_js
+        assert not widget.pdf_js and not widget.review_font_data
+        assert widget.review == {"approved": True}
+        assert not widget._clients
+
+        # The old comm can no longer claim the new view's data or seal a
+        # Figure whose first display was canceled before uploading.
+        for action in ("mounted", "ready"):
+            widget._command(widget, dict(action=action, client="old"), [])
+        widget.refresh()
+        assert not widget.columns and not widget._clients
+        if not ready:
+            ax.plot(x, -x)
+        replacement = fig.widget()
+        assert replacement.wasm.startswith(b"\x00asm")
+        assert np.array_equal(np.frombuffer(replacement.columns[0], dtype="<f4"), x)
+        assert len(replacement.columns) == (2 if ready else 4)
+    assert not replacement.wasm and not replacement.columns
+
+
+def test_close_fails_inflight_request_and_ignores_late_view_events():
+    async def check():
+        fig, ax = subplots(backend="webgpu")
+        ax.plot([1, 2], [2, 1])
+        widget = fig.widget()
+        messages = asyncio.Queue()
+        widget.send = messages.put_nowait
+        for action in ("mounted", "ready"):
+            widget._command(widget, dict(action=action, client="a"), [])
+        waiting = asyncio.create_task(fig.to_png_async())
+        request = await asyncio.wait_for(messages.get(), 1)
+        fig.close()
+        with pytest.raises(RuntimeError, match="widget closed"):
+            await asyncio.wait_for(waiting, 1)
+        widget._command(widget, dict(action="result", id=request["id"]), [b"late"])
+        widget._command(widget, dict(action="mounted", client="stale"), [])
+        assert not widget._pending and not widget._clients
+
+    asyncio.run(check())
+
+
 def test_positive_log_bounds_survive_binary_transfer_release():
     fig, ax = subplots(backend='webgpu')
     try:

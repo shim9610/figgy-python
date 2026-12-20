@@ -4931,7 +4931,8 @@ assert (await fig.to_png_async(timeout=120)).startswith(b'\\x89PNG')
 
 
 @pytest.mark.skipif(NEEDS_UI, reason="requires real Jupyter and WebGPU views")
-def test_jupyter_reopens_retained_data_after_last_view_is_disposed(tmp_path):
+@pytest.mark.parametrize("close_widget", [False, True])
+def test_jupyter_reopens_retained_data_after_last_view_is_disposed(tmp_path, close_widget):
     source = """
 import figgyplot as fg
 fig, ax = fg.subplots(backend="webgpu", retain_notebook_data=True)
@@ -4950,6 +4951,13 @@ else:
     raise AssertionError('sync succeeded without a mounted view')
 assert not fig.widget()._pending
 ax.set_title("Reopened")
+""")
+        if close_widget:
+            execute("""
+old_widget = fig.widget()
+old_widget.close()
+assert not old_widget.wasm and not old_widget.columns
+assert fig.widget() is not old_widget
 """)
         page.evaluate("""async () => {
             const app = window.jupyterapp, panel = app.shell.currentWidget;

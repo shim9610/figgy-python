@@ -131,6 +131,24 @@ def test_widget_command_updates_native_state_and_png(plot):
     widget.close()
 
 
+@pytest.mark.parametrize("backend,view", [("native", "png"), ("webgpu", "webgpu")])
+def test_closed_widgets_do_not_keep_figures_alive(backend, view):
+    import gc
+    import weakref
+
+    def make_and_close():
+        fig, ax = figgy.subplots(backend=backend)
+        with fig:
+            ax.plot([1, 2], [2, 1])
+            widget = fig.widget(backend=view)
+            return weakref.ref(fig), weakref.ref(widget)
+
+    figure_ref, widget_ref = make_and_close()
+    gc.collect()
+    assert widget_ref() is None
+    assert figure_ref() is None
+
+
 def test_invalid_arrays_do_not_leak_columns(plot):
     fig, ax = plot
     for y in ([np.nan, np.nan], ["a", "b"]):
@@ -574,7 +592,11 @@ def test_png_editor_does_not_leave_gestures_open_on_error_or_close(plot):
     send("pick", x=2, y=2)
     assert fig.edit_history["gesture_active"]
     widget.close()
+    assert not widget.image and not widget._editor.image
+    send("pick", x=2, y=2)
+    widget.refresh()
     assert not fig.edit_history["gesture_active"]
+    assert not widget.image
     ax.set_title("After close")
     fig.undo()
     assert ax.get_title() == "Initial"

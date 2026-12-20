@@ -137,6 +137,10 @@ do not change the chart. After successful browser upload, default snapshots and
 widget buffer traits are cleared. JS input buffers become collectible; freed WASM
 input allocations do not shrink the WASM linear memory's reserved capacity.
 Browser GPU resources remain until the widget view is disposed.
+Closing a widget releases its own buffers even if the notebook still references
+it. If you cancel before upload or create the Figure with
+`retain_notebook_data=True`, displaying the Figure again sends its snapshots
+to a new widget. Closing the Figure also releases those snapshots.
 The browser font-family entry uses fonts available to the WASM renderer; it
 cannot scan the user's system fonts. Without a registered family, renderer
 fallback remains in effect. This change adds family editing, not custom-font
