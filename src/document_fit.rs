@@ -150,10 +150,7 @@ pub(super) fn edited_chart(
 
 pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {
     let active = config.active_layer();
-    matches!(
-        active,
-        renderer::LayerRef::Base | renderer::LayerRef::Subplot(_)
-    ) && !added.is_empty()
+    !added.is_empty()
         && added
             .iter()
             .all(|spec| config.layer_of_series(&spec.series_id) == active)
@@ -381,9 +378,22 @@ pub(super) fn uses_paired_xy(spec: &SeriesConfig) -> bool {
     ) && !matches!(spec.render_type, renderer::DataRenderType::Vector(_))
 }
 
+// The renderer fits a linked Y through its overlay, but a linked X
+// through its parent. When fitting just that overlay, include the X
+// domain of the parent group without changing the parent's Y range.
+fn shared_x_owner(config: &Config) -> Option<renderer::LayerRef> {
+    let layer = config.active_layer();
+    config
+        .overlay_of_layer(layer)
+        .filter(|overlay| overlay.link_x)?;
+    Some(interaction::base_layer(interaction::panel_index(layer)))
+}
+
 pub(super) fn in_scope(config: &Config, series: &SeriesConfig, active_only: bool) -> bool {
     !active_only
         || config.series_fit_roles(config.active_layer(), &series.series_id) != (false, false)
+        || shared_x_owner(config)
+            .is_some_and(|owner| config.series_fit_roles(owner, &series.series_id).0)
 }
 
 pub(super) fn oriented(
@@ -462,11 +472,20 @@ pub(super) fn fit(
         }
     }
     let mut result = Chart::new(config.clone());
+    // For a full fit the parent is already included in layers().
+    let shared_x = if active_only {
+        shared_x_owner(config)
+    } else {
+        None
+    };
     for layer in layers(config, active_only) {
         let mut x = FitExtent::EMPTY;
         let mut y = FitExtent::EMPTY;
         for (spec, extent) in series.iter().zip(&extents) {
-            let (fit_x, fit_y) = config.series_fit_roles(layer, &spec.series_id);
+            let (mut fit_x, fit_y) = config.series_fit_roles(layer, &spec.series_id);
+            if let Some(owner) = shared_x {
+                fit_x = config.series_fit_roles(owner, &spec.series_id).0;
+            }
             if !fit_x && !fit_y {
                 continue;
             }
@@ -482,6 +501,9 @@ pub(super) fn fit(
         let (x_axis, y_axis) = scaling_axes(config, layer);
         let x = drawable_extent(x_axis, x);
         let y = drawable_extent(y_axis, y);
+        if let Some(owner) = shared_x {
+            result.auto_fit_layer_extent(owner, &x, &FitExtent::EMPTY, padding);
+        }
         result.auto_fit_layer_extent(layer, &x, &y, padding);
     }
     Ok(result.config().clone())

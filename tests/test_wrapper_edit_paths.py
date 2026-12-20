@@ -418,6 +418,40 @@ def test_axis_limits_inside_a_batch_commit_with_the_batch():
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize("method", ["twinx", "twiny"])
+@pytest.mark.parametrize("position", [0, 1])
+def test_twin_series_fit_only_its_own_and_shared_axes(backend, method, position):
+    with fg.Figure(backend=backend, grid=[["left", "right"]]) as fig:
+        other, main = fig.axes[1 - position], fig.axes[position]
+        other.plot([10, 12], [14, 16])
+        other.set_xlim(8, 20)
+        other.set_ylim(22, 4)
+        main.plot([0, 1], [2, 3])
+        main.set_xlim(-10, 10)
+        main.set_ylim(-20, 20)
+        twin = getattr(main, method)()
+        twin.plot([2, 4], [6, 8])
+        assert other.get_xlim() == (8, 20)
+        assert other.get_ylim() == (22, 4)
+        if method == "twinx":
+            assert main.get_ylim() == (-20, 20)
+            assert main.get_xlim() == twin.get_xlim() == pytest.approx((-.2, 4.2))
+            assert twin.get_ylim() == pytest.approx((5.9, 8.1))
+        else:
+            assert main.get_xlim() == (-10, 10)
+            assert main.get_ylim() == twin.get_ylim() == pytest.approx((1.7, 8.3))
+            assert twin.get_xlim() == pytest.approx((1.9, 4.1))
+        twin.fit(padding=0)
+        assert twin.get_xlim() == ((0, 4) if method == "twinx" else (2, 4))
+        assert twin.get_ylim() == ((6, 8) if method == "twinx" else (2, 8))
+        assert other.get_xlim() == (8, 20)
+        assert other.get_ylim() == (22, 4)
+        fig.fit(padding=0)
+        assert other.get_xlim() == (10, 12)
+        assert other.get_ylim() == (16, 14)
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("method", ["twinx", "twiny"])
 def test_twin_limits_and_inversion_edit_only_the_coordinate_owner(backend, method):
     with fg.Figure(backend=backend, grid=[["left", "right"]]) as fig:
         left, main = fig.axes

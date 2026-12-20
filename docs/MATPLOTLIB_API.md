@@ -132,7 +132,10 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
 - Tuple, partial and descending Cartesian limits are accepted. With
   `sharex` or `sharey`, changing a member's limits also updates the group's
   direction. `twinx()` shares X and keeps its own Y. `twiny()` shares Y and
-  keeps its own X. To keep existing ticks and direction, pass increasing
+  keeps its own X. Adding a series to a twin fits its own axis and the
+  shared axis, including all linked series. It leaves independent axes
+  untouched. Set manual limits after adding the last series that uses
+  those axes. To keep existing ticks and direction, pass increasing
   bounds to `set_xlim_without_tick_auto()` or `set_ylim_without_tick_auto()`.
 - Bars, boxes and radar plots expose their numeric limits. For example, use
   `ax.set_ylim(0, 10)` on vertical bars and `ax.set_xlim(0, 10)` on horizontal
