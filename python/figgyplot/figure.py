@@ -19,7 +19,7 @@ from . import _chart_text
 from ._colors import TAB10, rgba as _color
 from ._lines import stroke_pattern
 from ._markers import _MARKERS, point_shape
-from ._validation import alpha_value
+from ._validation import alpha_value, number
 from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
 from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 
@@ -1115,6 +1115,8 @@ class Figure(FigureMethods):
         radius_panels = set()
         diagram_layers = []
         for spec in state["series"]:
+            if "CategoryBars" not in spec["render_type"] and "Feynman" not in spec["render_type"]:
+                continue
             owner = _document.series_panel_id(state, spec["series_id"])
             if panel_id is not None and owner != panel_id:
                 continue
@@ -1468,27 +1470,45 @@ class Figure(FigureMethods):
         padding fraction to override either default.
         For WebGPU, await `sync()` after display to complete rose and Feynman label fitting.
         """
+        self._fit(padding)
+        return self
+
+    def _fit(self, padding, axes=None):
         self._require_data_edit()
         with self._lock:
             self._require_open()
-            kind = _family(self.get_settings())
+            if padding is not None:
+                padding = number(padding, "padding")
+                if padding < 0:
+                    raise ValueError("padding must be non-negative")
+            state = self.get_settings()
+            kind = _family(state)
+            changed_layer = axes is not None and axes._activate_in(state)
             if kind:
-                state = self.get_settings()
                 state[kind]['decorations']['data_area'] = None
                 if kind in ('boxplot', 'radar'): state[kind]['value_range'] = None
-                return self.apply_settings(state)
+                self.apply_settings(state)
+                return
+            if changed_layer:
+                self.apply_settings(state)
             if padding is None:
-                series = self.get_settings()['series']
+                series = state['series']
                 padding = 0.0 if series and all(
                     any(kind in s['render_type'] for kind in ('Heatmap', 'Contour', 'HeatmapContour'))
                     for s in series
                 ) else 0.05
             base_revision = self.revision
-            self._native.fit(float(padding))
-            self._changed()
+            fit = self._native.fit if axes is None else self._native.fit_active
+            fit(padding)
+            if self.revision != base_revision:
+                self._changed()
             if self.backend == 'webgpu':
-                self._queue_renderer_fit(self.get_settings(), base_revision, diagram_padding=float(padding))
-        return self
+                # Only layer membership and chart kinds are needed here.
+                # Fitting changes ranges, not those bindings.
+                self._queue_renderer_fit(
+                    state, base_revision, None if axes is None else axes.subplot_id,
+                    diagram_padding=padding,
+                )
 
     def widget(self, *, backend=None, auto_prepare=True):
         """Create a browser view; auto_prepare=False defers GPU initialization.
@@ -1832,11 +1852,19 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         return self
 
     def activate(self):
-        state = self.figure.get_settings()
-        owner = state[_family(state)] if _family(state) else state['config']
-        owner['active_layer'] = _document.target_layer(state, self.subplot_id, self.overlay_id)
-        self.figure.apply_settings(state)
+        with self.figure._lock:
+            state = self.figure.get_settings()
+            if self._activate_in(state):
+                self.figure.apply_settings(state)
         return self
+
+    def _activate_in(self, state):
+        owner = state[_family(state) or "config"]
+        layer = _document.target_layer(state, self.subplot_id, self.overlay_id)
+        if owner.get("active_layer", "Base") == layer:
+            return False
+        owner["active_layer"] = layer
+        return True
 
     def twinx(self, *, id=None):
         """Share X and add an independent Y axis to the panel."""
@@ -1879,20 +1907,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         return self.configure(polar=defaults)
 
     def fit(self, padding=0.05):
-        self.figure._require_data_edit()
-        with self.figure._lock:
-            self.activate()
-            if _family(self.figure.get_settings()):
-                self.figure.fit(padding)
-            else:
-                base_revision = self.figure.revision
-                self.figure._native.fit_active(float(padding))
-                self.figure._changed()
-                if self.figure.backend == 'webgpu':
-                    self.figure._queue_renderer_fit(
-                        self.figure.get_settings(), base_revision, self.subplot_id,
-                        diagram_padding=float(padding),
-                    )
+        self.figure._fit(padding, axes=self)
         return self
 
     def _owned_series(self, state):
@@ -1934,9 +1949,9 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def set_draw_style(self, mode="precise", **options):
         if mode not in ('precise', 'sketch', 'milkyway', 'constellation'):
             raise ValueError('draw style must be precise, sketch, milkyway or constellation')
-        if _family(self.figure.get_settings()):
-            raise ValueError('bounded charts use their own material/style properties')
         state = self.figure.get_settings()
+        if _family(state):
+            raise ValueError('bounded charts use their own material/style properties')
         cfg = self._config(state)
         cfg['draw_style'] = dict(mode=mode, **options)
         cfg['chart_title']['top_margin'] = fitted_chart_title_margin(json.dumps(cfg, allow_nan=False))

@@ -578,3 +578,44 @@ def test_png_editor_does_not_leave_gestures_open_on_error_or_close(plot):
     ax.set_title("After close")
     fig.undo()
     assert ax.get_title() == "Initial"
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_fit_validates_before_activation_and_does_not_resubmit_active_panel(backend, monkeypatch):
+    with figgy.Figure(backend=backend, grid=[["a", "b"]]) as fig:
+        left, right = fig.axes
+        left.plot([1, 2], [1, 2])
+        right.plot([3, 4], [5, 7])
+        left.activate()
+        before = fig.get_settings(), fig.revision, fig.edit_history
+        for padding in (-1, np.nan, np.inf):
+            with pytest.raises(ValueError, match="padding"):
+                right.fit(padding)
+            assert (fig.get_settings(), fig.revision, fig.edit_history) == before
+
+        left_range = left.get_xlim()
+        assert right.fit(0) is right
+        assert left.get_xlim() == left_range
+        assert right.get_ylim() == pytest.approx((5, 7))
+        assert fig.get_settings()["config"]["active_layer"] == {"Subplot": 0}
+        fig.fit(0)
+        widget = fig.widget(backend="png") if backend == "native" else fig.widget()
+        base = fig.revision
+        reads = []
+        read = fig.get_settings
+
+        def snapshot():
+            reads.append(True)
+            return read()
+
+        def unexpected(*args, **kwargs):
+            pytest.fail("unchanged fit must not resubmit settings or refresh an editor")
+
+        monkeypatch.setattr(fig, "get_settings", snapshot)
+        monkeypatch.setattr(fig, "apply_settings", unexpected)
+        monkeypatch.setattr(widget, "refresh", unexpected)
+        for op in (right.activate, lambda: right.fit(0), lambda: fig.fit(0)):
+            reads.clear()
+            op()
+            assert len(reads) == 1
+            assert fig.revision == base

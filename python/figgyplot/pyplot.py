@@ -48,7 +48,8 @@ def subplot(nrows, ncols, index):
                     nrows, ncols, _canvas_size(state), first=fig.axes[0].subplot_id
                 )
                 fig.set_layout(grid)
-                layout = fig.get_settings()["identity"]["layout"]
+                state = fig.get_settings()
+                layout = state["identity"]["layout"]
             grid = layout["grid"]
             if len(grid) != nrows or any(len(row) != ncols for row in grid):
                 raise ValueError("subplot() must match the current grid. Use fig.set_layout() to change it.")
@@ -57,7 +58,9 @@ def subplot(nrows, ncols, index):
             if panel is None:
                 raise ValueError("subplot() selected an unoccupied slot")
             ax = fig._axes_for(panel)
-        return ax.activate()
+        if ax._activate_in(state):
+            fig.apply_settings(state)
+        return ax
 
 
 def subplots(*args, **kwargs):
