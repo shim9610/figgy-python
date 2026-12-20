@@ -760,12 +760,13 @@ class Figure(FigureMethods):
         families = value if isinstance(value, (list, tuple)) else (value,)
         if not families or not all(isinstance(name, str) for name in families):
             raise ValueError("font must be a font family name or a nonempty list of names")
-        # Notebook fonts resolve in the browser. The kernel cannot inspect
-        # that environment, so keep the requested first choice.
-        if self.backend != "native":
-            return families[0]
         for name in families:
-            if font_family_available(name):
+            # 0.3.0 used this generic name in generated recipes. Both of our
+            # renderer builds bundle the same default face.
+            if name == "sans-serif":
+                return "Liberation Sans"
+            # Notebook font registration is local to the browser.
+            if self.backend != "native" or font_family_available(name):
                 return name
         raise ValueError(
             f"unknown font family {value!r}. Use an installed family, the bundled "
@@ -1180,21 +1181,29 @@ class Figure(FigureMethods):
         ``series`` maps stable series IDs to style patches. Source columns and
         series IDs remain owned by the existing Figure. ``reset`` resets layout
         to this Figure's defaults before applying the optional patches.
+        A color scale bound to resident data stays in place during reset.
         With the default ``reset=False``, a range-only patch preserves existing
         ticks and labels. Use ``fit`` / ``set_xlim`` / ``set_ylim`` when their
         automatic range or tick adjustments are wanted instead.
         """
         with self._lock:
             state = self.get_settings()
-            if identity is not None:
-                state["identity"] = copy.deepcopy(identity)
-                state["schema_version"] = 2
             if reset:
-                structure = {key: copy.deepcopy(state['config'][key]) for key in
-                    ('chart_area', 'subplots', 'overlays', 'polar', 'annotations', 'active_layer') if key in state['config']}
+                from ._color_scale import has_scalar_mapping
+
+                current = state["config"]
+                keys = ("chart_area", "subplots", "overlays", "polar", "annotations", "active_layer")
+                structure = {key: current[key] for key in keys if key in current}
+                if current.get("colorbar") is not None and any(
+                    has_scalar_mapping(s["render_type"]) for s in self.axes[0]._owned_series(state)
+                ):
+                    structure["colorbar"] = current["colorbar"]
                 state["config"] = copy.deepcopy(self._default_config)
                 state['config'].update(structure)
                 state.pop("background", None)
+            if identity is not None:
+                state["identity"] = copy.deepcopy(identity)
+                state["schema_version"] = 2
             if config is not None:
                 if "draw_style" in config:
                     state["config"].pop("draw_style", None)
@@ -1335,6 +1344,13 @@ class Figure(FigureMethods):
                     axis = 'left_y' if state['config'].get('bar_groups',{}).get('direction')=='Horizontal' else 'bottom_x'
                     if [c['id'] for c in state['config'][axis].get('categories',[])] != expected_categories:
                         raise ValueError('style replay requires matching category IDs')
+                    if (kind in ("categorical", "boxplot") and expected_series is not None
+                            and "categories" in properties and "decorations" in properties):
+                        from ._coordinate_chart import _replay_legacy_groups
+
+                        return _replay_legacy_groups(
+                            self, state, kind, candidates, expected_series, style, series, properties
+                        )
                 if expected_series is not None and [item['series_id'] for item,_ in candidates] != expected_series:
                     raise ValueError('style replay requires matching series IDs')
                 for item,body in candidates:

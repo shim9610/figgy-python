@@ -13,6 +13,32 @@ import figgyplot.pyplot as plt
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("chart", ["imshow", "contour", "contourf", "scatter", "standalone"])
+def test_configure_reset_retains_only_scales_required_by_the_data(backend, chart):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        if chart == "standalone":
+            ax.add_colorbar()
+        elif chart == "scatter":
+            ax.scatter([0, 1], [1, 0], c=[2, 3])
+            ax.clear_colorbar()
+        else:
+            getattr(ax, chart)(np.array([[1., 2.], [3., 4.]]))
+        ax.set_title("Old title")
+        before = fig.get_settings()
+        assert before["config"].get("colorbar") is not None
+        # This is the opening call of 0.3.0 style exports.
+        fig.configure(reset=True)
+        after = fig.get_settings()
+        assert not ax.get_title()
+        assert after["series"] == before["series"]
+        if chart == "standalone":
+            assert after["config"].get("colorbar") is None
+        else:
+            assert after["config"]["colorbar"] == before["config"]["colorbar"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_pyplot_resolves_active_panel_and_colorbar_from_the_document(backend):
     plt.close("all")
     with pytest.raises(ValueError, match="current figure"):

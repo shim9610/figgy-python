@@ -83,6 +83,64 @@ def test_bounded_replay_preserves_data_and_rejects_other_category_layout(kind):
         assert b.get_settings() == before and b.revision == revision
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
+@pytest.mark.parametrize("method", ["bar", "barh", "boxplot", "bxp"])
+def test_030_group_recipe_retains_resident_data_and_matches_the_original_ids(backend, method):
+    kind = "categorical" if method in ("bar", "barh") else "boxplot"
+    tag = "CategoryBars" if kind == "categorical" else "BoxPlot"
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        if method == "boxplot":
+            ax.boxplot([[10, 20, 30], [15, 25, 35]])
+        elif method == "bxp":
+            ax.bxp([dict(q1=1, med=2, q3=3, whislo=0, whishi=4)] * 2)
+        else:
+            getattr(ax, method)(["left", "right"], [20, 35])
+        old = fig.get_settings()["series"][0]
+        body = old["render_type"][tag]
+        values = copy.deepcopy(fig._native.columns) if backend == "webgpu" else fig.info["column_uploads"]
+        # Structure of configure_bounded kwargs in a 0.3.0 generated script.
+        black = dict(r=0., g=0., b=0., a=1.)
+        recipe = dict(
+            decorations=dict(data_area=None, offsets=[], selected=None),
+            title="Legacy", direction="Horizontal" if method == "barh" else "Vertical",
+            categories=[dict(id="category_0", label="A"), dict(id="category_1", label="B")],
+            series={"series_0": dict(label="Imported", color=black, style=None)},
+            style=dict(body["style"], outline=True), overrides=[], selected=None, hovered=None,
+            labels="Auto" if kind == "categorical" else "None", label_decimals=1, value_suffix="",
+            value_title="Length", category_title="Sample", grid=True, legend=True, group_width=.7,
+            font_family="sans-serif", font_size=16., text_color=black,
+            background=dict(r=1., g=1., b=1., a=1.),
+            expected_categories=["category_0", "category_1"], expected_series=["series_0"],
+        )
+        if kind == "categorical":
+            recipe.update(mode="Grouped", bar_gap=3., label_format="Value")
+        else:
+            recipe.update(box_gap=8., value_range=None)
+        original = copy.deepcopy(recipe)
+        revision = fig.revision
+        fig.configure_bounded(kind, **recipe)
+        assert fig.revision == revision + 1 and recipe == original
+        assert ax.get_title() == "Legacy"
+        assert ax.get_xlabel() == ("Length" if method == "barh" else "Sample")
+        assert list(ax.chart.get_categories().values()) == ["A", "B"]
+        assert ax.chart.get_series() == {old["series_id"]: "Imported"}
+        after = fig.get_settings()
+        new = after["series"][0]
+        assert new["render_type"][tag]["style"]["outline"]
+        assert new["render_type"][tag]["labels"]["text"] == body["labels"]["text"]
+        assert new["x_column"] == old["x_column"] and new["y_column"] == old["y_column"]
+        if backend == "webgpu":
+            assert fig._native.columns == values
+        else:
+            assert fig.info["column_uploads"] == values
+            assert fig.render_rgba().size
+        for patch in (dict(expected_series=["other"]), dict(expected_categories=["left", "right"])):
+            with pytest.raises(ValueError, match="matching"):
+                fig.configure_bounded(kind, **dict(recipe, **patch))
+            assert fig.get_settings() == after
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_radial_decorations_and_data_edits_remain_ssot(backend):
     with figgy.figure(backend=backend) as fig:
         fig.axes[0].donut([4, 3, 2], labels=['A', 'B', 'C'])

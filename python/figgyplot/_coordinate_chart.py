@@ -9,6 +9,86 @@ from ._document import COORDINATE_FAMILIES
 from ._validation import group_gap, group_width, number
 
 
+def _replay_legacy_groups(figure, state, kind, members, ids, style, series, recipe):
+    """Translate the grouped chart recipes emitted by 0.3.0, without reading data."""
+    from .figure import _segments
+
+    cfg = state["config"]
+    if len(members) != len(state["series"]) or cfg.get("subplots") or cfg.get("overlays"):
+        raise ValueError("legacy style replay requires one independent chart")
+    if not isinstance(series, dict) or len(ids) != len(members) or list(series) != ids:
+        raise ValueError("style replay requires matching series IDs")
+    required = {
+        "categories", "direction", "group_width", "labels", "label_decimals",
+        "value_suffix", "title", "value_title", "category_title", "grid", "legend",
+        "font_family", "font_size", "text_color", "background",
+    }
+    required.update(("mode", "label_format", "bar_gap") if kind == "categorical" else ("box_gap",))
+    unknown = recipe.keys() - required - {
+        "decorations", "overrides", "selected", "hovered", "value_range",
+    }
+    if unknown or required - recipe.keys():
+        raise ValueError("expected a complete 0.3.0 bar or boxplot appearance recipe")
+    groups = cfg["bar_groups"]
+    horizontal = groups["direction"] == "Horizontal"
+    if recipe["direction"] != groups["direction"]:
+        raise ValueError("legacy style replay requires the same chart orientation")
+    axis = cfg["left_y" if horizontal else "bottom_x"]
+    categories = recipe["categories"]
+    if [c["id"] for c in categories] != [c["id"] for c in axis["categories"]]:
+        raise ValueError("style replay requires matching category IDs")
+    axis["categories"] = categories
+    decorations = recipe.get("decorations", {})
+    if decorations.get("offsets") or decorations.get("data_area"):
+        raise ValueError("load the complete 0.3.0 settings document to migrate manual decorations")
+    targets = {}
+    for i, (sid, (item, body)) in enumerate(zip(ids, members)):
+        # The native import of an inline chart qualifies IDs by upload index.
+        if item["series_id"] not in (sid, f"{sid}/{i}"):
+            raise ValueError("style replay requires matching series IDs")
+        visual = series[sid]
+        if set(visual) != {"color", "style", "label"}:
+            raise ValueError("legacy series replay only accepts label, style and color")
+        item["label"] = copy.deepcopy(item.get("label") or cfg["legend"]["content"])
+        item["label"]["segments"] = _segments(visual["label"], dpi=figure.dpi)
+        body.update(color=visual["color"], style=visual.get("style") or style)
+        body["labels"].update(
+            placement=recipe["labels"], decimals=recipe["label_decimals"],
+            value_suffix=recipe["value_suffix"],
+        )
+        if kind == "categorical":
+            body["label_format"] = recipe["label_format"]
+        body.pop("overrides", None)
+        targets[sid] = item["series_id"], body
+    for override in copy.deepcopy(recipe.get("overrides", ())):
+        target = override["target"]
+        if target["series_id"] not in targets:
+            raise ValueError("style replay requires matching series IDs")
+        target["series_id"], body = targets[target["series_id"]]
+        body.setdefault("overrides", []).append(override)
+    groups.update(group_width=recipe["group_width"],
+                  bar_gap=recipe["bar_gap" if kind == "categorical" else "box_gap"])
+    if kind == "categorical":
+        groups["mode"] = recipe["mode"]
+    ax = figure.axes[0]
+    x, y = recipe["category_title"], recipe["value_title"]
+    font = recipe["font_family"]
+    size = recipe["font_size"] * 72 / figure.dpi
+    color = tuple(recipe["text_color"][key] for key in "rgba")
+    with figure.batch_update():
+        figure.apply_settings(state)
+        figure.set_facecolor(tuple(recipe["background"][key] for key in "rgba"))
+        ax.chart.set_label_style(fontsize=size, fontfamily=font, color=color)
+        ax.set_title(recipe["title"], fontsize=1.5 * size, font=font, color=color)
+        ax.set_xlabel(y if horizontal else x, fontsize=size, font=font, color=color)
+        ax.set_ylabel(x if horizontal else y, fontsize=size, font=font, color=color)
+        if recipe.get("value_range") is not None:
+            (ax.set_xlim if horizontal else ax.set_ylim)(*recipe["value_range"])
+        ax.grid(recipe["grid"])
+        ax.legend(recipe["legend"], fontsize=size, prop={"family": font}, labelcolor=color)
+    return figure
+
+
 class CoordinateChartAppearance:
     def __init__(self, axes):
         self.axes, self.figure = axes, axes.figure
