@@ -562,13 +562,42 @@ export function render({model,el}) {
   };
   function snapshot(){if(kind)return {...clone(local),renderer_version:rendererVersion,[kind]:JSON.parse(chart.getDocumentJson())};return {...clone(local),schema_version:local.schema_version,renderer_version:rendererVersion,config:clone(previewOriginal??JSON.parse(chart.getConfigJson())),series:JSON.parse(chart.getSeriesJson()),...(background ? {background:clone(background)} : {})};}
   function clearColor(color){const c=color ?? {r:1,g:1,b:1,a:1};chart.setClearColor(c);background=clone(color ?? null);}
+  // Browser edits can reach the WASM rasterizer before the kernel ack.
+  // Use the native validator's pixel fields and limits on that path too.
+  const limits=model.get('_render_limits');
+  const pixelSizeKeys=new Set(limits.pixel_size_keys);
   function checkNumbers(value,path='settings'){
     if(typeof value==='number' && !Number.isFinite(value))throw Error(`${path} must be finite`);
-    if(value && typeof value==='object')for(const [key,item] of Object.entries(value)){
+    if(!value || typeof value!=='object')return;
+    const rgba=owns(value,'r') && Object.keys(value).length===4 && ['g','b','a'].every(k=>owns(value,k));
+    for(const [key,item] of Object.entries(value)){
       const next=`${path}.${key}`;
-      if(key==='font_size' && typeof item==='number' && !(item>0))throw Error(`${next} must be greater than 0 pixels`);
-      if(['line_width','point_size','major_x_width','major_y_width','minor_x_width','minor_y_width'].includes(key) && typeof item==='number' && !(item>=0))throw Error(`${next} must be nonnegative`);
+      if(typeof item==='number'){
+        if(rgba && (item<0 || item>1))throw Error(`${next} must be in [0, 1]`);
+        if(key==='font_size'){
+          if(item<=0)throw Error(`${next} must be greater than 0 pixels`);
+          if(item>limits.glyph_px && Array.isArray(value.segments)
+              && value.segments.some(s=>typeof s?.text==='string' && s.text.trim())){
+            throw Error(`${next} exceeds the renderer glyph limit of ${limits.glyph_px} pixels`);
+          }
+        }
+        if(pixelSizeKeys.has(key) || (key==='width' && owns(value,'color'))){
+          if(item<0)throw Error(`${next} must be nonnegative`);
+          if(item>limits.canvas_px)throw Error(`${next} exceeds the canvas limit of ${limits.canvas_px} pixels`);
+        }
+      }
       checkNumbers(item,next);
+    }
+  }
+  function checkAxis(axis){
+    if(![axis.min,axis.max,axis.major_spacing].every(Number.isFinite) || axis.min>=axis.max || axis.major_spacing<=0){
+      throw Error('Axes require finite increasing bounds and positive tick spacing');
+    }
+    const log=axis.scale==='Logarithmic';
+    if(log && axis.min<=0)throw Error('Logarithmic axes require positive bounds');
+    const min=log?Math.log10(axis.min):axis.min, max=log?Math.log10(axis.max):axis.max;
+    if(![min,max,max-min].every(v=>Number.isFinite(Math.fround(v)))){
+      throw Error('Axis bounds/span exceed the f32 hi/lo representation range');
     }
   }
   function checkNumericConversion(requested,accepted,path='settings'){
@@ -592,23 +621,23 @@ export function render({model,el}) {
       catch(e){chart.setDocumentJson(JSON.stringify(old[kind]),old.config.chart_area.width,old.config.chart_area.height);throw e;}
       local=clone(settings);dirty=true;error.textContent='';return;
     }
-    // Roll back both trees if either renderer validation rejects a local edit.
+    if(!supportedSettings(settings))throw Error('Unsupported settings/renderer version');
+    checkNumbers(settings);
+    const children=settings.config.subplots??[],assigned=new Set(children.flatMap(p=>p.series??[]));
+    for(const [config,series] of [[settings.config,settings.series.filter(s=>!assigned.has(s.series_id))],...children.map(p=>[p.config,settings.series.filter(s=>(p.series??[]).includes(s.series_id))])]){
+      const mode=config.draw_style?.mode;
+      if(mode==='sketch' && series.some(s=>s.render_type.Histogram||s.render_type.Heatmap||s.render_type.Contour||s.render_type.HeatmapContour||s.render_type.Vector))throw Error('Sketch draws line, scatter and errorbar series; bars, fields and vectors are not supported');
+      if(mode==='milkyway' && series.some(s=>!s.render_type.Line))throw Error('Milkyway supports line-only series; scatter and marker lines are disabled');
+      if(mode==='constellation' && series.some(s=>!s.render_type.ScatterLine))throw Error('Constellation requires line series with markers');
+      if(config.chart_title?.top_margin < 0)throw Error('config.chart_title.top_margin must be nonnegative; use offset_y to move the title');
+      const axes=[config.top_x,config.bottom_x,config.left_y,config.right_y,config.colorbar?.axis];
+      for(const overlay of config.overlays??[])axes.push(overlay.x_axis,overlay.y_axis);
+      for(const axis of axes)if(axis)checkAxis(axis);
+    }
+    // Only a failed renderer install needs a rollback. Rejected numeric
+    // input must leave even the prepared view and selection intact.
     const old=snapshot();
     try {
-      if(!supportedSettings(settings))throw Error('Unsupported settings/renderer version');
-      checkNumbers(settings);
-      const children=settings.config.subplots??[],assigned=new Set(children.flatMap(p=>p.series??[]));
-      for(const [config,series] of [[settings.config,settings.series.filter(s=>!assigned.has(s.series_id))],...children.map(p=>[p.config,settings.series.filter(s=>(p.series??[]).includes(s.series_id))])]){
-        const mode=config.draw_style?.mode;
-        if(mode==='sketch' && series.some(s=>s.render_type.Histogram||s.render_type.Heatmap||s.render_type.Contour||s.render_type.HeatmapContour||s.render_type.Vector))throw Error('Sketch draws line, scatter and errorbar series; bars, fields and vectors are not supported');
-        if(mode==='milkyway' && series.some(s=>!s.render_type.Line))throw Error('Milkyway supports line-only series; scatter and marker lines are disabled');
-        if(mode==='constellation' && series.some(s=>!s.render_type.ScatterLine))throw Error('Constellation requires line series with markers');
-        if(config.chart_title?.top_margin < 0)throw Error('config.chart_title.top_margin must be nonnegative; use offset_y to move the title');
-        for(const axis of [config.top_x,config.bottom_x,config.left_y,config.right_y,config.colorbar?.axis,...(config.overlays??[]).map(o=>o.y_axis)].filter(Boolean)){
-          const min=axis.scale==='Logarithmic'?Math.log10(axis.min):axis.min, max=axis.scale==='Logarithmic'?Math.log10(axis.max):axis.max;
-          if(![min,max,max-min].every(v=>typeof v==='number' && Number.isFinite(Math.fround(v))))throw Error('Axis bounds/span exceed the f32 hi/lo representation range');
-        }
-      }
       if(JSON.stringify(settings.series)===JSON.stringify(old.series)){chart.setConfigJson(JSON.stringify(settings.config));}
       else{chart.set_host_state(JSON.stringify(settings.config),JSON.stringify(settings.series));}clearColor(settings.background);checkNumericConversion(settings,{...clone(settings),config:JSON.parse(chart.getConfigJson()),series:JSON.parse(chart.getSeriesJson())});
     }

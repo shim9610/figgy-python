@@ -125,6 +125,37 @@ def test_invalid_color_edits_leave_document_and_code_replayable(backend):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_shared_validation_covers_overlays_and_all_panel_axes(backend):
+    with figgy.Figure(backend=backend, grid=[["a", "b"]]) as fig:
+        left, right = fig.axes
+        left.twinx()
+        right.twiny()
+        right.add_colorbar()
+        before, revision = fig.get_settings(), fig.revision
+        for field, value, reason in (
+            ("major_spacing", 0, "positive tick spacing"),
+            ("max", 1e50, "representation range"),
+        ):
+            for target in (
+                lambda cfg: cfg["overlays"][0]["y_axis"],
+                lambda cfg: cfg["subplots"][0]["config"]["bottom_x"],
+                lambda cfg: cfg["subplots"][0]["config"]["overlays"][0]["x_axis"],
+                lambda cfg: cfg["subplots"][0]["config"]["colorbar"]["axis"],
+            ):
+                bad = copy.deepcopy(before)
+                axis = target(bad["config"])
+                axis[field] = value
+                with pytest.raises(ValueError, match=reason):
+                    fig.apply_settings(bad)
+                assert fig.get_settings() == before and fig.revision == revision
+        bad = copy.deepcopy(before)
+        bad["config"]["subplots"][0]["config"]["chart_title"]["top_margin"] = -1
+        with pytest.raises(ValueError, match="top_margin.*nonnegative"):
+            fig.apply_settings(bad)
+        assert fig.get_settings() == before and fig.revision == revision
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_extreme_strokes_rejected_before_rasterization_or_history(backend):
     # Seed 2300 reached tiny-skia::AlphaRuns::break_run from the grid sink
     # even with a valid, finite f32. The document must remain renderable.

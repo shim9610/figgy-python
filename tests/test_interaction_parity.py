@@ -4039,6 +4039,34 @@ ax.activate()
         execute('await fig.sync()')
         check(before, logarithmic, json.loads(execute(get_config)))
         assert not page.locator('.figgy-error').inner_text()
+        # Raw browser input must be rejected before WASM can rasterize it.
+        original = page.evaluate(ROOT+'.snapshot()')
+        revision = execute("print(fig.revision)")
+        page.locator('[data-advanced]').evaluate('element=>element.open=true')
+        for field, value, reason in (
+            ('major_x_width', 1e38, '8192'),
+            ('major_spacing', 0, 'positive tick spacing'),
+            ('max', 1e50, 'representation range'),
+        ):
+            candidate = page.evaluate(ROOT+'.snapshot()')
+            config = candidate['config']
+            target = config['grid'] if field == 'major_x_width' else config['overlays'][0]['x_axis']
+            if field == 'max':
+                target['scale'] = 'Linear'  # log10(1e50) still fits in f32.
+            target[field] = value
+            page.locator('[data-settings]').fill(json.dumps(candidate))
+            page.locator('[data-apply]').click()
+            page.wait_for_function(
+                "reason=>document.querySelector('.figgy-error').textContent.includes(reason)",
+                arg=reason,
+            )
+            assert page.evaluate(ROOT+'.snapshot()') == original
+            assert execute("await fig.sync(); print(fig.revision)") == revision
+        page.locator('[data-settings]').fill(json.dumps(original))
+        page.locator('[data-apply]').click()
+        page.wait_for_function("()=>document.querySelector('.figgy-error').textContent===''")
+        execute('await fig.sync()')
+        assert page.evaluate(ROOT+'.snapshot()') == original
 
 
 @pytest.mark.skipif(NEEDS_UI, reason='requires actual native and notebook 3D input')

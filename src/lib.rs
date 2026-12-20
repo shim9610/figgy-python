@@ -925,33 +925,24 @@ fn positive_data_bounds(
 }
 
 const MAX_CANVAS_PX: u32 = 8192;
+const MAX_GLYPH_PX: f64 = 4096.;
+const PIXEL_SIZE_KEYS: &[&str] = &[
+    "line_width",
+    "line_width_px",
+    "point_size",
+    "major_x_width",
+    "major_y_width",
+    "minor_x_width",
+    "minor_y_width",
+    "border_width",
+    "outline_width",
+    "outline_width_px",
+    "error_bar_width",
+    "whisker_width",
+    "median_width",
+];
 
-fn validate_config(config: &Config) -> PyResult<()> {
-    validate_model_numbers(config, "config")?;
-    for panel in std::iter::once(config).chain(config.subplots.iter().map(|p| &p.config)) {
-        if let Some(camera) = panel.view_3d() {
-            camera
-                .validate()
-                .map_err(|e| invalid(format!("invalid 3D camera: {e:?}")))?;
-        }
-    }
-    let rect = config.chart_area.0;
-    if (config.subplots.is_empty() && (rect.x != 0 || rect.y != 0))
-        || rect.width == 0
-        || rect.height == 0
-        || rect.width > MAX_CANVAS_PX
-        || rect.height > MAX_CANVAS_PX
-    {
-        return Err(invalid(format!(
-            "chart canvas must begin at (0, 0) and be 1..{MAX_CANVAS_PX} pixels"
-        )));
-    }
-    let document = config.document_area();
-    if document.width > MAX_CANVAS_PX || document.height > MAX_CANVAS_PX {
-        return Err(invalid(format!(
-            "complete document exceeds the {MAX_CANVAS_PX} pixel canvas limit"
-        )));
-    }
+fn validate_panel_axes(config: &Config) -> PyResult<()> {
     for axis in [
         &config.bottom_x,
         &config.top_x,
@@ -960,7 +951,12 @@ fn validate_config(config: &Config) -> PyResult<()> {
     ]
     .into_iter()
     .chain(config.colorbar.as_ref().map(|bar| &bar.axis))
-    {
+    .chain(
+        config
+            .overlays
+            .iter()
+            .flat_map(|overlay| [&overlay.x_axis, &overlay.y_axis]),
+    ) {
         if !axis.min.is_finite()
             || !axis.max.is_finite()
             || axis.min >= axis.max
@@ -993,6 +989,36 @@ fn validate_config(config: &Config) -> PyResult<()> {
         return Err(invalid(
             "config.chart_title.top_margin must be nonnegative; use offset_y to move the title",
         ));
+    }
+    Ok(())
+}
+
+fn validate_config(config: &Config) -> PyResult<()> {
+    validate_model_numbers(config, "config")?;
+    for panel in std::iter::once(config).chain(config.subplots.iter().map(|p| &p.config)) {
+        validate_panel_axes(panel)?;
+        if let Some(camera) = panel.view_3d() {
+            camera
+                .validate()
+                .map_err(|e| invalid(format!("invalid 3D camera: {e:?}")))?;
+        }
+    }
+    let rect = config.chart_area.0;
+    if (config.subplots.is_empty() && (rect.x != 0 || rect.y != 0))
+        || rect.width == 0
+        || rect.height == 0
+        || rect.width > MAX_CANVAS_PX
+        || rect.height > MAX_CANVAS_PX
+    {
+        return Err(invalid(format!(
+            "chart canvas must begin at (0, 0) and be 1..{MAX_CANVAS_PX} pixels"
+        )));
+    }
+    let document = config.document_area();
+    if document.width > MAX_CANVAS_PX || document.height > MAX_CANVAS_PX {
+        return Err(invalid(format!(
+            "complete document exceeds the {MAX_CANVAS_PX} pixel canvas limit"
+        )));
     }
     config
         .validate()
@@ -1161,7 +1187,6 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
                         // figgy-renderer 0.19.8 rejects glyph masks above this
                         // size (RuleKind::GlyphTooLarge). Empty text is a style
                         // template, so it does not request a glyph mask yet.
-                        const MAX_GLYPH_PX: f64 = 4096.;
                         if size > MAX_GLYPH_PX
                             && fields
                                 .get("segments")
@@ -1180,22 +1205,8 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
                     // A finite f32 can still overflow the CPU stroke rasterizer
                     // (figgy#713). Only constrain pixel geometry, never widths
                     // in data units such as a range bar's slot_width.
-                    let pixel_size = matches!(
-                        key.as_str(),
-                        "line_width"
-                            | "line_width_px"
-                            | "point_size"
-                            | "major_x_width"
-                            | "major_y_width"
-                            | "minor_x_width"
-                            | "minor_y_width"
-                            | "border_width"
-                            | "outline_width"
-                            | "outline_width_px"
-                            | "error_bar_width"
-                            | "whisker_width"
-                            | "median_width"
-                    ) || (key == "width" && fields.contains_key("color"));
+                    let pixel_size = PIXEL_SIZE_KEYS.contains(&key.as_str())
+                        || (key == "width" && fields.contains_key("color"));
                     if pixel_size && let Some(size) = value.as_f64() {
                         if size < 0. {
                             return Err(invalid(format!("{path}.{key} must be nonnegative")));
@@ -2646,6 +2657,15 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(axis_edit::scale_axes_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::_sync_subplot_links_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::tick_mode_json, m)?)?;
+    m.add(
+        "_RENDER_LIMITS_JSON",
+        json!({
+            "canvas_px": MAX_CANVAS_PX,
+            "glyph_px": MAX_GLYPH_PX,
+            "pixel_size_keys": PIXEL_SIZE_KEYS,
+        })
+        .to_string(),
+    )?;
     m.add(
         "_LINE_STYLES",
         pyo3::types::PyTuple::new(m.py(), property_catalog::LINE_STYLES.iter().copied())?,
