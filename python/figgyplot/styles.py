@@ -14,6 +14,7 @@ import warnings
 
 from . import _document
 from ._native import _LINE_STYLES
+from ._markers import _SHAPES
 
 def family(settings):
     # Keep the token compiler independent of the constructor/decorator module.
@@ -255,11 +256,7 @@ class StyleToken:
         for name in ('line_cycle','marker_cycle'):
             if name in a and (not isinstance(a[name],list) or not a[name] or any(not isinstance(v,str) for v in a[name])):
                 raise ValueError(name+' must be a nonempty list of names')
-        valid_markers={'Circle','CircleFilled','Square','SquareFilled','Triangle','TriangleFilled',
-            'TriangleDown','TriangleDownFilled','Diamond','DiamondFilled','Plus','Cross','Star','StarFilled'}
-        valid_markers.update({'TriangleLeft','TriangleRight','TriangleLeftFilled','TriangleRightFilled',
-            'PlusFilled','CrossFilled','Pentagon','Hexagon','Octagon','PentagonFilled','HexagonFilled','OctagonFilled'})
-        for name,choices in [('line_cycle',_LINE_STYLES),('marker_cycle',valid_markers)]:
+        for name,choices in [('line_cycle',_LINE_STYLES),('marker_cycle',_SHAPES)]:
             if any(v not in choices for v in a.get(name,[])):raise ValueError('unsupported '+name+' entry')
         for panel in a.get('panels',[]):
             _check(panel,dict(config=PANEL,overlays='json'),'panels')

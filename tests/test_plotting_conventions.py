@@ -1,6 +1,7 @@
 """Matplotlib idioms must survive style defaults, validation and replay."""
 
 import asyncio
+import copy
 import io
 
 import numpy as np
@@ -421,3 +422,86 @@ def test_public_stroke_names_and_editors_roundtrip_all_line_presets(backend):
             assert restored["series"] == state["series"]
             assert restored["config"]["annotations"] == state["config"]["annotations"]
             assert restored["config"]["grid"] == state["config"]["grid"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_3d_line_arguments_use_the_same_strokes_and_markers_as_2d(backend):
+    xyz = ([0, 1, 2, 3], [4, 3, 5, 2], [1, 5, 0, 4])
+    with fg.Figure(backend=backend, dpi=144, style="paper") as fig:
+        ax = fig.axes[0]
+        line, = ax.plot(*xyz, c="red", lw=3, ls="--", marker="D", ms=7,
+                        alpha=0.25, id="path", label="Profile")
+        spec, = fig.get_settings()["series"]
+        assert spec["z_column"] == "path/z"
+        body = spec["render_type"]["ScatterLine"]
+        assert body["line"]["line_style"] == "Dash"
+        assert body["line"]["line_width"] == pytest.approx(6)
+        assert body["line"]["line_color"] == dict(r=1, g=0, b=0, a=0.25)
+        assert body["scatter"]["point_shape"] == "DiamondFilled"
+        assert body["scatter"]["point_color"] == body["line"]["line_color"]
+        assert body["scatter"]["point_size"] == pytest.approx(7)
+        assert line.get_label() == "Profile"
+        assert fig.info["columns"] == 3
+        if backend == "native":
+            before = fig.render_rgba()
+        line.set_linestyle(":")
+        line.set_marker("s")
+        if backend == "native":
+            assert not np.array_equal(before, fig.render_rgba())
+        with fg.Figure(backend=backend, dpi=144, style="paper") as replay:
+            replay.axes[0].plot3D(*xyz, id="path")
+            exec(fig.to_code(), {"fig": replay})
+            assert replay.get_settings()["series"] == fig.get_settings()["series"]
+        ax.plot(*xyz, marker="o", ls="none")
+        assert "Scatter" in fig.get_settings()["series"][-1]["render_type"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_rejected_line_arguments_do_not_upload_or_switch_projection(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        xyz = ([0, 1], [1, 2], [2, 3])
+        before = fig.get_settings(), fig.revision
+        for kw in (dict(fill=1), dict(drawstyle="steps-pre")):
+            with pytest.raises(ValueError, match="3D"):
+                ax.plot(*xyz, **kw)
+        for fn in (ax.plot, ax.scatter, ax.semilogx):
+            with pytest.raises(ValueError, match="marker"):
+                fn(*xyz[:2], marker="not-a-symbol")
+            with pytest.raises(ValueError, match="alpha"):
+                fn(*xyz[:2], alpha=[1, 2])
+        with pytest.raises(ValueError, match="marker"):
+            ax.errorbar(*xyz[:2], yerr=0.1, marker="not-a-symbol")
+        with pytest.raises(TypeError, match="semilogy"):
+            ax.semilogy(*xyz[:2], unknown=True)
+        with pytest.raises(ValueError, match="loglog"):
+            ax.loglog(*xyz[:2], "D~")
+        assert fig.info["columns"] == 0
+        assert (fig.get_settings(), fig.revision) == before
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_line_marker_replay_cannot_rebind_coordinates_or_add_color_data(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        path, = ax.plot([3, 2], id="p")
+        ax.plot([5, 6], id="other")
+        path.set_marker("s")
+        appearance = fig.get_settings()
+        fig.undo()
+        original, revision = fig.get_settings(), fig.revision
+        assert "Line" in original["series"][0]["render_type"]
+        for change in ("coordinate", "map"):
+            bad = copy.deepcopy(appearance)
+            spec = bad["series"][0]
+            if change == "coordinate":
+                spec["y_column"] = "other/y"
+            else:
+                scatter = spec["render_type"]["ScatterLine"]["scatter"]
+                scatter["point_color_map"] = {"column": "other/y"}
+            with pytest.raises(ValueError, match="source column bindings"):
+                fig.apply_settings(bad, preserve_data=True)
+            assert (fig.get_settings(), fig.revision) == (original, revision)
+        fig.apply_settings(appearance, preserve_data=True)
+        assert path.get_marker() == "s"
+        assert fig.info["columns"] == 4

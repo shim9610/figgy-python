@@ -67,7 +67,8 @@ _PARTS = {
 
 
 def _style(value, part, dpi, decode=False):
-    from .figure import _color, _MARKERS
+    from .figure import _color
+    from ._markers import point_shape
     from ._validation import number as _number
 
     _, cls, fields, _ = _PARTS[part]
@@ -94,7 +95,7 @@ def _style(value, part, dpi, decode=False):
             if kind == "color":
                 item = _color(item)
             elif kind == "marker":
-                item = _MARKERS.get(item, item)
+                item = point_shape(item, "MarkerStyle")
             else:
                 item = _number(item, name)
                 if item < 0:

@@ -1117,16 +1117,16 @@ class ArtistMethods:
         return self
 
     def get_marker(self):
-        from .figure import _MARKERS
+        from ._markers import _SYMBOLS
 
         scatter = self._body(self.figure.get_settings()).get("scatter")
         if scatter is None:
             return "None"
         value = scatter["point_shape"]
-        return {v: k for k, v in _MARKERS.items()}.get(value, value)
+        return _SYMBOLS.get(value, value)
 
     def set_marker(self, value):
-        from .figure import _MARKERS
+        from ._markers import point_shape
 
         fig = self.figure
         state = fig.get_settings()
@@ -1149,7 +1149,7 @@ class ArtistMethods:
                 point_size=6 * fig.dpi / 144,
             )
             spec["render_type"] = {"ScatterLine": body}
-        body["scatter"]["point_shape"] = _MARKERS.get(value, value)
+        body["scatter"]["point_shape"] = point_shape(value, "set_marker")
         fig.apply_settings(state)
         return self
 

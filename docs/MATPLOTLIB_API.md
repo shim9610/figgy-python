@@ -106,6 +106,9 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
 - For regular grid data, use `imshow()` or `contourf()`. `semilogx()`, `semilogy()`
   and `loglog()` accept the same 2D data and styles as `plot()`. Use
   `set_xscale("log")` or `set_yscale("log")` to change an existing axis.
+- `ax.plot(x, y, z, marker="D", ls="--", alpha=0.6)` draws a 3D line with
+  markers and returns a one-item list. Set `ls="none"` for markers alone.
+  3D lines use linear interpolation and do not accept area fills.
 - `tight_layout()` fits the margins inside each panel for its decorations.
   Use `Figure.set_layout(..., gap=...)` to control the grid gutters. Category bar
   labels use automatic placement, which can put a label inside a tall bar.

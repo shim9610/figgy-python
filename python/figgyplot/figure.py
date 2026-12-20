@@ -18,11 +18,12 @@ from . import _style_runtime
 from . import _chart_text
 from ._colors import TAB10, rgba as _color
 from ._lines import stroke_pattern
+from ._markers import _MARKERS, point_shape
+from ._validation import alpha_value
 from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
 from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 
 _COLORS = TAB10[:6]
-_MARKERS = {"o": "CircleFilled", "s": "SquareFilled", "^": "TriangleFilled", "v": "TriangleDownFilled", "D": "DiamondFilled", "+": "Plus", "x": "Cross", "*": "StarFilled", "<": "TriangleLeftFilled", ">": "TriangleRightFilled", "p": "PentagonFilled", "h": "HexagonFilled", "8": "OctagonFilled", "P": "PlusFilled", "X": "CrossFilled"}
 _LEGEND_LOCATIONS = {'upper left': 'TopLeft', 'upper right': 'TopRight',
                      'lower left': 'BottomLeft', 'lower right': 'BottomRight'}
 
@@ -2105,6 +2106,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def plot(self, x, y=None, fmt=None, *, color=None, linewidth=1.5, linestyle=None, marker=None, markersize=4, label=None, id=None, interpolation="Linear", fill=None, fill_color=None, **kwargs):
         """Plot a line or a line with markers from equal-length arrays.
 
+        Pass (x, y, z) for a 3D line with the same stroke and marker options.
         With y omitted, use sample indices for X. linewidth/markersize are in
         points; label adds a legend entry and id is a stable edit target.
         Date, datetime and ISO-8601 X values use a timestamp axis in UTC seconds.
@@ -2136,29 +2138,39 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def _plot_line(self, log_axes, x, y, fmt, *, color=None, linewidth=1.5,
                    linestyle=None, marker=None, markersize=4, label=None, id=None,
                    interpolation="Linear", fill=None, fill_color=None, **kwargs):
-        aliases={'lw':'linewidth','ls':'linestyle','ms':'markersize','c':'color'}
-        if set(kwargs)-set(aliases)-{'alpha','drawstyle','gid'}:raise TypeError('unsupported plot arguments: '+', '.join(sorted(set(kwargs)-set(aliases)-{'alpha','drawstyle','gid'})))
-        linewidth=kwargs.get('lw',linewidth);linestyle=kwargs.get('ls',linestyle)
-        markersize=kwargs.get('ms',markersize);color=kwargs.get('c',color)
-        if 'gid' in kwargs:
-            if id is not None:raise TypeError('supply id or gid, not both')
-            id=kwargs['gid']
-        if 'drawstyle' in kwargs:
-            modes={'default':'Linear','steps-pre':'StepPre','steps-post':'StepPost','steps-mid':'StepMid'}
-            if kwargs['drawstyle'] not in modes:raise ValueError('unsupported drawstyle')
-            interpolation=modes[kwargs['drawstyle']]
-        alpha=kwargs.get('alpha')
-        if alpha is not None and (not math.isfinite(float(alpha)) or not 0<=float(alpha)<=1):raise ValueError('alpha must be in 0..1')
+        method = {"": "plot", "x": "semilogx", "y": "semilogy", "xy": "loglog"}[log_axes]
+        unknown = kwargs.keys() - {"lw", "ls", "ms", "c", "alpha", "drawstyle", "gid"}
+        if unknown:
+            raise TypeError(f"{method}() does not support " + ", ".join(sorted(unknown)))
+        linewidth = kwargs.get("lw", linewidth)
+        linestyle = kwargs.get("ls", linestyle)
+        markersize = kwargs.get("ms", markersize)
+        color = kwargs.get("c", color)
+        if "gid" in kwargs:
+            if id is not None:
+                raise TypeError("supply id or gid, not both")
+            id = kwargs["gid"]
+        if "drawstyle" in kwargs:
+            modes = {"default": "Linear", "steps-pre": "StepPre", "steps-post": "StepPost", "steps-mid": "StepMid"}
+            if kwargs["drawstyle"] not in modes:
+                raise ValueError(f"{method}() received an unsupported drawstyle")
+            interpolation = modes[kwargs["drawstyle"]]
+        alpha = alpha_value(kwargs.get("alpha"), method)
+        z = None
         if y is not None and fmt is not None and not isinstance(fmt, str):
             if log_axes:
-                raise TypeError("logarithmic line helpers expect (x, y[, fmt]) or (y[, fmt])")
-            return [self.plot3D(x, y, fmt, color="blue" if color is None else color, linewidth=linewidth, label=label, id=id)]
+                raise TypeError(f"{method}() expects (x, y[, fmt]) or (y[, fmt])")
+            if interpolation != "Linear" or fill is not None or fill_color is not None:
+                raise ValueError("plot() supports only linear interpolation without fills in 3D")
+            z, fmt = _array(fmt), None
+            if color is None:
+                color = "blue"
         if isinstance(y, str):
             if fmt is not None:
                 raise ValueError("format string was provided twice")
             fmt, y = y, None
         if fmt is not None:
-            parsed = _line_format(fmt, "plot")
+            parsed = _line_format(fmt, method)
             if color is None:
                 color = parsed.get("color")
             if marker is None:
@@ -2169,9 +2181,13 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             linestyle = "-"
         marker_only_format = isinstance(linestyle, str) and linestyle.strip().lower() in ("", "none")
         if marker_only_format and marker is None:
-            raise ValueError("plot() needs a marker when the line is hidden")
+            raise ValueError(f"{method}() needs a marker when the line is hidden")
         calendar_x = False
-        if y is None:
+        if z is not None:
+            x, y = _array(x), _array(y)
+            if not x.size == y.size == z.size:
+                raise ValueError("3D coordinates must be nonempty and aligned")
+        elif y is None:
             y = _array(x)
             x = np.arange(y.size, dtype=np.float32 if y.dtype == np.float32 and y.size <= 2**24 else np.float64)
         else:
@@ -2182,8 +2198,10 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if x.size != y.size:
             raise ValueError("x and y must have the same length")
         color = _color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)])
-        if alpha is not None:color['a']=float(alpha)
-        if not math.isfinite(float(linewidth)) or linewidth < 0 or not math.isfinite(float(markersize)) or markersize < 0:
+        if alpha is not None:
+            color["a"] = alpha
+        linewidth, markersize = float(linewidth), float(markersize)
+        if not all(math.isfinite(v) and v >= 0 for v in (linewidth, markersize)):
             raise ValueError("line and marker sizes must be nonnegative and finite")
         # Python API uses points; renderer uses pixel widths and marker radii.
         line = {"line_style": "Solid" if marker_only_format else stroke_pattern(linestyle), "line_color": color, "line_width": float(linewidth) * self.figure.dpi / 72}
@@ -2195,10 +2213,17 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             line['fill_color'] = _color(fill_color) if fill_color is not None else copy.deepcopy(color)
         style = {"Line": {"line": line}}
         if marker is not None:
-            dot = marker == "."
-            scatter = {"point_color": color, "point_size": float(markersize) * self.figure.dpi / (288 if dot else 144),
-                       "point_shape": "CircleFilled" if dot else _MARKERS.get(marker, marker)}
+            scatter = {
+                "point_color": color,
+                "point_shape": point_shape(marker, method),
+                "point_size": markersize * self.figure.dpi / (288 if marker == "." else 144),
+            }
             style = {"Scatter": {"scatter": scatter}} if marker_only_format else {"ScatterLine": {"line": line, "scatter": scatter}}
+        if z is not None:
+            sid = self._sid(id)
+            name = f"{sid}/z"
+            return [self._add(x, y, style, label, sid, [(name, z)],
+                              config=self._projection_config("3d"), z_column=name)]
         return [self._add(x, y, style, label, id, calendar_x=calendar_x, log_axes=log_axes)]
 
     @_style_runtime.styled
@@ -2229,15 +2254,15 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                     if len(explicit_colors) not in (1,x.size):raise ValueError('explicit colors must have one color or one per point')
                     color=tuple(explicit_colors[0][k] for k in 'rgba')
                     c=None
-        if alpha is not None:
-            if not math.isfinite(float(alpha)) or not 0<=float(alpha)<=1:raise ValueError('alpha must be in 0..1')
-            if c is not None:raise NotImplementedError('independent scalar-mapped scatter opacity requires renderer support')
+        alpha = alpha_value(alpha, "scatter")
+        if alpha is not None and c is not None:
+            raise NotImplementedError("independent scalar-mapped scatter opacity requires renderer support")
         if np.isscalar(s) and (not math.isfinite(float(s)) or float(s) < 0):
             raise ValueError('s must be nonnegative and finite')
         sid = id if id is not None else f'series_{self.figure._next_series}'
         cfg = self._projection_config('3d') if z is not None else copy.deepcopy(self._config(self.figure.get_settings()))
         style = dict(point_color=_color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)]),
-                     point_shape=_MARKERS.get(marker, marker), point_size=math.sqrt(float(s))*self.figure.dpi/144 if np.isscalar(s) else 4.)
+                     point_shape=point_shape(marker, "scatter"), point_size=math.sqrt(float(s))*self.figure.dpi/144 if np.isscalar(s) else 4.)
         columns = []
         if alpha is not None:style['point_color']['a']=float(alpha)
         if explicit_colors is not None and len(explicit_colors)>1:

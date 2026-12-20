@@ -5,6 +5,7 @@ import numpy as np
 from . import _style_runtime, _chart_text
 from ._validation import alpha_value, finite_range
 from ._lines import stroke_pattern
+from ._markers import point_shape
 
 
 def family(settings):
@@ -244,7 +245,7 @@ class ChartMethods:
         The center and errors on the other axis remain visible.
         Widths, marker diameter and cap sizes use Python points.
         """
-        from .figure import _array, _color, _line_format, _numeric_array, _COLORS, _MARKERS
+        from .figure import _array, _color, _line_format, _numeric_array, _COLORS
         parsed = _line_format(fmt, 'errorbar') if fmt is not None else {'marker': 'o', 'linestyle': '-'}
         if color is None:
             color = parsed.get('color')
@@ -292,7 +293,7 @@ class ChartMethods:
         elif marker == '.':
             marker, radius = 'o', radius / 2
         style = dict(
-            scatter=dict(point_color=color, point_shape=_MARKERS.get(marker, marker), point_size=radius),
+            scatter=dict(point_color=color, point_shape=point_shape(marker, "errorbar"), point_size=radius),
             err_style=dict(error_bar_color=error_color, error_bar_width=float(elinewidth) * px,
                            error_bar_cap_size=float(capsize) * px, cap_width=float(elinewidth) * px),
             **errors,

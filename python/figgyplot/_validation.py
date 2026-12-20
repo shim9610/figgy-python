@@ -47,7 +47,7 @@ def alpha_value(value, method):
         return None
     try:
         alpha = float(value)
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, OverflowError) as error:
         raise ValueError(f'{method}() alpha must be between 0 and 1') from error
     if not 0 <= alpha <= 1:
         raise ValueError(f'{method}() alpha must be between 0 and 1')

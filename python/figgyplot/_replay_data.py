@@ -75,7 +75,10 @@ def preserve_data(source, destination):
         current = old[spec["series_id"]]
         kind, body = next(iter(spec["render_type"].items()))
         old_kind, old_body = next(iter(current["render_type"].items()))
-        if kind != old_kind:
+        # Artist.set_marker promotes a line to ScatterLine without changing
+        # its coordinates. The binding check below still rejects mapped
+        # markers that would introduce a new source column.
+        if kind != old_kind and (old_kind, kind) != ("Line", "ScatterLine"):
             raise ValueError("appearance replay requires matching chart kinds")
         if kind == "EnergyLevels":
             for key in ("levels", "limits", "transitions", "bands"):

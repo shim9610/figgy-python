@@ -210,7 +210,7 @@ def _range_series_label(series, cfg, label, dpi):
 
 class AdvancedMethods:
     def _sid(self, id=None):
-        return _document.identifier(id or f"series_{self.figure._next_series}")
+        return _document.identifier(id if id is not None else f"series_{self.figure._next_series}")
 
     def _install_series(
         self, specs, columns=(), composites=(), config=None, *, energy_unit=None,
@@ -380,14 +380,12 @@ class AdvancedMethods:
             baseline=float(bottom), direction=orientation.title(), color=_color(color)
         )
         style["scatter"]["point_color"] = _color(color)
-        from .figure import _MARKERS
+        from ._markers import point_shape
 
         if linefmt is not None:
             style["stem"]["line_style"] = stroke_pattern(linefmt, "linefmt")
         if markerfmt is not None:
-            if markerfmt not in _MARKERS:
-                raise ValueError("unsupported markerfmt")
-            style["scatter"]["point_shape"] = _MARKERS[markerfmt]
+            style["scatter"]["point_shape"] = point_shape(markerfmt, "stem")
         if basefmt is not None:
             raise ValueError("use axhline/axvline to style the baseline")
         if label is not None:
@@ -1859,41 +1857,10 @@ class AdvancedMethods:
         )
 
     def plot3D(self, x, y, z, *, color="blue", linewidth=1.5, label=None, id=None):
-        from .figure import _array, _color
+        """Draw a 3D line and return its artist. Use plot(x, y, z) for markers."""
+        from .figure import _array
 
-        x, y, z = map(_array, (x, y, z))
-        if not x.size or not x.size == y.size == z.size:
-            raise ValueError("3D coordinates must be nonempty and aligned")
-        sid = self._sid(id)
-        s = dict(
-            series_id=sid,
-            label=None,
-            x_column=sid + "/x",
-            y_column=sid + "/y",
-            z_column=sid + "/z",
-            render_type={
-                "Line": dict(
-                    line=dict(
-                        line_color=_color(color),
-                        line_width=float(linewidth) * self.figure.dpi / 72,
-                        line_style="Solid",
-                        interpolation="Linear",
-                    )
-                )
-            },
-        )
-        if label is not None:
-            from .figure import _segments
-
-            s["label"] = copy.deepcopy(
-                self._config(self.figure.get_settings())["legend"]["content"]
-            )
-            s["label"]["segments"] = _segments(label)
-        return self._install_series(
-            [s],
-            [(sid + "/x", x), (sid + "/y", y), (sid + "/z", z)],
-            config=self._projection_config("3d"),
-        )
+        return self.plot(x, y, _array(z), color=color, linewidth=linewidth, label=label, id=id)[0]
 
     def scatter3D(
         self,
