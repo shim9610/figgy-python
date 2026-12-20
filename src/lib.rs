@@ -1028,10 +1028,10 @@ fn validate_config(config: &Config) -> PyResult<()> {
             "complete document exceeds the {MAX_CANVAS_PX} pixel canvas limit"
         )));
     }
-    config
-        .validate()
-        .map_err(|e| invalid(format!("invalid layout: {e:?}")))?;
-    Ok(())
+    // A notebook can commit this document before a renderer is mounted.
+    // Check the same chart rules as the native registry, including text,
+    // annotation geometry, linked panels and colorbar axes.
+    config.validate_chart().map_err(invalid)
 }
 
 fn validate_background(color: Option<Color>) -> PyResult<()> {

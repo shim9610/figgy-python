@@ -20,19 +20,32 @@ class Annotation(AnnotationEditing):
 
     def _find(self, state):
         from ._charts import family
-        owner = state[family(state)] if family(state) else state['config']
+        owner = state[family(state) or 'config']
         layer = owner.get('annotations', {'visible': True, 'items': []})
-        for item in layer['items']:
+        for item in layer.get("items", ()):
             if item['id'] == self.id:
                 return owner, layer, item
         raise ValueError(f'annotation {self.id!r} no longer exists')
 
+    def _linked_arrow(self, layer):
+        # The editor can remove just the arrow. Resolve its ID on each edit
+        # so undo can bring it back without a second copy of the geometry.
+        arrow = getattr(self, "arrow_patch", None)
+        if arrow is not None:
+            for item in layer["items"]:
+                if item["id"] == arrow.id and "Arrow" in item["kind"]:
+                    return item
+        return None
+
     def set(self, *, visible=None, **geometry):
         from .figure import _merge
         state = self.figure.get_settings()
-        _, _, item = self._find(state)
+        _, layer, item = self._find(state)
         if visible is not None:
             item['visible'] = bool(visible)
+            arrow = self._linked_arrow(layer)
+            if arrow is not None:
+                arrow["visible"] = item["visible"]
         if geometry:
             _merge(next(iter(item['kind'].values())), geometry)
         self.figure.apply_settings(state)
@@ -43,10 +56,9 @@ class Annotation(AnnotationEditing):
             state = self.figure.get_settings()
             owner, layer, item = self._find(state)
             layer['items'].remove(item)
-            arrow=getattr(self,'arrow_patch',None)
-            if arrow:
-                _, arrow_layer, arrow_item = arrow._find(state)
-                arrow_layer['items'].remove(arrow_item)
+            arrow = self._linked_arrow(layer)
+            if arrow is not None:
+                layer["items"].remove(arrow)
             owner.get('decorations', {}).update(selected=None)
             self.figure.apply_settings(state)
 
@@ -60,13 +72,12 @@ class Annotation(AnnotationEditing):
         self.figure.apply_settings(state)
         return self
 
-    def get_visible(self):return self._find(self.figure.get_settings())[2]['visible']
-    def set_visible(self,value):
-        with self.figure.batch_update():
-            self.set(visible=value)
-            arrow=getattr(self,'arrow_patch',None)
-            if arrow:
-                arrow.set(visible=value)
+    def get_visible(self):
+        # The renderer omits its default true flag from saved annotations.
+        return self._find(self.figure.get_settings())[2].get("visible", True)
+
+    def set_visible(self, value):
+        self.set(visible=bool(value))
 
     def get_gid(self):return self.id
     def get_text(self):
@@ -95,24 +106,32 @@ class Annotation(AnnotationEditing):
     def set_color(self,value):
         from .figure import _color
         self._set_text_property('color',_color(value))
+    def _text_position(self, state):
+        _, layer, item = self._find(state)
+        body = item["kind"].get("Text")
+        if body is None:
+            raise AttributeError("this annotation has no text position")
+        kind, point = next(iter(body["anchor"].items()))
+        return layer, body, kind, point
+
+    def _position_y(self, kind, y):
+        return 1 - y if kind == "Ratio" and getattr(self, "_axes_fraction", False) else y
+
     def get_position(self):
-        body=next(iter(self._find(self.figure.get_settings())[2]['kind'].values()))
-        if 'anchor' not in body:
-            raise AttributeError('this annotation has no text position')
-        kind,point=next(iter(body['anchor'].items()))
-        return point['x'],1-point['y'] if kind=='Ratio' and getattr(self,'_axes_fraction',False) else point['y']
-    def set_position(self,xy):
-        from ._validation import number as _number
-        x,y=map(lambda v:_number(v,'position'),xy)
+        _, _, kind, point = self._text_position(self.figure.get_settings())
+        return point["x"], self._position_y(kind, point["y"])
+
+    def set_position(self, xy):
+        from ._validation import number
+
+        x, y = (number(v, "position") for v in xy)
         with self.figure.batch_update():
             state = self.figure.get_settings()
-            body = next(iter(self._find(state)[2]['kind'].values()))
-            kind=next(iter(body['anchor']))
-            anchor={kind:dict(x=x,y=1-y if kind=='Ratio' and getattr(self,'_axes_fraction',False) else y)}
-            body['anchor']=anchor
-            arrow=getattr(self,'arrow_patch',None)
-            if arrow:
-                next(iter(arrow._find(state)[2]['kind'].values()))['from'] = copy.deepcopy(anchor)
+            layer, body, kind, _ = self._text_position(state)
+            body["anchor"] = {kind: dict(x=x, y=self._position_y(kind, y))}
+            arrow = self._linked_arrow(layer)
+            if arrow is not None:
+                arrow["kind"]["Arrow"]["from"] = copy.deepcopy(body["anchor"])
             self.figure.apply_settings(state)
 
 
@@ -245,12 +264,13 @@ class FeatureMethods:
         if owner.get('polar') is not None and (kind in ('ReferenceLine', 'Span') or any(
             'Data' in properties.get(key, {}) for key in ('anchor', 'from', 'to'))):
             raise ValueError('polar annotations require ratio anchors')
-        layer = owner.setdefault('annotations', dict(visible=True, items=[]))
+        layer = owner.setdefault('annotations', dict(visible=True))
+        items = layer.setdefault("items", [])
         annotation_id = _document.identifier(id or 'annotation/'+str(uuid.uuid4()))
-        if any(item['id'] == annotation_id for item in layer['items']):
+        if any(item['id'] == annotation_id for item in items):
             raise ValueError('duplicate annotation ID')
-        layer['items'].append(dict(id=annotation_id, visible=True, kind={kind: properties}))
-        layer['items'][-1]=_style_runtime.annotation(self.figure,state,layer['items'][-1])
+        items.append(dict(id=annotation_id, visible=True, kind={kind: properties}))
+        items[-1] = _style_runtime.annotation(self.figure, state, items[-1])
         self.figure.apply_settings(state)
         return Annotation(self.figure, annotation_id)
 
@@ -279,16 +299,30 @@ class FeatureMethods:
             )
         if props.get('arrowstyle', '->') != '->':
             raise NotImplementedError('renderer supports straight -> arrows only')
+        for short, long in (("lw", "linewidth"), ("ls", "linestyle")):
+            if short in props:
+                if long in props:
+                    raise TypeError(f"annotate() accepts {short} or {long} in arrowprops, not both")
+                props[long] = props.pop(short)
         from .figure import _color
+        from ._validation import number
         with self.figure.batch_update():
             note=self.text(*position,text,transform=textcoords,id=id,**kwargs)
             if arrowprops is not None:
-                unit=self.figure.dpi/72
-                note.arrow_patch=self._add_annotation('Arrow',id=note.id+'/arrow',from_=origin,to=destination,text=None,
-                    style=dict(line=dict(color=_color(props.get('color','black')),
-                        width=float(props.get('linewidth',props.get('lw',1)))*unit,
-                        style=stroke_pattern(props.get('linestyle', props.get('ls', '-')))),
-                        head_length=float(props.get('head_length',8))*unit,head_width=float(props.get('head_width',6))*unit))
+                unit = self.figure.dpi / 72
+                line = dict(
+                    color=_color(props.get("color", "black")),
+                    width=number(props.get("linewidth", 1), "linewidth") * unit,
+                    style=stroke_pattern(props.get("linestyle", "-")),
+                )
+                note.arrow_patch = self._add_annotation(
+                    "Arrow", id=note.id + "/arrow", from_=origin, to=destination, text=None,
+                    style=dict(
+                        line=line,
+                        head_length=number(props.get("head_length", 8), "head_length") * unit,
+                        head_width=number(props.get("head_width", 6), "head_width") * unit,
+                    ),
+                )
         return note
 
     def _annotation_anchor(self,xy,coords):
@@ -360,7 +394,9 @@ class FeatureMethods:
                 segment['italic'] = True
         anchor=self._annotation_anchor((x,y),transform or 'data') if transform is not None or coords=='data' else {'Ratio':dict(x=_number(x,'x'),y=_number(y,'y'))}
         note=self._add_annotation('Text', id=id, anchor=anchor,text=rich, box_style=None)
-        note._axes_fraction=transform=='axes fraction' or isinstance(transform,Transform) and transform.kind=='axes fraction'
+        note._axes_fraction = transform == "axes fraction" or (
+            isinstance(transform, Transform) and transform.kind == "axes fraction"
+        )
         return note
 
     @_style_runtime.styled

@@ -1897,6 +1897,10 @@ def test_annotation_drawing_editing_and_cancel_in_both_hosts(tmp_path, family):
         'radar': "ax.radar(['A','B','C'],[2,4,3])",
         'polar': "ax.set_polar();ax.plot([0,1,2],[1,2,1])",
     }[family]
+    # A hidden empty annotation layer serializes without an items array.
+    # Creating inline text must repopulate and reveal it in either host.
+    if family in {"cartesian", "radial"}:
+        setup += "\nfig.set_annotations_visible(False)"
     kind = 'boxplot' if family.startswith('boxplot') else family if family in {'categorical','radial','radar'} else None
     axes = [False,False] if family in {'radial','radar','polar'} else [True,True]
     tools = ['arrow'] + (['vline','vspan'] if axes[0] else []) + (['hline','hspan'] if axes[1] else [])

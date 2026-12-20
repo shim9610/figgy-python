@@ -59,6 +59,13 @@ scripts. Text layout uses Figgy's renderer; this does not promise identical
 font metrics, baseline placement or pixels to Matplotlib. Annotations currently
 belong to the parent panel; subplot annotations are rejected.
 
+For a label created with `note = ax.annotate(..., arrowprops={})`, moving
+or hiding the label also updates its arrow. Use `note.arrow_patch.remove()`
+to keep only the text. Undo restores the link for the original handle.
+`note.get_visible()` reports the item's own flag. The separate
+`fig.set_annotations_visible(False)` hides the entire layer and preserves
+that flag for each item.
+
 ## Supported subset and extensions
 
 Use `import figgyplot.pyplot as plt` for stateful calls. `plt.subplot(rows, cols, index)`

@@ -592,3 +592,81 @@ def test_bar_gap_constructor_uses_pixels_and_handle_uses_points(backend):
         with pytest.raises(ValueError, match="width"):
             ax.chart.set_group_width(0.96)
         assert fig.get_settings() == before
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_annotation_tracks_a_deleted_or_restored_arrow(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        note = ax.annotate("A", (.3, .2), xytext=(.4, .8), textcoords="axes fraction",
+                           arrowprops={}, id="peak")
+        note.arrow_patch.remove()
+        note.set_position((.6, .7))
+        assert note.get_position() == pytest.approx((.6, .7))
+        note.set_visible(False)
+        assert not note.get_visible()
+        note.remove()
+        assert not fig.get_settings()["config"].get("annotations", {}).get("items")
+        for _ in range(4):
+            fig.undo()
+        assert note.get_visible() and note.arrow_patch.get_visible()
+        note.set_position((.5, .8))
+        items = fig.get_settings()["config"]["annotations"]["items"]
+        assert items[1]["kind"]["Arrow"]["from"] == items[0]["kind"]["Text"]["anchor"]
+        note.set_visible(False)
+        assert not note.arrow_patch.get_visible()
+        note.remove()
+        assert not fig.get_settings()["config"].get("annotations", {}).get("items")
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_annotation_rejects_invalid_edits_before_commit(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        note = ax.annotate("A", (1, 2), xytext=(2, 3), arrowprops={}, id="note")
+        before = fig.get_settings()
+        revision = fig.revision
+        edited = copy.deepcopy(before)
+        edited["config"]["annotations"]["items"][1]["kind"]["Arrow"]["style"]["head_length"] = 257
+        for edit in (
+            lambda: ax.annotate("bad", (1, 2), arrowprops={"head_width": -1}),
+            lambda: note.arrow_patch.set_style(head_width=300),
+            lambda: note.set_bbox(pad=-1),
+            lambda: fig.apply_settings(edited),
+        ):
+            with pytest.raises(ValueError, match="annotation"):
+                edit()
+            assert fig.get_settings() == before
+            assert fig.revision == revision
+        for short, long, value in (("lw", "linewidth", 1), ("ls", "linestyle", "-")):
+            with pytest.raises(TypeError, match=long):
+                ax.annotate("bad", (1, 2), arrowprops={short: value, long: value})
+            assert fig.get_settings() == before
+            assert fig.revision == revision
+        fig.undo()
+        assert not fig.get_settings()["config"].get("annotations", {}).get("items")
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("radial", [False, True])
+def test_hidden_empty_annotation_layer_accepts_text_and_roundtrips(backend, radial):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        if radial:
+            ax.donut([2, 3, 4])
+        owner = "radial" if radial else "config"
+        fig.set_annotations_visible(False)
+        with pytest.raises(ValueError, match="no longer exists"):
+            fig.annotation("missing")
+        note = ax.text(.2, .3, "A", coords="ratio", id="a")
+        assert note.get_visible()
+        assert not fig.get_settings()[owner]["annotations"]["visible"]
+        fig.set_annotations_visible(True)
+        assert fig.annotation("a").get_visible()
+        fig.set_annotations_visible(False)
+        note.remove()
+        with pytest.raises(ValueError, match="no longer exists"):
+            note.get_position()
+        fig.undo()
+        assert note.get_visible() and note.get_position() == pytest.approx((.2, .3))
+        assert not fig.get_settings()[owner]["annotations"]["visible"]

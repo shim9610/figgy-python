@@ -464,7 +464,10 @@ export function render({model,el}) {
     const draft=inlineText;if(!draft)return;inlineText=null;inlineBox.hidden=true;
     const value=inlineInput.value;
     if(apply&&value.trim())enqueue(()=>{
-      const state=snapshot(),owner=kind?state[kind]:state.config;owner.annotations??={visible:true,items:[]};const items=owner.annotations.items;
+      const state=snapshot(),owner=kind?state[kind]:state.config;
+      // A hidden layer with no annotations omits its items array.
+      owner.annotations ??= {visible:true};
+      const items = (owner.annotations.items ??= []);
       const index=items.findIndex(v=>v.id===draft.item.id);
       if(draft.original&&(index<0||JSON.stringify(items[index])!==JSON.stringify(draft.original)))throw Error('Text changed elsewhere. Reopen it to edit the current version.');
       if(draft.original&&value===text(draft.original.kind.Text.text))return;
