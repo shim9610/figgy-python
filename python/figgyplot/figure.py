@@ -511,6 +511,10 @@ class Figure(FigureMethods):
                 return copy.deepcopy(self._style_batch)
             return json.loads(self._native.settings_json())
 
+    def _read_settings(self):
+        """Borrow the staged document under _lock for a read-only operation."""
+        return self.get_settings() if self._style_batch is None else self._style_batch
+
     def _require_data_edit(self):
         if self._style_batch is not None:
             raise RuntimeError('create or replace plot data outside batch_update; this block edits existing artists')
@@ -682,7 +686,7 @@ class Figure(FigureMethods):
                 raise ValueError('settings must be a document mapping')
             # Detach exactly once; validation and batch staging own this copy.
             settings = copy.deepcopy(settings)
-            previous = self.get_settings()
+            previous = self._read_settings()
             with _document.reading_settings():
                 if reset:
                     from ._codegen import expand_config
@@ -799,6 +803,20 @@ class Figure(FigureMethods):
         )))
         return state
 
+    def _staged_series_edit(self, target, properties):
+        """Detach one series for a batch edit that cannot change shared settings."""
+        state = self._style_batch
+        if state is None or not properties.keys() <= {
+            "color", "alpha", "linewidth", "markersize", "linestyle", "label",
+        }:
+            return None
+        for index, spec in enumerate(state["series"]):
+            if spec["series_id"] == target:
+                series = list(state["series"])
+                series[index] = copy.deepcopy(spec)
+                return dict(state, series=series)
+        return None
+
     def update(self, target, *, _axes=None, **properties):
         """Edit a stable series/decorative target using familiar property names.
 
@@ -811,7 +829,8 @@ class Figure(FigureMethods):
         if not isinstance(target, str) or not target:
             raise ValueError("editable target must be a non-empty string")
         with self._lock:
-            state = self.get_settings()
+            staged = self._staged_series_edit(target, properties)
+            state = staged if staged is not None else self.get_settings()
             kind = _family(state)
             if kind is not None:
                 if target == 'chart_title':
@@ -906,7 +925,8 @@ class Figure(FigureMethods):
                     elif key == "linestyle" and "line" in style:
                         style["line"]["line_style"] = stroke_pattern(value)
                     elif key == "label":
-                        label = copy.deepcopy(cfg["legend"]["content"])
+                        label = {k: copy.deepcopy(v) for k, v in cfg["legend"]["content"].items()
+                                 if k != "segments"}
                         label["segments"] = _segments(value, dpi=self.dpi)
                         series["label"] = label
                     elif key in ("cmap", "vmin", "vmax") and has_scalar_mapping(series["render_type"]):
@@ -996,6 +1016,11 @@ class Figure(FigureMethods):
                     for kind, field in [("line", "line_width"), ("scatter", "point_size")]:
                         if kind in style and (not math.isfinite(style[kind][field]) or style[kind][field] < 0):
                             raise ValueError(f"{field} must be nonnegative and finite")
+            if staged is not None:
+                # IDs, bindings and shared links are unchanged. The outermost
+                # batch still validates and commits the complete document once.
+                self._style_batch = staged
+                return self
             return self.apply_settings(state)
 
     def render_rgba(self, *, scale=1.0):

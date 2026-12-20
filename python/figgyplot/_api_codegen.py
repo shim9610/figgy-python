@@ -428,13 +428,15 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                     f"{ax}.grid({grid['show_' + prefix]!r}, which={which!r}, axis={dim!r}, color={color(grid[prefix + '_color'])!r}, linewidth={_points(grid[prefix + '_width'], dpi)!r}, linestyle={line_symbol(grid[prefix + '_style'])!r})"
                 )
     # Stable lookup avoids the label-filtering/index association bug in legends.
-    for spec in settings["series"]:
+    for series_index, spec in enumerate(settings["series"]):
         artist = f"{variable}.artist({spec['series_id']!r})"
         body = next(iter(spec["render_type"].values()))
+        series_label = rich_arg(spec["label"]) if spec.get("label") is not None else "None"
         if "line" in body:
             line = body["line"]
+            label_arg = f", label={series_label}" if spec.get("label") is not None else ""
             emit(
-                f"{artist}.set(color={color(line['line_color'])!r}, linewidth={_points(line['line_width'], dpi)!r}, linestyle={line_symbol(line['line_style'])!r})",
+                f"{artist}.set(color={color(line['line_color'])!r}, linewidth={_points(line['line_width'], dpi)!r}, linestyle={line_symbol(line['line_style'])!r}{label_arg})",
                 force=True,
             )
             if line.get("fill_color") is not None and line.get("fill") is None:
@@ -624,16 +626,17 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                 f"{artist}.set_clim({bar['axis']['min']!r}, {bar['axis']['max']!r})",
                 force=True,
             )
-        emit(
-            f"{artist}.set_label({rich_arg(spec['label']) if spec.get('label') is not None else 'None'})",
-            force=True,
-        )
+        if "line" not in body or spec.get("label") is None:
+            emit(f"{artist}.set_label({series_label})", force=True)
         if spec.get("label") is not None:
             rich = spec["label"]
-            emit(
-                f"{artist}.legend_label.set(fontsize={_points(rich['font_size'], dpi)!r}, color={color(rich['color'])!r}, fontfamily={rich['font']!r}, multialignment={rich.get('align', 'Left').lower()!r})",
-                force=True,
-            )
+            # Writing the label already initializes its typography from the
+            # reset legend. Keep a separate edit only for a real override.
+            current = model._state["series"][series_index].get("label") or {}
+            if any(current.get(k) != rich.get(k) for k in ("font_size", "color", "font", "align")):
+                emit(
+                    f"{artist}.legend_label.set(fontsize={_points(rich['font_size'], dpi)!r}, color={color(rich['color'])!r}, fontfamily={rich['font']!r}, multialignment={rich.get('align', 'Left').lower()!r})"
+                )
         if body.get("line", {}).get("fill") is not None:
             fill = body["line"]["fill"]
             target = next(iter(fill.values()))

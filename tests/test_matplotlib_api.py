@@ -337,6 +337,35 @@ def test_default_export_uses_public_calls_and_replays_styles_and_pixels(
         assert target.get_settings() == source_state
 
 
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_batch_series_edits_detach_only_the_target_and_rollback_failures(backend, monkeypatch):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        for i in range(8):
+            ax.plot([0, 1], [i, i + 1], id=f"s{i}", label=f"Signal {i}")
+        original = fig.get_settings()
+        revision = fig.revision
+        with fig.batch_update():
+            def unexpected_snapshot():
+                pytest.fail("A series style edit cloned the entire staged figure")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(fig, "get_settings", unexpected_snapshot)
+                for i in range(8):
+                    fig.artist(f"s{i}").set(label=f"Line {i}", color="orange", lw=i + 1)
+            staged = fig.get_settings()
+            assert all(x != y for x, y in zip(original["series"], staged["series"]))
+            with pytest.raises(ValueError, match="nonnegative"):
+                with fig.batch_update():
+                    fig.artist("s0").set(label="Temporary", color="green")
+                    fig.artist("s1").set(label="Bad", lw=-1)
+            assert fig.get_settings() == staged
+            staged["series"][0]["label"]["segments"].clear()
+            assert fig.get_settings()["series"][0]["label"]["segments"]
+        assert fig.revision == revision + 1
+        assert fig.artist("s0").get_label() == "Line 0"
+
+
 def test_batch_nested_savepoint_and_retirement_are_based_on_final_state():
     with fg.Figure(backend="webgpu") as fig:
         ax = fig.axes[0]

@@ -846,6 +846,23 @@ def test_wide_log_view_replays_explicit_spacing_independent_of_initial_scale(bac
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_export_keeps_series_names_distinct_from_contour_and_legend_formatting(backend):
+    with fg.Figure(backend=backend) as source, fg.Figure(backend=backend) as target:
+        for fig in (source, target):
+            ax = fig.axes[0]
+            ax.contour([[0, 1], [2, 3]], id="field")
+            ax.plot([0, 1], [2, 1], id="line", label="Curve")
+            ax.plot([0, 1], [1, 2], id="plain", label="Plain")
+        source.artist("field").set_label("Contour")
+        source.artist("field").contours.set_labels()
+        source.artist("line").legend_label.set(fontsize=16, color="green")
+        target.artist("plain").legend_label.set(fontsize=18, color="blue")
+        source.axes[0].legend()
+        assert_public_replay(source, target)
+        assert target.artist("field").get_label() == "Contour"
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_single_panel_placement_and_entry_alignment_use_public_replay(backend):
     with fg.Figure(backend=backend, grid=[["only"]]) as source, fg.Figure(
         backend=backend, grid=[["only"]]

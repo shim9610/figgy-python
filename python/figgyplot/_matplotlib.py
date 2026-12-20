@@ -2142,9 +2142,10 @@ class FigureMethods:
 
     def artist(self, gid):
         """Look up an existing artist by its stable public ID."""
-        for spec in self.get_settings()["series"]:
-            if spec["series_id"] == gid:
-                return self._artist_for(spec)
+        with self._lock:
+            for spec in self._read_settings()["series"]:
+                if spec["series_id"] == gid:
+                    return self._artist_for(spec)
         raise ValueError(f"artist {gid!r} no longer exists")
 
     def colorbar(self, mappable, ax=None, *, label=None, **kwargs):
@@ -2180,9 +2181,10 @@ class FigureMethods:
         with self._lock:
             previous = self._style_batch
             revision = self.revision
-            self._style_batch = (
-                self.get_settings() if previous is None else copy.deepcopy(previous)
-            )
+            # Setter commits replace the staged document. A nested savepoint
+            # only needs to retain that reference until commit or rollback.
+            if previous is None:
+                self._style_batch = self._read_settings()
             try:
                 yield self
             except BaseException:
@@ -2273,13 +2275,11 @@ def _StateFigure(state, defaults, dpi):
         def revision(self):
             return 0
 
+        def _read_settings(self):
+            return self._state if self._style_batch is None else self._style_batch
+
         def get_settings(self):
-            return json.loads(
-                json.dumps(
-                    self._style_batch if self._style_batch is not None else self._state,
-                    allow_nan=False,
-                )
-            )
+            return json.loads(json.dumps(self._read_settings(), allow_nan=False))
 
         def apply_settings(self, settings, **kwargs):
             resolved = json.loads(json.dumps(settings, allow_nan=False))
