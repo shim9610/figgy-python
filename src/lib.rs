@@ -924,6 +924,8 @@ fn positive_data_bounds(
     }
 }
 
+const MAX_CANVAS_PX: u32 = 8192;
+
 fn validate_config(config: &Config) -> PyResult<()> {
     validate_model_numbers(config, "config")?;
     for panel in std::iter::once(config).chain(config.subplots.iter().map(|p| &p.config)) {
@@ -937,18 +939,18 @@ fn validate_config(config: &Config) -> PyResult<()> {
     if (config.subplots.is_empty() && (rect.x != 0 || rect.y != 0))
         || rect.width == 0
         || rect.height == 0
-        || rect.width > 8192
-        || rect.height > 8192
+        || rect.width > MAX_CANVAS_PX
+        || rect.height > MAX_CANVAS_PX
     {
-        return Err(invalid(
-            "chart canvas must begin at (0, 0) and be 1..8192 pixels",
-        ));
+        return Err(invalid(format!(
+            "chart canvas must begin at (0, 0) and be 1..{MAX_CANVAS_PX} pixels"
+        )));
     }
     let document = config.document_area();
-    if document.width > 8192 || document.height > 8192 {
-        return Err(invalid(
-            "complete document exceeds the 8192 pixel canvas limit",
-        ));
+    if document.width > MAX_CANVAS_PX || document.height > MAX_CANVAS_PX {
+        return Err(invalid(format!(
+            "complete document exceeds the {MAX_CANVAS_PX} pixel canvas limit"
+        )));
     }
     for axis in [
         &config.bottom_x,
@@ -1175,19 +1177,34 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
                             )));
                         }
                     }
-                    if [
-                        "line_width",
-                        "point_size",
-                        "major_x_width",
-                        "major_y_width",
-                        "minor_x_width",
-                        "minor_y_width",
-                    ]
-                    .contains(&key.as_str())
-                        && let Some(size) = value.as_f64()
-                        && size < 0.
-                    {
-                        return Err(invalid(format!("{path}.{key} must be nonnegative")));
+                    // A finite f32 can still overflow the CPU stroke rasterizer
+                    // (figgy#713). Only constrain pixel geometry, never widths
+                    // in data units such as a range bar's slot_width.
+                    let pixel_size = matches!(
+                        key.as_str(),
+                        "line_width"
+                            | "line_width_px"
+                            | "point_size"
+                            | "major_x_width"
+                            | "major_y_width"
+                            | "minor_x_width"
+                            | "minor_y_width"
+                            | "border_width"
+                            | "outline_width"
+                            | "outline_width_px"
+                            | "error_bar_width"
+                            | "whisker_width"
+                            | "median_width"
+                    ) || (key == "width" && fields.contains_key("color"));
+                    if pixel_size && let Some(size) = value.as_f64() {
+                        if size < 0. {
+                            return Err(invalid(format!("{path}.{key} must be nonnegative")));
+                        }
+                        if size > f64::from(MAX_CANVAS_PX) {
+                            return Err(invalid(format!(
+                                "{path}.{key} exceeds the canvas limit of {MAX_CANVAS_PX} pixels"
+                            )));
+                        }
                     }
                     if value.is_object() || value.is_array() {
                         path.push('.');

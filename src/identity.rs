@@ -484,7 +484,7 @@ pub(super) fn validate_identity(
                 .any(|v| !v.is_finite() || *v <= 0.)
             || !layout.gap.is_finite()
             || layout.gap < 0.
-            || layout.size.iter().any(|v| *v == 0 || *v > 8192)
+            || layout.size.iter().any(|v| *v == 0 || *v > MAX_CANVAS_PX)
         {
             return Err(invalid("invalid grid weights, size or gap"));
         }

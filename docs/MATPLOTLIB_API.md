@@ -95,6 +95,9 @@ Use `linestyle="dashed"` or `linestyle="--"` for the same stroke. The other
 name and symbol pairs are `solid` and `-`, `dotted` and `:`, and `dashdot` and
 `-.`. Editor presets such as `ShortDash` and `LongDashDot` also work in Python.
 For example, `ax.axvline(2, ls="ShortDash")` keeps that preset in `fig.to_code()`.
+Grid and axis strokes are limited to the maximum canvas side of 8192 logical
+pixels. This protects the rasterizer from extreme widths in imported settings.
+Data-coordinate distances such as the width of a calendar bar keep their own units.
 
 `savefig()` and `savefig_async()` accept file paths or binary streams.
 SVG can also go to a text stream. `transparent=True` affects a single export.

@@ -1,6 +1,7 @@
 """Minimized regressions discovered by seeded mutation/state fuzzing."""
 
 import copy
+import io
 import json
 from pathlib import Path
 
@@ -121,6 +122,35 @@ def test_invalid_color_edits_leave_document_and_code_replayable(backend):
                 ax.plot([1., 2., 3.], color=invalid_color)
         assert fig.get_settings() == before and fig.revision == revision
         assert fig.edit_history == history and fig.to_code() == code
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_extreme_strokes_rejected_before_rasterization_or_history(backend):
+    # Seed 2300 reached tiny-skia::AlphaRuns::break_run from the grid sink
+    # even with a valid, finite f32. The document must remain renderable.
+    with figgy.Figure(backend=backend, figsize=(4, 3), dpi=80) as fig:
+        ax = fig.axes[0]
+        ax.plot([0, 1], [0, 1], id="line")
+        before, revision, history = fig.get_settings(), fig.revision, fig.edit_history
+        for field in ("major_x_width", "major_y_width", "minor_x_width", "minor_y_width"):
+            bad = copy.deepcopy(before)
+            bad["config"]["grid"][field] = 1e38
+            with pytest.raises(ValueError, match=field + ".*8192"):
+                fig.apply_settings(bad)
+        with pytest.raises(ValueError, match="major_x_width.*8192"):
+            ax.grid(linewidth=1e38, axis="x")
+        with pytest.raises(ValueError, match="line_width.*8192"):
+            ax.plot([1, 2], [2, 1], linewidth=1e38, id="rejected")
+        assert fig.get_settings() == before
+        assert fig.revision == revision and fig.edit_history == history
+        assert fig.info["columns"] == 2
+        ax.grid(linewidth=1.5)
+        if backend == "native":
+            assert fig.render_rgba().shape == (240, 320, 4)
+            for fmt, header in (("svg", b"<?xml"), ("pdf", b"%PDF")):
+                buffer = io.BytesIO()
+                fig.savefig(buffer, format=fmt)
+                assert buffer.getvalue().startswith(header)
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
