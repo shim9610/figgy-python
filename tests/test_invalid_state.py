@@ -10,6 +10,33 @@ import figgyplot as figgy
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_malformed_panel_and_series_settings_are_atomic_during_replay(backend):
+    with figgy.Figure(backend=backend, grid=[["left", "right"]]) as fig:
+        fig.axes[0].plot([0, 1], [1, 2], id="signal")
+        before, revision, history = fig.get_settings(), fig.revision, fig.edit_history
+        for path in [
+            ("identity", "layout", "grid"), ("identity", "panels"),
+            ("config", "subplots"), ("series", 0, "render_type"),
+        ]:
+            broken = copy.deepcopy(before)
+            node = broken
+            for key in path[:-1]:
+                node = node[key]
+            node[path[-1]] = 42
+            for options in ({}, {"reset": True}, {"preserve_data": True}):
+                with pytest.raises(ValueError):
+                    fig.apply_settings(broken, **options)
+                assert fig.get_settings() == before
+                assert fig.revision == revision and fig.edit_history == history
+        for ids in ("closed", {"closed": True}, [""], [1]):
+            broken = copy.deepcopy(before)
+            broken["identity"]["retired"] = ids
+            with pytest.raises(ValueError, match="retired object IDs"):
+                fig.apply_settings(broken)
+            assert fig.get_settings() == before and fig.revision == revision
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_failed_heatmap_registration_preserves_entire_document(backend):
     with figgy.Figure(backend=backend) as figure:
         ax = figure.axes[0]

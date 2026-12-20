@@ -114,3 +114,18 @@ def test_invalid_project_requires_an_archive_and_declared_sources():
             malformed.writestr(member, b'\0' if member == 'data/0.bin' else archive.read(member))
     with pytest.raises(ValueError, match='invalid project source size'):
         fg.load_project(bad, backend='webgpu')
+
+
+@pytest.mark.parametrize("dpi", [0, -1, float("inf")])
+def test_project_checks_dpi_before_reconstructing_the_canvas(dpi):
+    with fg.Figure(backend="webgpu") as fig:
+        source = BytesIO()
+        fig.save_project(source)
+    with ZipFile(source) as archive:
+        metadata = json.loads(archive.read("project.json"))
+    metadata["dpi"] = dpi
+    invalid = BytesIO()
+    with ZipFile(invalid, "w") as archive:
+        archive.writestr("project.json", json.dumps(metadata))
+    with pytest.raises(ValueError, match="project dpi"):
+        fg.load_project(invalid, backend="webgpu")

@@ -673,14 +673,15 @@ class Figure(FigureMethods):
                 raise ValueError('settings must be a document mapping')
             # Detach exactly once; validation and batch staging own this copy.
             settings = copy.deepcopy(settings)
-            if reset:
-                from ._codegen import expand_config
-                settings['config'] = expand_config(settings['config'], self._default_config)
             previous = self.get_settings()
-            if preserve_data:
-                from ._replay_data import preserve_data as protect_data
-                protect_data(settings, previous)
-            settings = self._migrate_range_links(settings)
+            with _document.reading_settings():
+                if reset:
+                    from ._codegen import expand_config
+                    settings['config'] = expand_config(settings['config'], self._default_config)
+                if preserve_data:
+                    from ._replay_data import preserve_data as protect_data
+                    protect_data(settings, previous)
+                settings = self._migrate_range_links(settings)
             legacy = next((kind for kind in ('categorical','boxplot','radar') if settings.get(kind) is not None), None)
             if legacy is not None:
                 if previous['series'] or _family(previous):
@@ -694,7 +695,8 @@ class Figure(FigureMethods):
                 # Parse and validate the entire inline chart before changing the canvas.
                 convert_legacy_chart_json(legacy, json.dumps(settings[legacy], allow_nan=False))
                 canvas = copy.deepcopy(previous)
-                canvas['config']['chart_area'] = copy.deepcopy(settings['config']['chart_area'])
+                with _document.reading_settings():
+                    canvas['config']['chart_area'] = copy.deepcopy(settings['config']['chart_area'])
                 self._native.apply_settings(json.dumps(canvas, allow_nan=False))
                 try:
                     self.axes[0]._install_legacy_chart(legacy, settings[legacy])
@@ -707,13 +709,11 @@ class Figure(FigureMethods):
                 if current is not None:
                     settings['identity'] = copy.deepcopy(current)
                     settings['schema_version'] = 2
-            try:
-                _document.prune_tick_modes(previous,settings)
+            with _document.reading_settings():
+                _document.prune_tick_modes(previous, settings)
                 _document.validate(settings)
                 if self._style_batch is None:
                     _document.track_identities(previous, settings)
-            except (AttributeError, KeyError, IndexError, StopIteration) as exc:
-                raise ValueError('invalid settings document structure') from exc
             if self._style_batch is not None:
                 self._style_batch = settings
                 return self

@@ -1,9 +1,19 @@
 """Stable document addresses and grid placement, independent of GPU storage."""
 from collections.abc import Mapping
+from contextlib import contextmanager
 import copy
 import json
 import math
 import uuid
+
+
+@contextmanager
+def reading_settings():
+    """Normalize structural errors while unpacking user-supplied settings."""
+    try:
+        yield
+    except (AttributeError, KeyError, IndexError, TypeError, StopIteration, OverflowError) as exc:
+        raise ValueError("invalid settings document structure") from exc
 
 
 def identifier(value):
@@ -94,7 +104,12 @@ def validate(state):
     if len(panels) != len(state['config'].get('subplots', [])) + 1:
         raise ValueError('panel identities must match the document')
     seen = {identifier(meta['figure'])}
-    if len(set(meta['retired'])) != len(meta['retired']):
+    retired = meta['retired']
+    if not isinstance(retired, (list, tuple)) or any(
+        not isinstance(value, str) or not value for value in retired
+    ):
+        raise ValueError('retired object IDs must be a list of nonempty strings')
+    if len(set(retired)) != len(retired):
         raise ValueError('duplicate retired object identity')
     for i, panel in enumerate(panels):
         if set(panel) != {'id', 'overlays'}:
@@ -258,9 +273,16 @@ def validate_features(state):
     from ._color_scale import has_scalar_mapping
 
     config = state['config']
-    series = {s['series_id']: s for s in state['series']}
-    if len(series) != len(state['series']):
-        raise ValueError('duplicate series ID')
+    series = {}
+    for spec in state['series']:
+        sid = identifier(spec['series_id'])
+        if sid in series:
+            raise ValueError('duplicate series ID')
+        render_type = spec.get('render_type')
+        if (not isinstance(render_type, dict) or len(render_type) != 1
+                or not isinstance(next(iter(render_type.values())), dict)):
+            raise ValueError(f"series {sid!r} requires one render_type with a settings mapping")
+        series[sid] = spec
     bounded = [k for k in ('radial', 'categorical', 'boxplot', 'radar') if state.get(k) is not None]
     if bounded and (config.get('subplots') or config.get('overlays') or config.get('polar') or series):
         raise ValueError('bounded chart families require a separate single-panel document')

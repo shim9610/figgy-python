@@ -305,6 +305,9 @@ def test_malformed_document_shapes_are_rejected_without_state_changes(backend):
         cases = [1e38]
         for path, value in [(('config',), 6743),
                             (('series', 0, 'render_type'), ''),
+                            (('series', 0, 'render_type'), {}),
+                            (('series', 0, 'render_type'), {'Line': {}, 'Scatter': {}}),
+                            (('series', 0, 'render_type'), {'TriMesh': []}),
                             (('series', 0, 'render_type'), {'Line': 1})]:
             broken = copy.deepcopy(before)
             node = broken

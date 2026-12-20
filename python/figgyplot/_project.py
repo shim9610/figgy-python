@@ -156,6 +156,7 @@ def _restore_sources(figure, archive, manifest):
 def load_project(file, *, backend="auto", retain_notebook_data=True):
     """Open an editable Figure from a Figgy project path or binary stream."""
     from . import _document
+    from ._validation import number
     from .figure import Figure
 
     figure = None
@@ -164,20 +165,22 @@ def load_project(file, *, backend="auto", retain_notebook_data=True):
             metadata = json.loads(archive.read("project.json"))
             if type(metadata["version"]) is not int or metadata["version"] != _PROJECT_VERSION:
                 raise ValueError("unsupported Figgy project version")
-            settings, dpi = metadata["settings"], float(metadata["dpi"])
+            settings = metadata["settings"]
+            dpi = number(metadata["dpi"], "project dpi", positive=True)
             sources, next_series = metadata["sources"], metadata["next_series"]
             if type(next_series) is not int or next_series < 0 or not isinstance(sources, list):
                 raise ValueError("invalid Figgy project metadata")
             members = archive.namelist()
             if len(members) != len(sources) + 1 or len(set(members)) != len(members):
                 raise ValueError("invalid Figgy project members")
-            _document.validate(settings)
-            _document.validate_features(settings)
-            config = settings["config"]
-            area = config["chart_area"]
+            with _document.reading_settings():
+                _document.validate(settings)
+                config = settings["config"]
+                area = config["chart_area"]
+                figure_id = settings["identity"]["figure"]
             figure = Figure(
                 (area["width"] / dpi, area["height"] / dpi), dpi=dpi,
-                backend=backend, id=settings["identity"]["figure"], style=None,
+                backend=backend, id=figure_id, style=None,
                 retain_notebook_data=retain_notebook_data,
             )
             _restore_sources(figure, archive, sources)
@@ -190,7 +193,7 @@ def load_project(file, *, backend="auto", retain_notebook_data=True):
             figure.apply_settings(settings)
             figure._next_series = next_series
         return figure
-    except (BadZipFile, KeyError, TypeError, UnicodeDecodeError) as exc:
+    except (BadZipFile, KeyError, TypeError, UnicodeDecodeError, OverflowError) as exc:
         if figure is not None:
             figure.close()
         raise ValueError("invalid Figgy project") from exc
