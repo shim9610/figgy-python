@@ -215,6 +215,7 @@ def colorbar(mappable=None, **kwargs):
                     break
             if mappable is None:
                 raise ValueError("colorbar() needs a scalar-mapped artist on this panel. Use imshow() or scatter(c=values).")
+            return fig._colorbar_in_state(state, mappable, **kwargs)
         return fig.colorbar(mappable, **kwargs)
 
 

@@ -309,8 +309,10 @@ bar.set_clim(250, 400)
 ```
 
 Both orientations use the same colorbar axis object (`bar.ax.xaxis` aliases
-`bar.ax.yaxis`). `ax.add_colorbar(...)` can explicitly create a standalone scale;
-it does not turn arbitrary per-point colors into a scalar mapping. Colors and
+`bar.ax.yaxis`). `ax.add_colorbar(...)` can create a standalone scale.
+`ax.clear_colorbar()` deletes a standalone scale and hides one that maps
+data values. Hidden scales retain their palette, limits and label. Call
+`fig.colorbar(artist)` to show the scale again. Colors and
 limits edited through an artist or colorbar share one update path. A combined
 palette/domain edit validates the complete domain and fits its label once.
 Colorbar `tick_params` uses the same option translator as plot axes; grid options

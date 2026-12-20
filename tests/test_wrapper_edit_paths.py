@@ -194,11 +194,81 @@ def test_colorbar_edit_snapshot_work_does_not_grow_with_panel_count(
         bar.set_label("Value", fontsize=18)
         assert len(calls) <= 2
         calls.clear()
-        fig.colorbar(points)
-        assert len(calls) <= 4
+        revision = fig.revision
+        with monkeypatch.context() as context:
+            def no_commit(*args, **kwargs):
+                pytest.fail("looking up a visible colorbar must not apply settings")
+
+            context.setattr(fig, "apply_settings", no_commit)
+            assert fig.colorbar(points).mappable is points
+        assert len(calls) == 1 and fig.revision == revision
         calls.clear()
         fig.update(points.id, cmap="gray", vmin=10, vmax=20)
         assert len(calls) <= 2
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("kind", ["scatter", "image", "tricontour", "overlay"])
+def test_clear_colorbar_keeps_mapped_domains_and_isolates_panels(backend, kind):
+    with fg.Figure(backend=backend, grid=[["left", "right"]]) as fig:
+        left, right = fig.axes
+        left.add_colorbar(label="Standalone")
+        if kind == "image":
+            artist = right.imshow([[1., 2.], [3., 4.]])
+        elif kind == "tricontour":
+            artist = right.tricontour([0, 1, 0], [0, 0, 1], [1, 2, 3], triangles=[[0, 1, 2]])
+        else:
+            owner = right.twinx() if kind == "overlay" else right
+            artist = owner.scatter([0, 1], [2, 3], c=[10, 20])
+        bar = fig.colorbar(artist, label="Before")
+        domain = artist.get_clim(), artist.get_cmap()
+        before = fig.get_settings()
+        bad = copy.deepcopy(before)
+        bad["config"]["subplots"][0]["config"].pop("colorbar")
+        with pytest.raises(ValueError, match="clear_colorbar"):
+            fig.apply_settings(bad)
+        assert fig.get_settings() == before
+        with pytest.raises(ValueError, match="panel"):
+            fig.colorbar(artist, ax=left)
+        right.clear_colorbar()
+        assert not bar.get_visible()
+        assert (artist.get_clim(), artist.get_cmap()) == domain
+        assert left.get_colorbar().get_visible()
+        revision = fig.revision
+        right.clear_colorbar()
+        assert fig.revision == revision
+        assert fig.colorbar(artist, label="After").get_visible()
+        assert bar.ax.yaxis.label.get_text() == "After"
+        assert fig.revision == revision + 1
+        assert (artist.get_clim(), artist.get_cmap()) == domain
+        left.clear_colorbar()
+        assert left.get_colorbar() is None and bar.get_visible()
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_pyplot_colorbar_uses_one_snapshot_and_rejects_invalid_inputs(backend, monkeypatch):
+    import figgyplot.pyplot as plt
+
+    with plt.figure(backend=backend) as fig:
+        points = plt.scatter([1, 2], [3, 4], c=[1, 2])
+        plt.colorbar(points)
+        get = fig.get_settings
+        calls = []
+
+        def snapshot():
+            calls.append(None)
+            return get()
+
+        monkeypatch.setattr(fig, "get_settings", snapshot)
+        assert plt.colorbar().mappable is points
+        assert len(calls) == 1
+        with pytest.raises(TypeError, match="scalar-mapped artist"):
+            plt.colorbar(123)
+        fig.axes[0].clear_colorbar()
+        before = get()
+        with pytest.raises(ValueError, match="text segment"):
+            plt.colorbar(label=[{"font_size": 12}])
+        assert get() == before
 
 
 class CountedList(list):

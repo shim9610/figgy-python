@@ -255,6 +255,8 @@ def prune_tick_modes(before, after):
 
 def validate_features(state):
     """Host-independent guards for combinations the renderer cannot represent."""
+    from ._color_scale import has_scalar_mapping
+
     config = state['config']
     series = {s['series_id']: s for s in state['series']}
     if len(series) != len(state['series']):
@@ -284,6 +286,13 @@ def validate_features(state):
                 continue  # Renderer permits ownership references before upload.
             if sid in owners:
                 raise ValueError('series cannot belong to more than one subplot')
+            render_type = series[sid]['render_type']
+            if (cfg.get('colorbar') is None and 'EnergyLevels' not in render_type
+                    and has_scalar_mapping(render_type)):
+                raise ValueError(
+                    f"series {sid!r} needs its panel's colorbar for the color scale. "
+                    "Use ax.clear_colorbar() to hide it."
+                )
             owners[sid] = index, overlay_owners.get(sid)
 
         items = cfg.get('annotations', {}).get('items', [])

@@ -186,6 +186,14 @@ class Text:
         return "italic" if styles == {True} else "normal"
 
     def set(self, **properties):
+        fig = self.axes.figure
+        state = fig.get_settings()
+        self._set_in_state(state, **properties)
+        fig.apply_settings(state)
+        return self
+
+    def _set_in_state(self, state, **properties):
+        """Edit the caller's detached snapshot, including dependent layout."""
         from .figure import _color
 
         aliases = {
@@ -211,7 +219,6 @@ class Text:
                 + ", ".join(sorted(set(properties) - allowed))
             )
         fig = self.axes.figure
-        state = fig.get_settings()
         node = self._node(state)
         rich = node["text"]
         for key, value in properties.items():
@@ -286,8 +293,6 @@ class Text:
                     json.dumps(cfg, allow_nan=False)
                 )
         self._finish_edit(state)
-        fig.apply_settings(state)
-        return self
 
     def _finish_edit(self, state):
         """Specialized text layout, before the single document commit."""
@@ -1289,7 +1294,10 @@ class ArtistMethods:
 
         if not has_scalar_mapping(self._spec(state)["render_type"]):
             raise AttributeError("artist is not scalar-mapped")
-        return self._panel_axes(state)
+        owner = self._panel_axes(state)
+        if owner._config(state).get("colorbar") is None:
+            raise ValueError("this panel has no color scale. Use ax.add_colorbar() first.")
+        return owner
 
     def set_alpha(self, value):
         fig = self.figure
@@ -1393,22 +1401,36 @@ class AxesMethods:
         return Colorbar(None, self)
 
     def add_colorbar(self, *, cmap="viridis", vmin=0, vmax=1, label=None):
-        """Add an explicit standalone scale; existing data colors are retained."""
+        """Show a panel scale using the specified color map and value limits."""
         from ._color_scale import _set_colorbar
 
-        with self.figure.batch_update():
+        with self.figure._lock:
             state = self.figure.get_settings()
-            _set_colorbar(self._config(state), cmap, vmin, vmax)
-            self.figure.apply_settings(state)
+            config = self._config(state)
+            _set_colorbar(config, cmap, vmin, vmax)
             bar = Colorbar(None, self)
-            if label is not None:
-                bar.set_label(label)
+            bar._show_in_state(state, label)
+            self.figure.apply_settings(state)
         return bar
 
     def clear_colorbar(self):
-        state = self.figure.get_settings()
-        self._config(state).pop("colorbar", None)
-        self.figure.apply_settings(state)
+        """Hide a scale used by data, or delete a standalone colorbar."""
+        from ._color_scale import has_scalar_mapping
+
+        with self.figure._lock:
+            state = self.figure.get_settings()
+            config = self._config(state)
+            bar = config.get("colorbar")
+            if bar is None:
+                return
+            panel = self.figure._axes_for(self.subplot_id)
+            if any(has_scalar_mapping(s["render_type"]) for s in panel._owned_series(state)):
+                if not bar["visible"]:
+                    return
+                bar["visible"] = False
+            else:
+                config.pop("colorbar")
+            self.figure.apply_settings(state)
 
     @property
     def chart(self):
@@ -1875,6 +1897,18 @@ class Colorbar:
     def set_label(self, label, **kwargs):
         return self.ax.yaxis.set_label_text(label, **kwargs)
 
+    def _show_in_state(self, state, label):
+        from ._color_scale import fit_colorbar_title
+
+        config = self.axes._config(state)
+        was_visible = config["colorbar"]["visible"]
+        config["colorbar"]["visible"] = True
+        if label is not None:
+            self.ax.yaxis.label._set_in_state(state, text=label, visible=True)
+        elif not was_visible:
+            fit_colorbar_title(config)
+        return label is not None or not was_visible
+
     def _edit(self, operation):
         from ._color_scale import fit_colorbar_title
 
@@ -2149,24 +2183,26 @@ class FigureMethods:
         raise ValueError(f"artist {gid!r} no longer exists")
 
     def colorbar(self, mappable, ax=None, *, label=None, **kwargs):
+        with self._lock:
+            return self._colorbar_in_state(self.get_settings(), mappable, ax, label=label, **kwargs)
+
+    def _colorbar_in_state(self, state, mappable, ax=None, *, label=None, **kwargs):
         if kwargs:
             raise NotImplementedError(
                 "colorbar layout options are not yet part of the Matplotlib subset"
             )
+        if not isinstance(mappable, ArtistMethods):
+            raise TypeError("colorbar() expects a scalar-mapped artist such as imshow() or scatter(c=values)")
         if mappable.figure is not self:
             raise ValueError("mappable belongs to another Figure")
-        with self.batch_update():
-            state = self.get_settings()
-            owner = mappable._colorbar_owner(state)
-            if ax is not None and (
-                ax.figure is not self or ax.subplot_id != owner.subplot_id
-            ):
-                raise ValueError("colorbar must belong to the mappable panel")
-            owner._config(state)["colorbar"]["visible"] = True
+        owner = mappable._colorbar_owner(state)
+        if ax is not None and (
+            getattr(ax, "figure", None) is not self or ax.subplot_id != owner.subplot_id
+        ):
+            raise ValueError("colorbar must belong to the mappable panel")
+        bar = Colorbar(mappable, owner)
+        if bar._show_in_state(state, label):
             self.apply_settings(state)
-            bar = Colorbar(mappable, owner)
-            if label is not None:
-                bar.set_label(label)
         return bar
 
     @contextmanager
