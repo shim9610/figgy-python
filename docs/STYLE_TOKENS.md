@@ -73,8 +73,10 @@ fg.use_style(None)  # subsequent Figures return to ordinary defaults
 
 Declarations live in the current Python execution context. They write no
 configuration files and have no effect on another process. Async tasks inherit
-their context and can override it independently; a new thread starts without a
-declaration. Nested `style_context` blocks replace defaults temporarily and
+their context and can override it independently. A new thread starts without a
+declaration, including on Python builds that copy the caller's context.
+Pass `style=` to the worker's Figure to select a style explicitly.
+Nested `style_context` blocks replace defaults temporarily and
 restore them on normal exit or exceptions. `style_context(None)` temporarily
 disables defaults.
 

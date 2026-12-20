@@ -2,7 +2,7 @@
 import asyncio
 import copy
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import Context
+from contextvars import Context, copy_context
 
 import numpy as np
 import pytest
@@ -85,18 +85,29 @@ def test_scope_nesting_reset_exception_and_figure_optout():
 
 
 def test_contexts_and_threads_do_not_share_declarations():
-    fg.use_style('dashboard.operations')
+    fg.use_style("dashboard.operations")
+
     def observe():
-        with fg.Figure(backend='webgpu') as f:return f.style_defaults
+        with fg.Figure(backend="webgpu") as fig:
+            return fig.style_defaults
+
     assert Context().run(observe) is None
-    with ThreadPoolExecutor(1) as executor:assert executor.submit(observe).result() is None
+    assert copy_context().run(observe) is not None
+    with ThreadPoolExecutor(1) as executor:
+        assert executor.submit(observe).result() is None
+        # Exercise thread_inherit_context on every supported Python version.
+        assert executor.submit(copy_context().run, observe).result() is None
+
     async def scoped(name):
         with fg.style_context(name):
             await asyncio.sleep(0)
-            return observe().appearance['typography']['font_size']
-    async def run():return await asyncio.gather(scoped('dashboard.operations'),scoped('dashboard.public'))
-    assert asyncio.run(run())==[11,13]
-    assert observe().appearance['typography']['font_size']==11
+            return observe().appearance["typography"]["font_size"]
+
+    async def run():
+        return await asyncio.gather(scoped("dashboard.operations"), scoped("dashboard.public"))
+
+    assert asyncio.run(run()) == [11, 13]
+    assert observe().appearance["typography"]["font_size"] == 11
 
 
 @pytest.mark.parametrize('name,kwargs,paths',[
@@ -329,7 +340,7 @@ def test_task_variants_contrast_and_print_guards(theme,density):
 
 def test_marker_encodings_do_not_repeat_within_declared_capacity():
     for name in PROFILES:
-        a=fg.styles.preset(name).appearance;seen=set()
+        seen = set()
         with fg.Figure(backend='webgpu',style=name) as fig:
             for i in range(fg.styles.describe(name)['category_capacity']):
                 fig.axes[0].scatter([1,2],[3,4]);s=body(fig)['scatter']

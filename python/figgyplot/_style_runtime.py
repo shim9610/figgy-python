@@ -3,6 +3,7 @@
 Only newly constructed objects are styled. Existing accepted edits never need
 replaying, and resolved defaults enter the original constructor transaction.
 """
+
 import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -13,111 +14,186 @@ import warnings
 
 from . import styles
 
-INHERIT=object()
-_current=ContextVar('figgyplot_style_defaults',default=None)
-_call=ContextVar('figgyplot_style_construction',default=None)
+INHERIT = object()
+
+
+class _StyleContext(threading.local):
+    """Async tasks inherit defaults within one thread.
+
+    Python 3.14+ can start a thread with a copy of the caller's context.
+    Use distinct variables in each thread so neither declarations nor a
+    partially constructed artist can escape into a worker.
+    """
+
+    def __init__(self):
+        self.current = ContextVar("figgyplot_style_defaults", default=None)
+        self.call = ContextVar("figgyplot_style_construction", default=None)
+
+
+_context = _StyleContext()
 
 
 class _Session:
     def __init__(self):
-        self.indices={};self.lock=threading.RLock()
+        self.indices = {}
+        self.lock = threading.RLock()
 
-    def index(self,key):
+    def index(self, key):
         with self.lock:
-            if key not in self.indices:self.indices[key]=len(self.indices)
+            if key not in self.indices:
+                self.indices[key] = len(self.indices)
             return self.indices[key]
 
 
 def _token(value):
-    if isinstance(value,str):value=styles.preset(value)
-    if not isinstance(value,styles.StyleToken):raise TypeError('style must be a preset name or StyleToken')
+    if isinstance(value, str):
+        value = styles.preset(value)
+    if not isinstance(value, styles.StyleToken):
+        raise TypeError("style must be a preset name or StyleToken")
     value.validate()
     # Default declarations never replay wording or coordinate domains.
     return styles.StyleToken(appearance=value.appearance)
 
 
 def capture(value=INHERIT):
-    current=_current.get()
-    if value is None:return None,None
-    base=copy.deepcopy(current[0]) if current else None
-    session=current[1] if current else _Session()
-    if value is INHERIT:return base,session if base is not None else None
-    local=_token(value)
-    if base is None:return local,session
-    styles._merge(base.appearance,local.appearance);base.validate()
-    return base,session
+    current = _context.current.get()
+    if value is None:
+        return None, None
+    base = copy.deepcopy(current[0]) if current else None
+    session = current[1] if current else _Session()
+    if value is INHERIT:
+        return base, session if base is not None else None
+    local = _token(value)
+    if base is None:
+        return local, session
+    styles._merge(base.appearance, local.appearance)
+    base.validate()
+    return base, session
 
 
 def use_style(value):
     """Set defaults for subsequent Figures in this execution context only."""
-    if value is None:_current.set(None)
-    else:_current.set((_token(value),_Session()))
+    if value is None:
+        _context.current.set(None)
+    else:
+        _context.current.set((_token(value), _Session()))
 
 
 @contextmanager
 def style_context(value):
     """Temporarily replace execution defaults; nesting and exceptions restore them."""
-    token=None if value is None else _token(value)
-    handle=_current.set(None if token is None else (token,_Session()))
-    try:yield copy.deepcopy(token)
-    finally:_current.reset(handle)
+    token = None if value is None else _token(value)
+    handle = _context.current.set(None if token is None else (token, _Session()))
+    try:
+        yield copy.deepcopy(token)
+    finally:
+        _context.current.reset(handle)
 
 
 def styled(method):
     """Record actually supplied arguments, including positional/default-equal values."""
-    signature=inspect.signature(method)
-    accepts_key=method.__name__ not in ('annotate','text','arrow','axhline','axvline','axhspan','axvspan')
+    signature = inspect.signature(method)
+    accepts_key = method.__name__ not in (
+        "annotate",
+        "text",
+        "arrow",
+        "axhline",
+        "axvline",
+        "axhspan",
+        "axvspan",
+    )
+
     @functools.wraps(method)
-    def wrapped(self,*args,**kwargs):
-        if not accepts_key and 'style_key' in kwargs:raise TypeError('style_key applies to data series, not annotations')
-        key=kwargs.pop('style_key',None)
-        fig=self.figure
-        if key is not None and (not isinstance(key,str) or not key):raise ValueError('style_key must be a nonempty string')
-        active=_call.get()
-        if active is not None and active['figure'] is fig:
-            return method(self,*args,**kwargs)
+    def wrapped(self, *args, **kwargs):
+        if not accepts_key and "style_key" in kwargs:
+            raise TypeError("style_key applies to data series, not annotations")
+        key = kwargs.pop("style_key", None)
+        fig = self.figure
+        if key is not None and (not isinstance(key, str) or not key):
+            raise ValueError("style_key must be a nonempty string")
+        active = _context.call.get()
+        if active is not None and active["figure"] is fig:
+            return method(self, *args, **kwargs)
         with fig._lock:
             if fig._style_defaults is None:
-                if key is not None:raise ValueError('style_key requires Figure or execution style defaults')
-                return method(self,*args,**kwargs)
-            bound=signature.bind(self,*args,**kwargs)
-            explicit=dict(bound.arguments);explicit.pop('self',None)
+                if key is not None:
+                    raise ValueError(
+                        "style_key requires Figure or execution style defaults"
+                    )
+                return method(self, *args, **kwargs)
+            bound = signature.bind(self, *args, **kwargs)
+            explicit = dict(bound.arguments)
+            explicit.pop("self", None)
             for parameter in signature.parameters.values():
                 if parameter.kind is inspect.Parameter.VAR_KEYWORD:
-                    explicit.update(explicit.pop(parameter.name,{}))
-            call=dict(figure=fig,name=method.__name__,explicit=explicit,key=key,index=None,used=0)
-            handle=_call.set(call)
+                    explicit.update(explicit.pop(parameter.name, {}))
+            call = dict(
+                figure=fig,
+                name=method.__name__,
+                explicit=explicit,
+                key=key,
+                index=None,
+                used=0,
+            )
+            handle = _context.call.set(call)
             try:
-                result=method(self,*args,**kwargs)
-                if call['used'] and call['key'] not in fig._style_defaults.appearance.get('roles',{}):
-                    fig._style_next_index += call['used']
+                result = method(self, *args, **kwargs)
+                if call["used"] and call[
+                    "key"
+                ] not in fig._style_defaults.appearance.get("roles", {}):
+                    fig._style_next_index += call["used"]
                 return result
-            finally:_call.reset(handle)
+            finally:
+                _context.call.reset(handle)
+
     # Expose the additional style correspondence keyword to help()/inspect().
-    params=list(signature.parameters.values())
-    extra=inspect.Parameter('style_key',kind=inspect.Parameter.KEYWORD_ONLY,default=None)
-    where=next((i for i,p in enumerate(params) if p.kind is inspect.Parameter.VAR_KEYWORD),len(params))
-    if accepts_key:params.insert(where,extra)
-    wrapped.__signature__=signature.replace(parameters=params)
+    params = list(signature.parameters.values())
+    extra = inspect.Parameter(
+        "style_key", kind=inspect.Parameter.KEYWORD_ONLY, default=None
+    )
+    where = next(
+        (i for i, p in enumerate(params) if p.kind is inspect.Parameter.VAR_KEYWORD),
+        len(params),
+    )
+    if accepts_key:
+        params.insert(where, extra)
+    wrapped.__signature__ = signature.replace(parameters=params)
     return wrapped
 
 
 def _construction(fig):
-    call=_call.get()
-    if call is None or call['figure'] is not fig:
-        return dict(name='',explicit={},key=None,index=fig._style_next_index)
-    if call['index'] is None:
-        a=fig._style_defaults.appearance;palette=a.get('palette',[])
-        call['index']=(0 if call['key'] in a.get('roles',{}) else fig._style_session.index(call['key'])) if call['key'] is not None else fig._style_next_index
-        capacity=len(palette)*max(1,len(a.get('line_cycle',[])))
-        if capacity and call['index']>=capacity and call['key'] not in a.get('roles',{}):
-            warnings.warn('style category encodings exhausted; supply explicit styles or split/group categories',styles.StyleWarning,stacklevel=4)
+    call = _context.call.get()
+    if call is None or call["figure"] is not fig:
+        return dict(name="", explicit={}, key=None, index=fig._style_next_index)
+    if call["index"] is None:
+        a = fig._style_defaults.appearance
+        palette = a.get("palette", [])
+        call["index"] = (
+            (
+                0
+                if call["key"] in a.get("roles", {})
+                else fig._style_session.index(call["key"])
+            )
+            if call["key"] is not None
+            else fig._style_next_index
+        )
+        capacity = len(palette) * max(1, len(a.get("line_cycle", [])))
+        if (
+            capacity
+            and call["index"] >= capacity
+            and call["key"] not in a.get("roles", {})
+        ):
+            warnings.warn(
+                "style category encodings exhausted; supply explicit styles or split/group categories",
+                styles.StyleWarning,
+                stacklevel=4,
+            )
     return call
 
 
 def _mark_used(fig, count=1):
-    call = _call.get()
-    if call is not None and call['figure'] is fig:
+    call = _context.call.get()
+    if call is not None and call["figure"] is fig:
         call['used'] = count
 
 

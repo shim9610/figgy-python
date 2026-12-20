@@ -1,4 +1,5 @@
 """Installed-wheel smoke check without requiring a kernel GPU or display."""
+from concurrent.futures import ThreadPoolExecutor
 import importlib.metadata
 import json
 from pathlib import Path
@@ -10,6 +11,17 @@ from figgyplot._native import NativeFigure
 from check_assets import check_assets
 
 
+def check_style_isolation():
+    # Free-threaded interpreters can inherit the creating thread's context.
+    def has_style():
+        with figgyplot.Figure(backend="webgpu") as fig:
+            return fig.style_defaults is not None
+
+    with figgyplot.style_context("dashboard.operations"), ThreadPoolExecutor(1) as pool:
+        assert has_style()
+        assert not pool.submit(has_style).result()
+
+
 def main():
     root = Path(figgyplot.__file__).resolve().parent
     assert root.name == "figgyplot"
@@ -19,6 +31,7 @@ def main():
     assert (assets / "figgy_bg.wasm").read_bytes()[:4] == b"\x00asm"
     assert (root / "webgpu.js").is_file()
     check_assets(assets)
+    check_style_isolation()
     with figgyplot.Figure(backend="webgpu") as fig:
         fig.axes[0].plot(np.arange(8, dtype=np.float32), id="signal")
         fig.axes[0].set_title("Installed figgyplot")
