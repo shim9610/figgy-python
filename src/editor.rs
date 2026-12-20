@@ -41,6 +41,7 @@ pub(crate) struct Editor {
     inspector_context: String,
     pub layout_probe: std::collections::VecDeque<Value>,
     notice: String,
+    skipped_annotation: String,
     pub stage: egui::Rect,
     pub controls: HashMap<String, egui::Rect>,
 }
@@ -77,6 +78,7 @@ impl Default for Editor {
             inspector_context: String::new(),
             layout_probe: Default::default(),
             notice: String::new(),
+            skipped_annotation: String::new(),
             stage: egui::Rect::NOTHING,
             controls: HashMap::new(),
         }
@@ -84,6 +86,64 @@ impl Default for Editor {
 }
 
 impl Editor {
+    // Only the renderer knows whether the whole text box or an arrow endpoint
+    // fits. Read its drawn frame, including the layer that owns these indices.
+    pub(crate) fn sync_annotation_warning(&mut self, map: &renderer::AnnotationMap) -> bool {
+        let warnings = map.warnings();
+        let Some(renderer::RenderWarning::AnnotationSkipped { index, reason }) = warnings.first()
+        else {
+            let changed = !self.skipped_annotation.is_empty();
+            self.skipped_annotation.clear();
+            return changed;
+        };
+        let name = map
+            .layer()
+            .items
+            .get(*index)
+            .filter(|item| !item.id.is_empty())
+            .map_or_else(
+                || format!("#{}", index + 1),
+                |item| format!("“{}”", item.id),
+            );
+        let hint = match reason {
+            renderer::AnnotationSkip::OutOfRange => {
+                "Move it inside the panel, reduce its size or adjust the axis range."
+            }
+            renderer::AnnotationSkip::NoValueAxis => "Use ratio coordinates on this chart.",
+            renderer::AnnotationSkip::NonFinite => "Use finite coordinates.",
+            renderer::AnnotationSkip::EmptyText => "Add text to display it.",
+            _ => "Check its position and content.",
+        };
+        let mut message = format!("Skipped annotation {name}. {hint}");
+        if warnings.len() > 1 {
+            message.push_str(&format!(" (+{} more)", warnings.len() - 1));
+        }
+        if self.skipped_annotation == message {
+            return false;
+        }
+        self.skipped_annotation = message;
+        true
+    }
+
+    fn show_annotation_warning(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.skipped_annotation.is_empty() || !self.error.is_empty() {
+            return false;
+        }
+        let message = if self.notice.is_empty() {
+            self.skipped_annotation.clone()
+        } else {
+            format!("{}  ·  {}", self.notice, self.skipped_annotation)
+        };
+        let label = RichText::new(&message)
+            .size(12.)
+            .color(Color32::from_rgb(136, 74, 0));
+        let reply = ui.add(egui::Label::new(label).truncate());
+        self.controls
+            .insert("annotation_warning".into(), reply.rect);
+        reply.on_hover_text(message);
+        true
+    }
+
     pub(super) fn theme_layout_controls(&mut self, ui: &mut egui::Ui, c: &mut FigureAccess<'_>) {
         ui.menu_button("Theme", |ui| {
             for name in renderer::theme::ThemeFamily::NAMES {
@@ -687,6 +747,9 @@ impl Editor {
                     .inner_margin(egui::Margin::symmetric(18, 5)),
             )
             .show(root, |ui| {
+                if self.show_annotation_warning(ui) {
+                    return;
+                }
                 let message = if !self.error.is_empty() {
                     self.error.as_str()
                 } else if !self.notice.is_empty() {

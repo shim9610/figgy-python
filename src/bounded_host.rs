@@ -120,6 +120,9 @@ impl SurfaceWindow {
                     logical_size,
                     scale,
                 )?;
+                if self.editor.sync_annotation_warning(surface.annotations.annotations()) {
+                    ctx.request_repaint();
+                }
                 root.painter().image(
                     surface.id,
                     image_rect,

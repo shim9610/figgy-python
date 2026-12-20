@@ -463,6 +463,14 @@ Text and arrow annotations use the first panel's coordinates and can extend
 over sibling panels. Select or drag the visible annotation in either editor.
 [Figgy #422](https://github.com/shim9610/figgy/pull/422)
 
+An anchor can be inside the figure while the full text box extends past its
+edge. When the renderer skips an annotation, the desktop and Jupyter WebGPU
+editors identify the first skipped item and suggest a correction. The item
+stays in the document. For example, keep the handle from
+`note = ax.text(.95, .95, "Probe", coords="ratio", fontsize=36, id="probe")`
+and use `note.set_position((.5, .5))` to move it inward. The notice clears
+when the item fits. This also works after undo or redo.
+
 ## PNG, SVG and PDF
 
 `fig.savefig(path, format=None, scale=1)` selects a format from the extension or

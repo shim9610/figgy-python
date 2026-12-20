@@ -1883,6 +1883,70 @@ def test_bounded_value_range_wheel_and_fit_work_in_both_hosts(tmp_path, family):
         assert not page.locator('.figgy-error').inner_text()
 
 
+@pytest.mark.skipif(NEEDS_UI, reason="requires real native and Jupyter inputs")
+@pytest.mark.parametrize("family", ["cartesian", "radial"])
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_skipped_annotation_notice_follows_the_drawn_frame(tmp_path, family, backend):
+    """An in-range anchor can still put part of a text box outside the panel."""
+    chart = "ax.donut([2, 3, 4])" if family == "radial" else "ax.plot([0, 1], [1, 2])"
+    scene = f"""
+ax = fig.axes[0]
+{chart}
+note = ax.text(.95, .95, 'Probe', coords='ratio', fontsize=36, id='probe')
+"""
+    if backend == "native":
+        with figgy.Figure(backend=backend) as fig:
+            namespace = {"fig": fig}
+            exec(scene, namespace)
+            note = namespace["note"]
+            window = fig.show(block=False)
+            try:
+                inputs = Inputs(window)
+                edits = [
+                    (True, None),
+                    (False, lambda: note.set_position((.5, .5))),
+                    (True, fig.undo),
+                    (False, fig.redo),
+                ]
+                for expected, edit in edits:
+                    if edit is not None:
+                        edit()
+                    revision = fig.revision
+                    deadline = time.monotonic() + 10
+                    while ("annotation_warning" in inputs.info()["controls"]) != expected:
+                        assert time.monotonic() < deadline, inputs.info()
+                        inputs.pump()
+                    assert not inputs.info()["error"]
+                    assert fig.revision == revision
+            finally:
+                window.close()
+                Inputs.pump()
+        return
+
+    source = "import figgyplot as fg\nfig = fg.Figure(backend='webgpu')\n" + scene + "display(fig.widget())"
+    with notebook(tmp_path, source) as (page, execute):
+        editor = page.locator(".figgy-editor")
+        notice = editor.locator("[data-annotation-warning]")
+        edits = [
+            (True, ""),
+            (False, "note.set_position((.5, .5))"),
+            (True, "fig.undo()"),
+            (False, "fig.redo()"),
+        ]
+        for expected, command in edits:
+            if command:
+                execute(command)
+            notice.wait_for(state="visible" if expected else "hidden")
+            if expected:
+                assert "Skipped annotation “probe”" in notice.inner_text()
+            else:
+                assert not notice.text_content()
+            drawn = page.evaluate(ROOT + ".annotations()")
+            assert [item["id"] for item in drawn] == ([] if expected else ["probe"])
+            assert editor.locator("[data-status]").inner_text() == "Ready"
+            assert not editor.locator(".figgy-error").inner_text()
+
+
 @pytest.mark.skipif(NEEDS_UI, reason='requires real native and Jupyter inputs')
 @pytest.mark.parametrize('family', ['cartesian', 'log_inverted', 'boxplot', 'boxplot_horizontal', 'categorical', 'radial', 'radar', 'polar'])
 def test_annotation_drawing_editing_and_cancel_in_both_hosts(tmp_path, family):

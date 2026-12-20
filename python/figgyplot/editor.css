@@ -13,6 +13,14 @@
 .figgy-properties textarea { display: block; box-sizing: border-box; width: 100%; height: 180px; font: 11px monospace; margin: 8px 0; }
 .figgy-properties details { margin-top: 14px; }
 .figgy-error { color: #b42318; white-space: pre-wrap; margin-top: 8px; }
+.figgy-webgpu [data-annotation-warning]:not(:empty) {
+  margin-bottom: 8px;
+  color: #884a00;
+  background: #fff6e5;
+  padding: 5px 8px;
+  border-left: 3px solid #ad6918;
+  overflow-wrap: anywhere;
+}
 .figgy-editor [data-status] { color: #54677f; }
 @media(max-width: 700px) { .figgy-body { flex-direction: column; } .figgy-properties { width: 100%; } .figgy-stage { width: 100%; } }
 /* Shared chart-first interaction layout for the browser host. */

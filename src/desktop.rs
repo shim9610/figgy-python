@@ -1666,6 +1666,14 @@ impl SurfaceWindow {
             )
         };
         c.data.host_work.finish("native_prepare", prepare_started);
+        // The footer was built before prepare. Repaint once on a new warning
+        // or recovery, without resubmitting the document or changing history.
+        if !self.settings_only
+            && let Some(view) = &self.view
+            && self.editor.sync_annotation_warning(view.annotation_map())
+        {
+            self.window.request_redraw();
+        }
         let present_started = c.data.host_work.start();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)

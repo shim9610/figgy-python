@@ -82,6 +82,10 @@ export function render({model,el}) {
   });
   let inspectorOwner=null,inspectedTarget=null,outlineNodes=clone(model.get('state').outline??[]),boundedView=clone(model.get('state').bounded_view??null);
   const error=root.querySelector('.figgy-error'), status=root.querySelector('[data-status]');
+  const annotationWarning=document.createElement('div');
+  annotationWarning.setAttribute('data-annotation-warning','');
+  annotationWarning.setAttribute('role','status');
+  root.querySelector('.figgy-toolbar').after(annotationWarning);
   const controls=[...root.querySelectorAll('button,input,select,textarea')];
   controls.forEach(control=>control.disabled=true);
   const client=crypto.randomUUID();
@@ -1137,7 +1141,38 @@ export function render({model,el}) {
   function resizeSurface(){const [width,height]=displaySize();if(canvas.width===width&&canvas.height===height)return false;const previous=[canvas.width,canvas.height];canvas.width=width;canvas.height=height;wheelArea=null;chart.resize(width,height);positionInline();dirty=true;trace('surface.resized',{previous});return true;}
   let resizeQueued=false;
   function resize(){if(!chart || disposed)return;const [width,height]=displaySize();if(!resizeQueued&&(canvas.width!==width||canvas.height!==height)){resizeQueued=true;enqueue(()=>{try{return resizeSurface();}finally{resizeQueued=false;}});}}
-  function recordFrame(){syncPanelFocus();if(kind)local=snapshot();else{const r=bounds();/* Selection rectangles include the model's 2px handle padding. */wheelArea=[r[0]+2,r[1]+2,r[2]-4,r[3]-4];}dirty=false;stats.surface_frames++;}
+  function showAnnotationWarning(){
+    // A skipped item is still editable. Use the renderer's frame decision
+    // instead of guessing the extents of a text box from its anchor.
+    const owner=kind?local[kind]:local.config;
+    const warnings=owner?.annotations?.items?.length?chart.annotationWarnings():[];
+    let message='';
+    if(warnings.length){
+      const {id,index,reason}=warnings[0];
+      const name=id?`“${id}”`:`#${index+1}`;
+      const hint={
+        OutOfRange:'Move it inside the panel, reduce its size or adjust the axis range.',
+        NoValueAxis:'Use ratio coordinates on this chart.',
+        NonFinite:'Use finite coordinates.',
+        EmptyText:'Add text to display it.',
+      }[reason]??'Check its position and content.';
+      message=`Skipped annotation ${name}. ${hint}`;
+      if(warnings.length>1)message+=` (+${warnings.length-1} more)`;
+    }
+    if(annotationWarning.textContent!==message)annotationWarning.textContent=message;
+  }
+  function recordFrame(){
+    syncPanelFocus();
+    if(kind)local=snapshot();
+    else{
+      // Selection rectangles include the model's 2px handle padding.
+      const r=bounds();
+      wheelArea=[r[0]+2,r[1]+2,r[2]-4,r[3]-4];
+    }
+    showAnnotationWarning();
+    dirty=false;
+    stats.surface_frames++;
+  }
   async function readyDisplayedFrame(){
     await formatPendingLabels();
     if(disposed)throw Error('Widget disposed');

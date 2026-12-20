@@ -229,6 +229,9 @@ impl Editor {
             });
         self.drawing_ui(root, c);
         egui::Panel::bottom("radial_status").exact_size(30.).show(root, |ui| {
+            if self.show_annotation_warning(ui) {
+                return;
+            }
             ui.label(if !self.error.is_empty() { self.error.as_str() } else if !self.notice.is_empty() {
                 self.notice.as_str()
             } else { "Click: select / clear · Drag: move / resize · Arrows: move selection · Esc: clear · F11: full screen" });
