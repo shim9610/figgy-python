@@ -851,7 +851,7 @@ impl NotebookFigure {
         if !min.is_finite() || !max.is_finite() || min >= max {
             return Err(invalid("range must be finite and increasing"));
         }
-        let next = document_fit::set_range(self.chart.config(), axis, min, max)?;
+        let next = document_fit::set_range(self.chart.config(), axis, min, max, None)?;
         validate_config(&next)?;
         let mut state: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;
         state["config"] = serde_json::to_value(next).map_err(runtime)?;

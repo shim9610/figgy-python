@@ -2104,7 +2104,8 @@ class AdvancedMethods:
                 return (o["y_axis"],)
         if axis == "x":
             return cfg["bottom_x"], cfg["top_x"]
-        if cfg.get("view_3d") is not None:
+        # The right boundary holds Z in 3D and component C in ternary charts.
+        if cfg.get("view_3d") is not None or cfg.get("ternary") is not None:
             return (cfg["left_y"],)
         return cfg["left_y"], cfg["right_y"]
 

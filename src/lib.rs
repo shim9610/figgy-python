@@ -1925,7 +1925,7 @@ impl FigureAccess<'_> {
         if !min.is_finite() || !max.is_finite() || min >= max {
             return Err(invalid("range must be finite and increasing"));
         }
-        let next = document_fit::set_range(self.data.chart.config(), axis, min, max)?;
+        let next = document_fit::set_range(self.data.chart.config(), axis, min, max, None)?;
         self.commit_config(next)
     }
 
@@ -2736,13 +2736,19 @@ fn fitted_colorbar_title_margin(config: &str) -> PyResult<f32> {
     Ok(margin + 2.0 * overlap.max(0.0))
 }
 
-#[pyfunction]
-fn fitted_range_json(config: &str, axis: &str, min: f64, max: f64) -> PyResult<String> {
+#[pyfunction(signature = (config, axis, min, max, inverted=None))]
+fn fitted_range_json(
+    config: &str,
+    axis: &str,
+    min: f64,
+    max: f64,
+    inverted: Option<bool>,
+) -> PyResult<String> {
     if !min.is_finite() || !max.is_finite() || min >= max {
         return Err(invalid("range must be finite and increasing"));
     }
     let config: Config = parse(config)?;
-    let fitted = document_fit::set_range(&config, axis, min, max)?;
+    let fitted = document_fit::set_range(&config, axis, min, max, inverted)?;
     validate_config(&fitted)?;
     serde_json::to_string(&fitted).map_err(invalid)
 }

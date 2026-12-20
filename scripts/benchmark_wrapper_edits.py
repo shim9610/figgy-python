@@ -4,11 +4,16 @@ Run against an installed wheel: python scripts/benchmark_wrapper_edits.py
 The JSON reports warmed median latency, Python allocation peaks, and operation
 counts separately. Counts are deterministic; timings are diagnostic, not gates.
 """
+
 import copy
+import itertools
 import json
 import statistics
 import time
 import tracemalloc
+
+import numpy as np
+
 import figgyplot as fg
 from figgyplot import _document, _matplotlib
 
@@ -32,53 +37,70 @@ def measure(name, operation, repetitions=9):
     }
 
 
+def costs(fig, name, fn):
+    counts = {"snapshots": 0, "full_document_deepcopies": 0, "temporary_figures": 0}
+    get = fig.get_settings
+    deep = copy.deepcopy
+    proxy = _matplotlib._StateFigure
+
+    def snapshot():
+        counts["snapshots"] += 1
+        return get()
+
+    def copied(value, memo=None, *args, **kwargs):
+        if memo is None and isinstance(value, dict) and "schema_version" in value:
+            counts["full_document_deepcopies"] += 1
+        return deep(value, memo, *args, **kwargs)
+
+    def temporary(*args, **kwargs):
+        counts["temporary_figures"] += 1
+        return proxy(*args, **kwargs)
+
+    fig.get_settings = snapshot
+    copy.deepcopy = copied
+    _matplotlib._StateFigure = temporary
+    try:
+        fn()
+    finally:
+        fig.get_settings = get
+        copy.deepcopy = deep
+        _matplotlib._StateFigure = proxy
+    measure(name, fn)
+    result[name].update(counts)
+
+
+# Settings contain a binding per image column. Alternate real edits so that a
+# fast path for repeated commands cannot mask document traversal overhead.
+for size in (100, 2000):
+    with fg.Figure(backend="webgpu") as image_fig:
+        ax = image_fig.axes[0]
+        ax.imshow(np.zeros((size, size), dtype=np.float32))
+        offsets = itertools.cycle((1, 2))
+        costs(
+            image_fig,
+            f"set_xlim_image_{size}",
+            lambda ax=ax, size=size, offsets=offsets: ax.set_xlim(next(offsets), size),
+        )
+
+
 with fg.Figure(
     backend="webgpu",
     figsize=(30, 30),
-    grid=[[f"p{r*5+c}" for c in range(5)] for r in range(5)],
+    grid=[[f"p{r * 5 + c}" for c in range(5)] for r in range(5)],
 ) as fig:
     for panel in fig.subplots:
         a = fig.subplots[panel].scatter([0, 1], [1, 2], c=[1, 2], id=panel + "-data")
     bar = fig.colorbar(a, label="Value")
 
-    def costs(name, fn):
-        counts = {"snapshots": 0, "full_document_deepcopies": 0, "temporary_figures": 0}
-        get = fig.get_settings
-        deep = copy.deepcopy
-        proxy = _matplotlib._StateFigure
-
-        def snapshot():
-            counts["snapshots"] += 1
-            return get()
-
-        def copied(value, memo=None, *args, **kwargs):
-            if memo is None and isinstance(value, dict) and "schema_version" in value:
-                counts["full_document_deepcopies"] += 1
-            return deep(value, memo, *args, **kwargs)
-
-        def temporary(*args, **kwargs):
-            counts["temporary_figures"] += 1
-            return proxy(*args, **kwargs)
-
-        fig.get_settings = snapshot
-        copy.deepcopy = copied
-        _matplotlib._StateFigure = temporary
-        try:
-            fn()
-        finally:
-            fig.get_settings = get
-            copy.deepcopy = deep
-            _matplotlib._StateFigure = proxy
-        measure(name, fn)
-        result[name].update(counts)
-
     costs(
+        fig,
         "colorbar_ticks_25_panels",
         lambda: bar.ax.tick_params(labelsize=13, direction="in", length=5),
     )
-    costs("colorbar_label_25_panels", lambda: bar.set_label("Value", fontsize=13))
-    costs("colorbar_lookup_25_panels", lambda: fig.colorbar(a))
+    costs(fig, "colorbar_label_25_panels", lambda: bar.set_label("Value", fontsize=13))
+    costs(fig, "colorbar_lookup_25_panels", lambda: fig.colorbar(a))
     costs(
+        fig,
         "mapped_artist_update_25_panels",
         lambda: fig.update(a.id, cmap="gray", vmin=10, vmax=20),
     )
@@ -88,7 +110,7 @@ with fg.Figure(
         with fig.batch_update():
             fig.apply_settings(state)
 
-    costs("batch_snapshot_25_panels", stage)
+    costs(fig, "batch_snapshot_25_panels", stage)
     for n in (100, 1000):
         groups = {
             str(i): {"axis": "x", "members": [str(i), str(i + 1)]}
@@ -96,7 +118,9 @@ with fg.Figure(
         }
         meta = {"groups": groups}
         measure(
-            f"linked_chain_{n}", lambda meta=meta: _document.tick_owners(meta, "0", "bottom_x"), 3
+            f"linked_chain_{n}",
+            lambda meta=meta: _document.tick_owners(meta, "0", "bottom_x"),
+            3,
         )
     state = fig.get_settings()
     for n in (100, 1000):

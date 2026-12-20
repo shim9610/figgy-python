@@ -119,8 +119,12 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
   Use `Figure.set_layout(..., gap=...)` to control the grid gutters. Category bar
   labels use automatic placement, which can put a label inside a tall bar.
   Hide value labels with `ax.chart.set_value_labels(position="none")`.
-- Tuple, partial and descending Cartesian limits are accepted. Bars, boxes
-  and radar plots expose their numeric limits. For example, use
+- Tuple, partial and descending Cartesian limits are accepted. With
+  `sharex` or `sharey`, changing a member's limits also updates the group's
+  direction. `twinx()` shares X and keeps its own Y. `twiny()` shares Y and
+  keeps its own X. To keep existing ticks and direction, pass increasing
+  bounds to `set_xlim_without_tick_auto()` or `set_ylim_without_tick_auto()`.
+- Bars, boxes and radar plots expose their numeric limits. For example, use
   `ax.set_ylim(0, 10)` on vertical bars and `ax.set_xlim(0, 10)` on horizontal
   bars. Pie, donut and sunburst charts have no adjustable numeric axes.
 - `tick_params` supports direction, lengths, label sizes/colors/font family,

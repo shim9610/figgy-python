@@ -1695,40 +1695,27 @@ class AxesMethods:
         return self.title.get_text()
 
     def get_xlim(self):
-        from ._charts import family
-
-        state = self.figure.get_settings()
-        kind = family(state)
-        if kind:
-            if (
-                kind == "boxplot"
-                and state[kind]["direction"] == "Horizontal"
-                and state[kind]["value_range"] is not None
-            ):
-                return tuple(state[kind]["value_range"])
-            raise NotImplementedError(
-                "the renderer does not expose automatic bounded-axis limits"
-            )
-        cfg = self._axis_node(state, "x")
-        values = (cfg["min"], cfg["max"])
-        return values[::-1] if cfg["inverted"] else values
+        return self._current_limits(self.figure.get_settings(), "x")
 
     def get_ylim(self):
+        return self._current_limits(self.figure.get_settings(), "y")
+
+    def _current_limits(self, state, dimension):
         from ._charts import family
 
-        state = self.figure.get_settings()
         kind = family(state)
         if kind:
+            horizontal = kind == "boxplot" and state[kind]["direction"] == "Horizontal"
             if (
                 kind in ("boxplot", "radar")
-                and state[kind].get("direction", "Vertical") == "Vertical"
+                and dimension == ("x" if horizontal else "y")
                 and state[kind]["value_range"] is not None
             ):
                 return tuple(state[kind]["value_range"])
             raise NotImplementedError(
                 "the renderer does not expose automatic bounded-axis limits"
             )
-        cfg = self._axis_node(state, "y")
+        cfg = self._axis_node(state, dimension)
         values = (cfg["min"], cfg["max"])
         return values[::-1] if cfg["inverted"] else values
 
@@ -1770,13 +1757,12 @@ class AxesMethods:
             second = maximum
         if second is None and first is not None and not (np.isscalar(first) or isinstance(first, date)):
             first, second = first
-        if first is None or second is None:
-            old = getattr(self, "get_" + dimension + "lim")()
-            first = old[0] if first is None else first
-            second = old[1] if second is None else second
-        # Read, edit and commit under the Figure lock, as batch_update did.
         with self.figure._lock:
             state = self.figure.get_settings()
+            if first is None or second is None:
+                old = self._current_limits(state, dimension)
+                first = old[0] if first is None else first
+                second = old[1] if second is None else second
             kind = family(state)
             formatter = None if kind else self._axis_node(state, dimension)["label_style"]["format"]
             timestamp = formatter.get("Timestamp") if isinstance(formatter, dict) else None
@@ -1802,21 +1788,8 @@ class AxesMethods:
                 raise NotImplementedError(
                     "this bounded renderer does not support reversed value axes"
                 )
-            # One document, one commit: the bounds, their automatic ticks and the
-            # inversion flag are validated and applied together. A heatmap's
-            # document grows with its matrix columns, so each extra settings
-            # read, copy or validation here costs more on larger images.
-            self._bounds_into(state, dimension, min(first, second), max(first, second))
-            if not kind:
-                cfg = self._config(state)
-                keys = (
-                    ("bottom_x", "top_x") if dimension == "x" else ("left_y", "right_y")
-                )
-                if dimension == "y" and cfg.get("view_3d") is not None:
-                    keys = ("left_y",)
-                for key in keys:
-                    node = self._axis_node(state, dimension) if self.overlay_id else cfg[key]
-                    node["inverted"] = first > second
+            # Bounds, automatic ticks and inversion form a single history step.
+            self._bounds_into(state, dimension, first, second)
             self.figure.apply_settings(state)
         return first, second
 

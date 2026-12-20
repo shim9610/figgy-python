@@ -472,8 +472,8 @@ class Figure(FigureMethods):
         self.apply_settings(state)
         return self
 
-    def _require_cartesian(self):
-        if _family(self.get_settings()) is not None:
+    def _require_cartesian(self, state=None):
+        if _family(self.get_settings() if state is None else state) is not None:
             raise ValueError("bounded charts have no Cartesian axes; use their chart properties or data selection")
 
     @property
@@ -1875,23 +1875,10 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 spec['series_id'] for spec in state['series'] if spec['series_id'] not in assigned}
         return [spec for spec in state['series'] if spec['series_id'] in owned]
 
-    def _set_bounds(self, dimension, low, high):
-        state = self.figure.get_settings()
-        low, high = self._bounds_into(state, dimension, low, high)
-        self.figure.apply_settings(state)
-        return low, high
-
-    def _bounds_into(self, state, dimension, low, high):
-        """Write fitted bounds and automatic ticks into ``state``; commit nothing.
-
-        Callers that edit more of the same document (``set_xlim`` also writes
-        the inversion flag) commit it once, instead of reading and validating
-        the whole settings document per step.
-        """
+    def _bounds_into(self, state, dimension, first, second):
+        """Set bounds, direction and automatic ticks in a detached document."""
         from ._native import fitted_range_json
-        low, high = float(low), float(high)
-        if not math.isfinite(low) or not math.isfinite(high) or low >= high:
-            raise ValueError('range must be finite and increasing')
+
         kind = _family(state)
         if kind:
             if kind == 'categorical':
@@ -1901,19 +1888,18 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             value_axis = 'x' if kind == 'boxplot' and state[kind]['direction'] == 'Horizontal' else 'y'
             if kind not in ('boxplot','radar') or dimension != value_axis:
                 raise ValueError(f'{kind} does not support an adjustable {dimension} value axis')
-            state[kind]['value_range'] = [low, high]
-            return low, high
+            state[kind]['value_range'] = [first, second]
+            return
         state['config']['active_layer'] = _document.target_layer(state, self.subplot_id, self.overlay_id)
-        state['config'] = json.loads(fitted_range_json(json.dumps(state['config']), dimension, low, high))
-        if dimension == 'x':
-            keys = ('bottom_x', 'top_x')
-        elif self._config(state).get('view_3d') is not None:
-            keys = ('left_y',)
-        else:
-            keys = ('right_y',) if self.overlay_id else ('left_y', 'right_y')
-        for key in keys:
-            _document.set_tick_mode(state, self.subplot_id, self.overlay_id, key, True)
-        return low, high
+        state['config'] = json.loads(fitted_range_json(
+            json.dumps(state['config']), dimension,
+            min(first, second), max(first, second), inverted=first > second,
+        ))
+        # The native tick policy resolves the overlay owner and any mirrored
+        # side in one pass. A 3D or ternary panel has no paired Y boundary.
+        side = 'bottom_x' if dimension == 'x' else 'left_y'
+        paired = len(self._axis_nodes(state, dimension)) == 2
+        _document.set_tick_mode(state, self.subplot_id, self.overlay_id, side, True, paired=paired)
 
     def set_draw_style(self, mode="precise", **options):
         if mode not in ('precise', 'sketch', 'milkyway', 'constellation'):
@@ -2502,17 +2488,14 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if auto:raise NotImplementedError('use fit() to recompute limits from resident data')
         return self._limits('y',bottom,top,ymin,ymax)
 
-    def _set_lim_keeping_ticks(self, keys, low, high):
+    def _set_lim_keeping_ticks(self, dimension, low, high):
         low, high = float(low), float(high)
         if not math.isfinite(low) or not math.isfinite(high) or low >= high:
             raise ValueError("range must be finite and increasing")
         with self.figure._lock:
-            self.figure._require_open()
             state = self.figure.get_settings()
-            if self._config(state).get('view_3d') is not None and keys == ('left_y','right_y'):
-                keys=('left_y',)
-            for key in keys:
-                axis = self._axis_node(state,"y" if key.endswith("_y") else "x") if self.overlay_id else self._config(state)[key]
+            self.figure._require_cartesian(state)
+            for axis in self._axis_nodes(state, dimension):
                 axis["min"], axis["max"] = low, high
             self.figure.apply_settings(state)
         return (low, high)
@@ -2525,28 +2508,22 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         the SSOT bounds without locking future fits: adding a series or calling
         ``Figure.fit`` still derives bounds and ticks again.
         """
-        self.figure._require_cartesian()
-        return self._set_lim_keeping_ticks(("bottom_x", "top_x"), left, right)
+        return self._set_lim_keeping_ticks("x", left, right)
 
     def set_ylim_without_tick_auto(self, bottom, top):
         """Set the y range only; tick spacing and labels stay as configured.
 
         Like ``set_xlim_without_tick_auto``, this does not lock future fits.
         """
-        self.figure._require_cartesian()
-        return self._set_lim_keeping_ticks(("left_y", "right_y"), bottom, top)
+        return self._set_lim_keeping_ticks("y", bottom, top)
 
     def _invert_axis(self, dimension):
         with self.figure._lock:
-            self.figure._require_cartesian()
             state = self.figure.get_settings()
-            config = self._config(state)
-            if config.get('polar'):
+            self.figure._require_cartesian(state)
+            if self._config(state).get('polar'):
                 raise ValueError('axis inversion requires a Cartesian panel; polar angles/radii have different semantics')
-            if dimension == 'y' and self.overlay_id:
-                axes = [self._overlay(state)['y_axis']]
-            else:
-                axes = [config[k] for k in (('bottom_x', 'top_x') if dimension == 'x' else ('left_y', 'right_y'))]
+            axes = self._axis_nodes(state, dimension)
             inverted = not axes[0]['inverted']
             for axis in axes:
                 axis['inverted'] = inverted
@@ -2555,7 +2532,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def invert_xaxis(self):
         """Toggle X direction on this Cartesian panel; keep limits and ticks.
 
-        Limits stay increasing. On twinx the panel's shared X axis is inverted.
+        twinx shares the panel's X axis. twiny has its own X axis.
         Bounded and polar charts do not use this Cartesian helper.
         """
         return self._invert_axis('x')
@@ -2563,8 +2540,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def invert_yaxis(self):
         """Toggle Y direction without changing increasing limits or tick spacing.
 
-        On twinx only the overlay's Y axis changes. Use this instead of passing
-        descending bounds to set_ylim. Bounded/polar charts are unsupported.
+        twiny shares the panel's Y axis. twinx has its own Y axis.
+        In 3D the Z axis stays unchanged. Bounded/polar charts are unsupported.
         """
         return self._invert_axis('y')
 

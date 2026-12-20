@@ -431,27 +431,46 @@ pub(super) fn fit(
     Ok(result.config().clone())
 }
 
-pub(super) fn set_range(config: &Config, axis: &str, min: f64, max: f64) -> PyResult<Config> {
+pub(super) fn set_range(
+    config: &Config,
+    axis: &str,
+    min: f64,
+    max: f64,
+    inverted: Option<bool>,
+) -> PyResult<Config> {
     let mut result = config.clone();
-    let (panel, overlay) = match config.active_layer() {
-        renderer::LayerRef::Subplot(i) => (i + 1, None),
-        renderer::LayerRef::SubplotOverlay(i, o) => (i + 1, Some(o)),
-        renderer::LayerRef::Overlay(i) => (0, Some(i)),
-        _ => (0, None),
-    };
-    let cfg = if panel == 0 {
+    let (subplot, overlay) = view_gesture::layer_parts(config.active_layer());
+    let cfg = if let Some(index) = subplot {
         &mut result
+            .subplots
+            .get_mut(index)
+            .ok_or_else(|| invalid("unknown range subplot"))?
+            .config
     } else {
-        &mut result.subplots[panel - 1].config
+        &mut result
     };
-    let mut local = cfg.clone();
-    let own_x = overlay.is_some_and(|i| !cfg.overlays[i].link_x);
-    let own_y = overlay.is_some_and(|i| !cfg.overlays[i].link_y);
-    if own_x && axis == "x" {
-        local.bottom_x = cfg.overlays[overlay.unwrap()].x_axis.clone();
+    if overlay.is_some_and(|i| i >= cfg.overlays.len()) {
+        return Err(invalid("unknown range overlay"));
     }
-    if own_y && axis == "y" {
-        local.left_y = cfg.overlays[overlay.unwrap()].y_axis.clone();
+    let mut local = cfg.clone();
+    let own_x = overlay.filter(|&i| axis == "x" && !cfg.overlays[i].link_x);
+    let own_y = overlay.filter(|&i| axis == "y" && !cfg.overlays[i].link_y);
+    if let Some(i) = own_x {
+        local.bottom_x = cfg.overlays[i].x_axis.clone();
+    }
+    if let Some(i) = own_y {
+        local.left_y = cfg.overlays[i].y_axis.clone();
+    }
+    // Range and direction must reach the link root together. Once a range
+    // has reached the root, its direction wins over a subsequent member edit.
+    if let Some(inverted) = inverted {
+        let (primary, opposite) = if axis == "x" {
+            (&mut local.bottom_x, &mut local.top_x)
+        } else {
+            (&mut local.left_y, &mut local.right_y)
+        };
+        primary.inverted = inverted;
+        opposite.inverted = inverted;
     }
     let mut chart = Chart::new(local);
     match axis {
@@ -459,11 +478,11 @@ pub(super) fn set_range(config: &Config, axis: &str, min: f64, max: f64) -> PyRe
         "y" => chart.set_y_range(min, max),
         _ => return Err(invalid("axis must be x or y")),
     };
-    if own_x && axis == "x" {
-        cfg.overlays[overlay.unwrap()].x_axis = chart.config().bottom_x.clone();
-    } else if own_y && axis == "y" {
-        cfg.overlays[overlay.unwrap()].y_axis = chart.config().left_y.clone();
-    } else if axis == "y" && cfg.view_3d().is_some() {
+    if let Some(i) = own_x {
+        cfg.overlays[i].x_axis = chart.config().bottom_x.clone();
+    } else if let Some(i) = own_y {
+        cfg.overlays[i].y_axis = chart.config().left_y.clone();
+    } else if axis == "y" && (cfg.view_3d().is_some() || cfg.ternary().is_some()) {
         cfg.left_y = chart.config().left_y.clone();
     } else {
         *cfg = chart.config().clone();

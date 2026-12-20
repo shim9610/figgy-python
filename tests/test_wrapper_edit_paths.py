@@ -377,7 +377,21 @@ def test_axis_limits_read_and_commit_the_document_once(monkeypatch, backend):
         assert len(reads) <= 2  # the edit's read and apply_settings' rollback copy
         assert fig.revision == revision + 1
         assert ax.get_xlim() == (2.5, 0.5) and ax.xaxis_inverted()
+        for edit in (
+            lambda: ax.set_xlim(right=1),
+            lambda: ax.set_ylim_without_tick_auto(1, 2),
+            ax.invert_yaxis,
+        ):
+            reads.clear()
+            commits.clear()
+            edit()
+            assert len(commits) == 1
+            assert len(reads) <= 2
         monkeypatch.undo()
+        assert ax.get_xlim() == (2.5, 1)
+        for _ in range(3):
+            fig.undo(expected_revision=fig.revision)
+        assert ax.get_xlim() == (2.5, 0.5)
         fig.undo(expected_revision=fig.revision)
         assert not ax.xaxis_inverted()
 
@@ -400,3 +414,95 @@ def test_axis_limits_inside_a_batch_commit_with_the_batch():
                 ax.set_xlim(-5.0, 5.0)
                 raise RuntimeError("roll back")
         assert fig.get_settings() == before
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("method", ["twinx", "twiny"])
+def test_twin_limits_and_inversion_edit_only_the_coordinate_owner(backend, method):
+    with fg.Figure(backend=backend, grid=[["left", "right"]]) as fig:
+        left, main = fig.axes
+        twin = getattr(main, method)(id="secondary")
+        shared, own = ("x", "y") if method == "twinx" else ("y", "x")
+        before = fig.get_settings()
+        keys = ("bottom_x", "top_x") if shared == "x" else ("left_y", "right_y")
+        expected = {"x": (8, 2), "y": (9, 3)}
+
+        def limits(owner, axis):
+            return getattr(owner, "get_" + axis + "lim")()
+
+        twin.invert_xaxis()
+        twin.invert_yaxis()
+        assert limits(twin, own) == limits(twin, shared) == (1, 0)
+        assert limits(main, own) == (0, 1)
+        assert limits(main, shared) == (1, 0)
+        fig.undo()
+        fig.undo()
+        assert fig.get_settings() == before
+        twin.set_xlim(*expected["x"])
+        twin.set_ylim(*expected["y"])
+        state = fig.get_settings()
+        assert state["identity"]["tick_modes"] == {
+            "secondary": {own + "_axis": "Auto"},
+            "right": {key: "Auto" for key in keys},
+        }
+        spacing = [main._config(state)[key]["major_spacing"] for key in keys]
+        for key in keys:
+            assert main._config(state)[key]["inverted"]
+        assert limits(main, shared) == expected[shared]
+        assert limits(main, own) == (0, 1)
+        assert limits(twin, own) == expected[own]
+        twin.set_xlim_without_tick_auto(11, 20)
+        twin.set_ylim_without_tick_auto(11, 20)
+        state = fig.get_settings()
+        assert [main._config(state)[key]["major_spacing"] for key in keys] == spacing
+        for key in keys:
+            node = main._config(state)[key]
+            assert (node["max"], node["min"]) == (20, 11) and node["inverted"]
+        assert limits(twin, own) == limits(main, shared) == (20, 11)
+        assert limits(main, own) == (0, 1)
+        assert left.get_xlim() == left.get_ylim() == (0, 1)
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("projection", ["3d", "ternary"])
+def test_y_edits_keep_the_third_axis_and_its_tick_policy(backend, projection):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        plot = ax.plot if projection == "3d" else ax.ternary
+        plot([1, 2], [2, 3], [4, 5])
+        original = fig.get_settings()["config"]["right_y"]
+        ax.invert_yaxis()
+        assert ax.yaxis_inverted()
+        assert fig.get_settings()["config"]["right_y"] == original
+        ax.set_ylim(0.9, 0.1)
+        ax.set_ylim_without_tick_auto(0.2, 0.8)
+        assert ax.get_ylim() == (0.8, 0.2)
+        state = fig.get_settings()
+        assert state["config"]["right_y"] == original
+        assert state["identity"]["tick_modes"][ax.id] == {"left_y": "Auto"}
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_shared_member_limits_carry_direction_with_the_new_range(backend):
+    fig, axes = fg.subplots(2, 2, backend=backend, sharex="col", sharey="row")
+    with fig:
+        root, above = axes[0]
+        left, member = axes[1]
+        with fig.batch_update():
+            member.set_xlim(8, 2)
+            member.set_ylim(9, 3)
+            assert above.get_xlim() == member.get_xlim() == (8, 2)
+            assert left.get_ylim() == member.get_ylim() == (9, 3)
+        assert above.get_xlim() == member.get_xlim() == (8, 2)
+        assert left.get_ylim() == member.get_ylim() == (9, 3)
+        assert root.get_xlim() == root.get_ylim() == (0, 1)
+        assert above.get_ylim() == left.get_xlim() == (0, 1)
+        fig.undo()
+        assert member.get_xlim() == member.get_ylim() == (0, 1)
+        fig.redo()
+        assert above.get_xlim() == member.get_xlim() == (8, 2)
+        assert left.get_ylim() == member.get_ylim() == (9, 3)
+        member.set_xlim(3, 7)
+        member.set_ylim(4, 5)
+        assert above.get_xlim() == member.get_xlim() == (3, 7)
+        assert left.get_ylim() == member.get_ylim() == (4, 5)
