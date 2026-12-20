@@ -1144,7 +1144,8 @@ class AdvancedMethods:
                 bundle['config'][side]['title_option']['text']['font_size'] = font_size
             bundle['config']['legend']['content']['font_size'] = font_size
             for spec in bundle['series']:
-                if spec.get('label') is not None:spec['label']['font_size'] = font_size
+                if spec.get('label') is not None:
+                    spec['label']['font_size'] = font_size
         prefix = f"chart/{self.figure._next_series}/"
         remap = {
             s["series_id"]: self._sid() + f"/{i}"
@@ -1439,7 +1440,8 @@ class AdvancedMethods:
         from .figure import _color, _COLORS, _numeric_array, _segments
 
         style_patch = properties.pop("style", {})
-        if not isinstance(style_patch, dict):raise TypeError("style must be a mapping")
+        if not isinstance(style_patch, dict):
+            raise TypeError("style must be a mapping")
         if set(properties) - {"value_range"}:
             from ._features import FeatureMethods
 

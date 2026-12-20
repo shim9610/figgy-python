@@ -275,17 +275,20 @@ def set_tick_mode(state, panel_id, overlay_id, side, automatic, *, paired=True, 
 def manual_tick_patch(state, patch, panel_id=None, overlay_id=None, _claimed=None):
     """Configuration of a numeric major spacing explicitly selects fixed ticks."""
     panel_id=panel_id or state['identity']['panels'][0]['id']
-    if _claimed is None:_claimed=set()
+    if _claimed is None:
+        _claimed = set()
     for key in ('bottom_x','top_x','left_y','right_y','x_axis','y_axis'):
         if isinstance(patch.get(key),dict) and 'major_spacing' in patch[key]:
             owner=overlay_id if overlay_id and key in ('right_y','y_axis') else panel_id
             claim=(tuple(sorted(tick_owners(state['identity'],owner,key))),key)
-            if claim in _claimed:continue
+            if claim in _claimed:
+                continue
             _claimed.add(claim)
             set_tick_mode(state,panel_id,overlay_id,key,False,paired=False,spacing=patch[key]['major_spacing'])
     for i,overlay in enumerate(patch.get('overlays',[])):
         ids=next(p['overlays'] for p in state['identity']['panels'] if p['id']==panel_id)
-        if i<len(ids):manual_tick_patch(state,overlay,panel_id,ids[i],_claimed)
+        if i < len(ids):
+            manual_tick_patch(state, overlay, panel_id, ids[i], _claimed)
     for i,panel in enumerate(patch.get('subplots',[])):
         if i+1<len(state['identity']['panels']):
             manual_tick_patch(state,panel.get('config',{}),state['identity']['panels'][i+1]['id'],_claimed=_claimed)
@@ -309,11 +312,15 @@ def track_identities(before, after):
 
 def prune_tick_modes(before, after):
     old,new=before.get('identity'),after.get('identity')
-    if not old or not new or old['figure']!=new['figure']:return
+    if not old or not new or old['figure'] != new['figure']:
+        return
+
     def owners(meta):return {v for p in meta['panels'] for v in [p['id'],*p['overlays']]}
     for removed in owners(old)-owners(new):
-        if isinstance(new.get('tick_modes'),dict):new['tick_modes'].pop(removed,None)
-        if isinstance(new.get('energy_units'),dict):new['energy_units'].pop(removed,None)
+        if isinstance(new.get('tick_modes'), dict):
+            new['tick_modes'].pop(removed, None)
+        if isinstance(new.get('energy_units'), dict):
+            new['energy_units'].pop(removed, None)
 
 
 def validate_features(state):

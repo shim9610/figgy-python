@@ -57,7 +57,8 @@ class NotebookData:
     def _label_column(self, id, field):
         if field is not None:
             record = self.composites.get(id)
-            if record is None: return None
+            if record is None:
+                return None
             id = record[1].get(field)
         return self._array(id) if id in self.columns else None
 

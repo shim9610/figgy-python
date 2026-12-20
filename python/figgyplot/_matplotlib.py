@@ -488,7 +488,8 @@ class Axis:
         return AxisLine(self)
 
     def set_label_text(self, label, **kwargs):
-        if label:kwargs.setdefault("visible", True)
+        if label:
+            kwargs.setdefault("visible", True)
         self.label.set(text=label, **kwargs)
         return self.label
 

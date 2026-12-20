@@ -189,18 +189,23 @@ class Store:
         for path in self.path.glob('candidate-*'):
             match=re.fullmatch('candidate-([0-9a-f]{32})-.+',path.name)
             if match and match[1] not in active and path.is_dir():
-                try:shutil.rmtree(path)
-                except OSError:pass  # Retry on access if an expired writer still has files open.
+                try:
+                    shutil.rmtree(path)
+                except OSError:
+                    pass  # Retry on access if an expired writer still has files open.
 
     def put_image(self, data, name='Review image.png'):
         from ._native import review_image_json
-        if not isinstance(data, bytes):data=bytes(data)
+
+        if not isinstance(data, bytes):
+            data = bytes(data)
         image=json.loads(review_image_json(data,str(name)))
         payload=base64.b64decode(image.pop('data'),validate=True)
         sha=hashlib.sha256(payload).hexdigest()
         image.update(id=sha,sha256=sha,file='attachments/'+sha+'.png')
         path=self.path/image['file']
-        if not path.exists():atomic_write(path,payload)
+        if not path.exists():
+            atomic_write(path, payload)
         self.get_image(image)
         return image
 

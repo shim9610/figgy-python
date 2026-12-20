@@ -36,8 +36,10 @@ DASHES=['Solid','Dash','Dot','DashDot']
 
 
 def describe(name):
-    if name not in PROFILES:raise ValueError('unknown task profile: '+name)
-    p=copy.deepcopy(PROFILES[name]);source=p.pop('source')
+    if name not in PROFILES:
+        raise ValueError('unknown task profile: ' + name)
+    p = copy.deepcopy(PROFILES[name])
+    source = p.pop('source')
     guidance={
         'nature':['89/183 mm typical final widths; ordinary lettering 5–7 pt; editable vector/font handling required.'],
         'ieee':['Proceedings of the IEEE recommends approximately 9–10 pt lettering.'],
@@ -59,15 +61,20 @@ def describe(name):
 def build(name,theme=None,density='comfortable'):
     from .styles import StyleToken
     p=PROFILES[name]
-    if density not in ('compact','comfortable'):raise ValueError('density must be compact or comfortable')
-    if theme not in (None,'light','dark'):raise ValueError('theme must be light or dark')
+    if density not in ('compact', 'comfortable'):
+        raise ValueError('density must be compact or comfortable')
+    if theme not in (None, 'light', 'dark'):
+        raise ValueError('theme must be light or dark')
     printed=p.get('print',False)
-    if printed and theme=='dark':raise ValueError('print/publication profiles require a light surface')
+    if printed and theme == 'dark':
+        raise ValueError('print/publication profiles require a light surface')
     dark=p.get('dark',False) if theme is None else theme=='dark'
-    if printed and density!='comfortable':raise ValueError('print typography is fixed; customize an extracted token explicitly')
+    if printed and density != 'comfortable':
+        raise ValueError('print typography is fixed; customize an extracted token explicitly')
     size=p['font']*(.9 if density=='compact' else 1)
     title=p['title']*(.9 if density=='compact' else 1)
-    bg='#101924' if dark else '#ffffff';fg='#e6edf5' if dark else '#202733'
+    bg = '#101924' if dark else '#ffffff'
+    fg = '#e6edf5' if dark else '#202733'
     grid='#344355' if dark else '#dbe2e9'
     muted='#aab8ca' if dark else '#5d6470'
     palette=(['#e6edf5','#b5c4d4','#889eb5'] if dark else ['#171717','#505050','#767676']) if p.get('mono') else (DARK if dark else LIGHT)
@@ -75,8 +82,10 @@ def build(name,theme=None,density='comfortable'):
         # Warm alert colors are reserved for caller-declared statuses here.
         palette=['#64c6ef','#baa5ff','#65d6b4','#c0cad7','#a4c4ff','#cfb8dd'] if dark else ['#0067a5','#6841b1','#007f65','#5d6470','#1b5c89','#6d456c']
     frame=printed or name in ('scientific.precision','dashboard.instrument','education.explainer')
-    tick=p.get('tick','None');stroke=p.get('thick',1.4)
-    if printed:stroke=.65
+    tick = p.get('tick', 'None')
+    stroke = p.get('thick', 1.4)
+    if printed:
+        stroke = 0.65
     axis=dict(tick=tick,line_visible=frame,line_color=fg,line_width=.5 if printed else .65,
               major_tick_length=2.5 if tick!='None' else 0,minor_tick_length=1.25 if tick!='None' else 0,
               minor_count=1 if tick!='None' else 0,label_style=dict(color=fg),
@@ -96,7 +105,9 @@ def build(name,theme=None,density='comfortable'):
     panel['bottom_x']['title_option']['offset_y']=size*.35
     if name=='dashboard.mobile':
         panel['legend']['padding']=3
-        panel['top_x']['out_margin']=4;panel['right_y']['out_margin']=4
+        panel['top_x']['out_margin'] = 4
+        panel['right_y']['out_margin'] = 4
+
     def role(color,width=stroke,dash='Solid',shape='CircleFilled'):
         return dict(line=dict(line_color=color,line_width=width,line_style=dash),
                     scatter=dict(point_color=color,point_shape=shape),

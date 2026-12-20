@@ -51,26 +51,32 @@ def _share_colors(code):
         key = tuple(sorted(value.items()))
         matches.append((node, key, value))
     counts = Counter(key for _, key, _ in matches)
-    shared = {}; definitions = []
+    shared = {}
+    definitions = []
     for _, key, value in matches:
         if counts[key] < 2 or key in shared:
             continue
         index = len(shared) + 1
         name = f'_color{index}'
         while name in names:
-            index += 1; name = f'_color{index}'
-        names.add(name); shared[key] = name
+            index += 1
+            name = f'_color{index}'
+        names.add(name)
+        shared[key] = name
         definitions.append(f'{name} = {value!r}')
     if not shared:
         return code
     # AST columns count UTF-8 bytes. Byte offsets preserve Korean/Greek text on
     # a line containing a styled run and its color keyword.
-    data = code.encode('utf-8'); offsets = [0]
-    for line in data.splitlines(keepends=True): offsets.append(offsets[-1] + len(line))
+    data = code.encode('utf-8')
+    offsets = [0]
+    for line in data.splitlines(keepends=True):
+        offsets.append(offsets[-1] + len(line))
     edits = [(offsets[n.lineno-1]+n.col_offset,
               offsets[n.end_lineno-1]+n.end_col_offset, shared[key].encode())
              for n,key,_ in matches if key in shared]
-    for start,end,value in sorted(edits,reverse=True): data = data[:start] + value + data[end:]
+    for start, end, value in sorted(edits, reverse=True):
+        data = data[:start] + value + data[end:]
     return '\n'.join(definitions) + '\n\n' + data.decode('utf-8')
 
 
@@ -208,7 +214,8 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
         auto_labels = json.loads(format_radial_labels_json(json.dumps(chart)))
         def appearance(item, computed):
             patch = {key:copy.deepcopy(value) for key,value in item.items() if key not in ('value','children')}
-            if item.get('text') == computed.get('text'): patch.pop('text',None)
+            if item.get('text') == computed.get('text'):
+                patch.pop('text', None)
             if item.get('children'):
                 patch['children'] = [appearance(child, auto) for child,auto in zip(item['children'],computed['children'])]
             return patch

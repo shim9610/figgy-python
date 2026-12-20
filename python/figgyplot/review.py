@@ -36,7 +36,8 @@ def _replace_ui_comment(doc, text, attachments=None):
     doc['comments']=[c for c in doc['comments'] if c.get('channel')!='ui']
     if text or images:
         comment=dict(id=previous.get('id') or _id(),text=text,target=None,channel='ui')
-        if images:comment['attachments']=images
+        if images:
+            comment['attachments'] = images
         doc['comments'].append(comment)
 
 
@@ -100,9 +101,11 @@ class _CapturedData:
     def upload_column(self, name, array, *, allow_missing=False):
         with self.session._store.locked():
             state = self.session._store.read()
-            if state['rounds'][-1]['id']!=self.round_id:raise ValueError('Stale Figure from a previous review round')
+            if state['rounds'][-1]['id'] != self.round_id:
+                raise ValueError('Stale Figure from a previous review round')
             doc = self.session._mutable(state, self.figure_id)
-            if doc['instance_id']!=self.instance_id:raise ValueError('Stale Figure instance; restore the current checkpoint')
+            if doc['instance_id'] != self.instance_id:
+                raise ValueError('Stale Figure instance; restore the current checkpoint')
             if name in doc['columns']:
                 raise ValueError(f"column ID already exists: {name!r}")
             reference = self.session._store.put(array)
@@ -141,14 +144,17 @@ class _CapturedData:
     def remove_column(self, name):
         with self.session._store.locked():
             state = self.session._store.read()
-            if state['rounds'][-1]['id']!=self.round_id:raise ValueError('Stale Figure from a previous review round')
+            if state['rounds'][-1]['id'] != self.round_id:
+                raise ValueError('Stale Figure from a previous review round')
             doc = self.session._mutable(state, self.figure_id)
-            if doc['instance_id']!=self.instance_id:raise ValueError('Stale Figure instance; restore the current checkpoint')
+            if doc['instance_id'] != self.instance_id:
+                raise ValueError('Stale Figure instance; restore the current checkpoint')
             self.native.remove_column(name)
             doc['columns'].pop(name, None)
             composite = doc.get('composites', {}).pop(name, None)
             if composite:
-                for token in composite['fields'].values(): doc['columns'].pop(token, None)
+                for token in composite['fields'].values():
+                    doc['columns'].pop(token, None)
             self.session._store.write(state)
 
 
@@ -162,10 +168,12 @@ class Session:
 
     def __init__(self, cache_dir=None, *, source=None, backend='native', review_font=None, review_font_size=14):
         if review_font is not None:
-            if not isinstance(review_font,str) or not review_font.strip():raise ValueError('review_font must name an installed font family')
+            if not isinstance(review_font, str) or not review_font.strip():
+                raise ValueError('review_font must name an installed font family')
             from ._review_font import font_data
             font_data(review_font)
-        if not isinstance(review_font_size,(int,float)) or not 8<=review_font_size<=72:raise ValueError('review_font_size must be between 8 and 72')
+        if not isinstance(review_font_size, (int, float)) or not 8 <= review_font_size <= 72:
+            raise ValueError('review_font_size must be between 8 and 72')
         cache=Path(cache_dir) if cache_dir is not None else Path(tempfile.mkdtemp(prefix='figgyplot-review-'))
         if cache.exists() and (not cache.is_dir() or any(cache.iterdir())):
             raise ValueError('Use a dedicated empty review cache directory; use Session.open() for an existing cache')
@@ -202,8 +210,10 @@ class Session:
             # delete another complete checkpoint's only available payload.
             for r in state['rounds']:
                 for doc in r['documents'].values():
-                    for ref in session._store.references(doc):session._store.get(ref)
-                    for ref in session._store.image_references(doc):session._store.get_image(ref)
+                    for ref in session._store.references(doc):
+                        session._store.get(ref)
+                    for ref in session._store.image_references(doc):
+                        session._store.get_image(ref)
             session._store.collect(state)
         return session
 
@@ -229,52 +239,66 @@ class Session:
     def _assert_mutable(self, figure_id, round_id, instance_id):
         with self._store.locked():
             state=self._store.read()
-            if state['rounds'][-1]['id']!=round_id:raise ValueError('Stale Figure from a previous review round')
+            if state['rounds'][-1]['id'] != round_id:
+                raise ValueError('Stale Figure from a previous review round')
             doc=self._mutable(state,figure_id)
-            if doc['instance_id']!=instance_id:raise ValueError('Stale Figure instance; restore the current checkpoint')
+            if doc['instance_id'] != instance_id:
+                raise ValueError('Stale Figure instance; restore the current checkpoint')
 
     def figure(self, *, id, **kwargs):
         from .figure import Figure
         if not isinstance(id,str) or not id:
             raise ValueError('Review Figures require a non-empty stable ID')
         with self._store.locked():
-            state = self._store.read();r = state['rounds'][-1]
+            state = self._store.read()
+            r = state['rounds'][-1]
             if r['status'] != 'building':
                 raise RuntimeError('The review set is sealed; create Figures before present()')
-            if id in r['documents']:raise ValueError('Duplicate review Figure ID: '+id)
+            if id in r['documents']:
+                raise ValueError('Duplicate review Figure ID: ' + id)
             fig = Figure(id=id,backend=kwargs.pop('backend',r['backend']),**kwargs)
             settings=fig.get_settings()
             r['documents'][id]=dict(baseline=settings,baseline_revision=fig.revision,
                 baseline_hash=digest(persistent(settings)),draft=settings,draft_revision=fig.revision,
                 dpi=fig.dpi,backend=fig.backend,columns={},comments=[],approval=None,instance_id=_id())
-            try:self._store.write(state)
-            except Exception:fig.close();raise
+            try:
+                self._store.write(state)
+            except Exception:
+                fig.close()
+                raise
         self._bind(fig,id)
         return fig
 
     def _bind(self, fig, figure_id):
         previous=self._figures.get(figure_id)
-        if previous is not None and previous is not fig:previous.close()
+        if previous is not None and previous is not fig:
+            previous.close()
         with self._store.locked():
-            r=self._store.read()['rounds'][-1];round_id=r['id'];instance_id=r['documents'][figure_id]['instance_id']
+            r = self._store.read()['rounds'][-1]
+            round_id = r['id']
+            instance_id = r['documents'][figure_id]['instance_id']
         fig._native = _CapturedData(fig._native,self,figure_id,round_id,instance_id)
         fig._review_session = self
         self._figures[figure_id] = fig
 
     def _seal(self):
         with self._figure_transaction():
-            state=self._store.read();r=state['rounds'][-1]
+            state = self._store.read()
+            r = state['rounds'][-1]
             if r['status']=='building':
-                if not r['documents']:raise ValueError('A review round needs at least one Figure')
+                if not r['documents']:
+                    raise ValueError('A review round needs at least one Figure')
                 for fid,doc in r['documents'].items():
-                    fig=self._figures[fid];settings=fig.get_settings()
+                    fig = self._figures[fid]
+                    settings = fig.get_settings()
                     doc.update(baseline=settings,baseline_revision=fig.revision,
                         baseline_hash=digest(persistent(settings)),draft=settings,draft_revision=fig.revision)
                     doc['baseline_columns']=copy.deepcopy(doc['columns'])
                     doc['baseline_instance_id']=doc['instance_id']
                     doc['bounded_data']=self._bounded_data(settings)
                     doc['baseline_bounded_data']=copy.deepcopy(doc['bounded_data'])
-                r['status']='reviewing';self._store.write(state)
+                r['status'] = 'reviewing'
+                self._store.write(state)
             return r['number']
 
     def _bounded_data(self, settings):
@@ -283,16 +307,19 @@ class Session:
         result={}
         def collect(value,path):
             if isinstance(value,dict):
-                for key,item in value.items():collect(item,path+'/'+key)
+                for key, item in value.items():
+                    collect(item, path + '/' + key)
             elif isinstance(value,list):
                 if value and all(isinstance(v,(int,float)) and not isinstance(v,bool) for v in value):
                     result[path]=self._store.put(np.asarray(value,dtype=np.float64))
                 else:
-                    for index,item in enumerate(value):collect(item,path+'/'+str(index))
+                    for index, item in enumerate(value):
+                        collect(item, path + '/' + str(index))
             elif isinstance(value,(int,float)) and not isinstance(value,bool):
                 result[path]=self._store.put(np.asarray([value]))
         for family in ('radial','categorical','boxplot','radar'):
-            if family not in settings:continue
+            if family not in settings:
+                continue
             chart=settings[family]
             if family=='radial':
                 def nodes(items,path):
@@ -303,7 +330,8 @@ class Session:
                 for index,item in enumerate((chart.get('split') or {}).get('children',[])):
                     collect(item['value'],f'/radial/split/children/{index}/value')
             else:
-                for index,item in enumerate(chart['series']):collect(item['values'],f'/{family}/series/{index}/values')
+                for index, item in enumerate(chart['series']):
+                    collect(item['values'], f'/{family}/series/{index}/values')
         return result
 
     @contextmanager
@@ -311,7 +339,8 @@ class Session:
         # Figure mutations already acquire Figure -> store locks. Preserve this
         # order while collecting multiple native/browser snapshots as well.
         with ExitStack() as stack:
-            for fid in sorted(self._figures):stack.enter_context(self._figures[fid]._lock)
+            for fid in sorted(self._figures):
+                stack.enter_context(self._figures[fid]._lock)
             stack.enter_context(self._store.locked())
             yield
 
@@ -323,10 +352,12 @@ class Session:
     def present(self):
         """Seal the review set and show its complete pending native/notebook set."""
         number=self._seal()
-        if self._validation:return self
+        if self._validation:
+            return self
         if threading.current_thread() is not threading.main_thread():
             raise RuntimeError('Review presentation runs on the main thread')
-        state=self.snapshot();r=state['rounds'][-1]
+        state = self.snapshot()
+        r = state['rounds'][-1]
         family=state.get('review_style',{}).get('font_family')
         if family:
             from ._review_font import font_data
@@ -334,9 +365,11 @@ class Session:
         prepared=[]
         try:
             for fid,doc in r['documents'].items():
-                if doc['approval'] is not None:continue
+                if doc['approval'] is not None:
+                    continue
                 fig=self._figures.get(fid) or self.restore(fid)
-                if fig.backend=='native':fig.prepare()
+                if fig.backend == 'native':
+                    fig.prepare()
                 prepared.append(fig)
             for fig in prepared:
                 if fig.backend=='native':
@@ -350,18 +383,22 @@ class Session:
                     display(self.widget(fig))
             self._live_round=number
         except Exception:
-            for handle in self._handles.values():handle.close()
+            for handle in self._handles.values():
+                handle.close()
             raise
         return self
 
     def widget(self, figure):
         """The ordinary live editor plus a separate review panel (not PNG fallback)."""
         self._live_round=self._seal()
-        if isinstance(figure,str):figure=self._figures.get(figure) or self.restore(figure,backend='webgpu')
-        if figure.backend!='webgpu':raise ValueError('Notebook review requires backend=webgpu')
+        if isinstance(figure, str):
+            figure = self._figures.get(figure) or self.restore(figure, backend='webgpu')
+        if figure.backend != 'webgpu':
+            raise ValueError('Notebook review requires backend=webgpu')
         if figure.id not in self._figures or self._figures[figure.id] is not figure:
             raise ValueError('Figure does not belong to this review session')
-        widget=figure.widget();review=self._review_state(figure.id)
+        widget = figure.widget()
+        review = self._review_state(figure.id)
         images=review['attachments']+[image for c in review['target_comments'] for image in c.get('attachments',[])]
         review['image_previews']={image['id']:'data:image/png;base64,'+base64.b64encode(self._store.get_image(image)).decode('ascii') for image in images}
         family=review.get('font_family')
@@ -373,7 +410,8 @@ class Session:
         return widget
 
     def _review_state(self, figure_id):
-        state=self.snapshot();doc=state['rounds'][-1]['documents'][figure_id]
+        state = self.snapshot()
+        doc = state['rounds'][-1]['documents'][figure_id]
         return dict(enabled=True,figure_id=figure_id,comments=_ui_comment(doc),
             attachments=next((c.get('attachments',[]) for c in doc['comments'] if c.get('channel')=='ui'),[]),
             cache_dir=str(self.cache_dir),
@@ -381,32 +419,41 @@ class Session:
             **state.get('review_style',{}))
 
     def _set_target_comments(self, figure_id, comments):
-        if not isinstance(comments,list):raise ValueError('Target comments must be a list')
+        if not isinstance(comments, list):
+            raise ValueError('Target comments must be a list')
         ids=set()
         for item in comments:
             if not isinstance(item,dict) or set(item)-{'id','text','target','channel','label','attachments'} or not all(isinstance(item.get(k),str) and item[k].strip() for k in ('id','target')) or not isinstance(item.get('text'),str) or not (item['text'].strip() or item.get('attachments')) or item['id'] in ids or ('label' in item and not isinstance(item['label'],str)):
                 raise ValueError('Target comments require unique IDs, nonempty text and a stable target')
             ids.add(item['id'])
         with self._store.locked():
-            state=self._store.read();doc=self._mutable(state,figure_id)
+            state = self._store.read()
+            doc = self._mutable(state, figure_id)
             normalized=[]
             for c in comments:
                 value=dict(c,channel='ui_target')
-                if 'attachments' in c:value['attachments']=self._normalize_images(c['attachments'])
+                if 'attachments' in c:
+                    value['attachments'] = self._normalize_images(c['attachments'])
                 normalized.append(value)
             updated=[c for c in doc['comments'] if c.get('channel')!='ui_target']+normalized
-            if updated!=doc['comments']:doc['comments']=updated;self._store.write(state)
+            if updated != doc['comments']:
+                doc['comments'] = updated
+                self._store.write(state)
 
     def subscribe(self, *, after=None, timeout=60):
         """Wait for one complete durable batch; does not pump UI or invoke a model."""
-        if not isinstance(timeout,(int,float)) or not 0<=timeout<=3600:raise ValueError('timeout must be between 0 and 3600 seconds')
+        if not isinstance(timeout, (int, float)) or not 0 <= timeout <= 3600:
+            raise ValueError('timeout must be between 0 and 3600 seconds')
         deadline=time.monotonic()+timeout
         while True:
             events=[event for event in self.events() if event['work_id']!=after]
-            if events:return events[0]
-            if self.status['state'] in ('completed','cancelled'):return None
+            if events:
+                return events[0]
+            if self.status['state'] in ('completed', 'cancelled'):
+                return None
             remaining=deadline-time.monotonic()
-            if remaining<=0:return None
+            if remaining <= 0:
+                return None
             time.sleep(min(.05,remaining))
 
     def connect(self, *, after=None, timeout=None):
@@ -427,66 +474,86 @@ class Session:
         while True:
             self.poll()
             events=[event for event in self.events() if event['work_id']!=after]
-            if events:return events[0]
-            if self.status['state'] in ('completed','cancelled'):return None
-            if deadline is not None and time.monotonic()>=deadline:return None
+            if events:
+                return events[0]
+            if self.status['state'] in ('completed', 'cancelled'):
+                return None
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             time.sleep(.02)
 
     def _comment_text(self, figure_id):
         return _ui_comment(self.snapshot()['rounds'][-1]['documents'][figure_id])
 
     def comment(self, figure_id, text, *, target=None, attachments=()):
-        if not isinstance(text,str):raise ValueError('Review comment must be text')
+        if not isinstance(text, str):
+            raise ValueError('Review comment must be text')
         with self._store.locked():
-            state=self._store.read();doc=self._mutable(state,figure_id)
+            state = self._store.read()
+            doc = self._mutable(state, figure_id)
             comment=dict(id=_id(),text=text,target=target,channel='api')
-            if attachments:comment['attachments']=self._normalize_images(list(attachments))
+            if attachments:
+                comment['attachments'] = self._normalize_images(list(attachments))
             doc['comments'].append(comment)
             self._store.write(state)
 
     def _normalize_images(self, images):
-        if not isinstance(images,list):raise ValueError('Review attachments must be a list')
+        if not isinstance(images, list):
+            raise ValueError('Review attachments must be a list')
         result=[]
         for item in images:
             if isinstance(item,(str,Path)):
                 path=Path(item)
-                if path.stat().st_size>20*1024*1024:raise ValueError('Review images must be at most 20 MiB')
+                if path.stat().st_size > 20 * 1024 * 1024:
+                    raise ValueError('Review images must be at most 20 MiB')
                 ref=self._store.put_image(path.read_bytes(),path.name)
-            elif isinstance(item,bytes):ref=self._store.put_image(item)
+            elif isinstance(item, bytes):
+                ref = self._store.put_image(item)
             elif isinstance(item,dict) and 'data' in item:
                 data=item['data']
-                if not isinstance(data,str) or len(data)>28*1024*1024:raise ValueError('Review image payload is too large or invalid')
+                if not isinstance(data, str) or len(data) > 28 * 1024 * 1024:
+                    raise ValueError('Review image payload is too large or invalid')
                 ref=self._store.put_image(base64.b64decode(data,validate=True),item.get('name','Review image.png'))
             elif isinstance(item,dict):
                 ref={k:item[k] for k in ('id','name','file','sha256','bytes','width','height','mime_type') if k in item}
                 self._store.verify_image(ref)
-            else:raise ValueError('Review attachments must be image files, bytes or image references')
-            if not any(v['id']==ref['id'] for v in result):result.append(ref)
+            else:
+                raise ValueError(
+                    'Review attachments must be image files, bytes or image references'
+                )
+            if not any(v['id'] == ref['id'] for v in result):
+                result.append(ref)
         return result
 
     def attach_image(self, figure_id, image, *, name='Review image.png'):
         """Import an image for a review comment; returns a durable PNG reference."""
         with self._store.locked():
-            state=self._store.read();doc=self._mutable(state,figure_id)
+            state = self._store.read()
+            doc = self._mutable(state, figure_id)
             item=dict(data=base64.b64encode(image).decode('ascii'),name=name) if isinstance(image,bytes) else image
             ref,=self._normalize_images([item])
             assets=doc.setdefault('image_assets',[])
-            if not any(v['id']==ref['id'] for v in assets):assets.append(ref)
+            if not any(v['id'] == ref['id'] for v in assets):
+                assets.append(ref)
             self._store.write(state)
             return copy.deepcopy(ref)
 
     def _set_comment_images(self, figure_id, images):
         with self._store.locked():
-            state=self._store.read();doc=self._mutable(state,figure_id)
+            state = self._store.read()
+            doc = self._mutable(state, figure_id)
             previous=next((c.get('attachments',[]) for c in doc['comments'] if c.get('channel')=='ui'),[])
             normalized=self._normalize_images(images)
             if previous!=normalized:
-                _replace_ui_comment(doc,_ui_comment(doc),normalized);self._store.write(state)
+                _replace_ui_comment(doc, _ui_comment(doc), normalized)
+                self._store.write(state)
 
     def _set_comment_text(self, figure_id, text):
-        if not isinstance(text,str):raise ValueError('Review comments must be text')
+        if not isinstance(text, str):
+            raise ValueError('Review comments must be text')
         with self._store.locked():
-            state=self._store.read();doc=self._mutable(state,figure_id)
+            state = self._store.read()
+            doc = self._mutable(state, figure_id)
             previous=_ui_comment(doc)
             if previous!=text:
                 _replace_ui_comment(doc,text)
@@ -497,14 +564,16 @@ class Session:
         if disposition not in ('accept','request_changes','skip'):
             raise ValueError('Disposition must be accept, request_changes or skip')
         fig=self._figures.get(figure_id)
-        if fig is None:raise ValueError('Restore the Figure before submitting it')
+        if fig is None:
+            raise ValueError('Restore the Figure before submitting it')
         if fig.backend=='webgpu' and any(not w._closed for w in fig._widgets):
             raise RuntimeError('Use await session.submit_async() to flush notebook edits')
         return self._submit(figure_id,disposition,comments,expected_revision,intent)
 
     async def submit_async(self, figure_id, disposition, *, comments=None, expected_revision=None, intent='revise'):
         fig=self._figures[figure_id]
-        if fig.backend=='webgpu':await fig.sync()
+        if fig.backend == 'webgpu':
+            await fig.sync()
         return self._submit(figure_id,disposition,comments,expected_revision,intent)
 
     def _submit(self, figure_id, disposition, comments, expected_revision, intent='revise'):
@@ -512,7 +581,8 @@ class Session:
             raise ValueError('Unknown review disposition')
         if intent not in ('revise','finish') or (intent=='finish' and disposition!='accept'):
             raise ValueError('Finish intent requires an accepted Figure')
-        if comments is not None and not isinstance(comments,str):raise ValueError('Review comments must be text')
+        if comments is not None and not isinstance(comments, str):
+            raise ValueError('Review comments must be text')
         fig=self._figures[figure_id]
         with fig._lock, self._store.locked():
             approval=self._commit_approval(figure_id,disposition,comments,expected_revision,intent)
@@ -522,7 +592,9 @@ class Session:
         return copy.deepcopy(approval)
 
     def _commit_approval(self, figure_id, disposition, comments, expected_revision, intent='revise'):
-        state=self._store.read();r=state['rounds'][-1];doc=r['documents'][figure_id]
+        state = self._store.read()
+        r = state['rounds'][-1]
+        doc = r['documents'][figure_id]
         # Repeated delivery of the same approval never creates another work ID.
         if doc['approval'] is not None:
             if doc['approval']['disposition']!=disposition or doc['approval'].get('intent','revise')!=intent or (comments is not None and doc['approval']['comment_text']!=comments):
@@ -531,13 +603,15 @@ class Session:
             return doc['approval']
         self._mutable(state,figure_id)
         fig=self._figures[figure_id]
-        if doc['instance_id']!=fig._native.instance_id:raise ValueError('Stale Figure instance; restore the current checkpoint')
+        if doc['instance_id'] != fig._native.instance_id:
+            raise ValueError('Stale Figure instance; restore the current checkpoint')
         if any(not hasattr(widget,'_clients') for widget in fig._widgets):
             raise RuntimeError('Close the PNG fallback view before approving; use a live review view')
         clients=sum(len(widget._clients) for widget in fig._widgets if not widget._closed)
         if clients>1 or sum(not handle.closed for handle in fig._windows)>1:
             raise RuntimeError('Close duplicate review views before approving this Figure')
-        if r['status']=='building':raise RuntimeError('Present/seal the complete review set before approval')
+        if r['status'] == 'building':
+            raise RuntimeError('Present/seal the complete review set before approval')
         fig._native.end_edit()
         revision=fig.revision
         if expected_revision is not None and revision!=expected_revision:
@@ -546,7 +620,8 @@ class Session:
         doc['bounded_data']=self._bounded_data(approved)
         if comments is not None:
             _replace_ui_comment(doc,comments)
-        for ref in self._store.references(doc):self._store.get(ref)
+        for ref in self._store.references(doc):
+            self._store.get(ref)
         approval=dict(id=_id(),disposition=disposition,intent=intent,revision=revision,settings=approved,
             instance_id=doc['instance_id'],
             persistent_hash=digest(persistent(approved)),changes=changes(doc['baseline'],approved),
@@ -563,7 +638,8 @@ class Session:
         return approval
 
     def _close_views(self, fig, disposition):
-        for window in list(fig._windows):window.close()
+        for window in list(fig._windows):
+            window.close()
         for widget in list(fig._widgets):
             widget.review=dict(enabled=True,approved=True,disposition=disposition)
             widget.close()
@@ -585,7 +661,8 @@ class Session:
     def feedback(self, work_id):
         state=self.snapshot()
         r=next((r for r in state['rounds'] if r['work_id']==work_id and r['status']=='ready'),None)
-        if r is None:raise ValueError('Stale or unknown review work ID')
+        if r is None:
+            raise ValueError('Stale or unknown review work ID')
         return dict(protocol=1,session_id=state['session_id'],round=copy.deepcopy(r))
 
     def feedback_summary(self, work_id):
@@ -601,35 +678,50 @@ class Session:
     def _image_paths(self, value):
         def visit(item):
             if isinstance(item,dict):
-                for image in item.get('attachments',[]):image['path']=str(self.cache_dir/image['file'])
+                for image in item.get('attachments', []):
+                    image['path'] = str(self.cache_dir / image['file'])
                 for key,child in item.items():
-                    if key!='attachments':visit(child)
+                    if key != 'attachments':
+                        visit(child)
             elif isinstance(item,list):
-                for child in item:visit(child)
+                for child in item:
+                    visit(child)
+
         visit(value)
         return value
 
     def claim(self, work_id, *, worker_id=None, seconds=1800):
         """Lease one staging writer before an agent edits source for this work."""
         from .figure import _timeout
-        seconds=_timeout(seconds);worker_id=worker_id or self._worker_id
-        if not isinstance(worker_id,str) or not worker_id:raise ValueError('worker_id must be non-empty text')
+
+        seconds = _timeout(seconds)
+        worker_id = worker_id or self._worker_id
+        if not isinstance(worker_id, str) or not worker_id:
+            raise ValueError('worker_id must be non-empty text')
         with self._store.locked():
-            state=self._store.read();r=state['rounds'][-1]
-            if r['status']!='ready' or r['work_id']!=work_id:raise ValueError('Stale or unknown review work ID')
-            claim=r.get('claim');now=time.time()
+            state = self._store.read()
+            r = state['rounds'][-1]
+            if r['status'] != 'ready' or r['work_id'] != work_id:
+                raise ValueError('Stale or unknown review work ID')
+            claim = r.get('claim')
+            now = time.time()
             if claim and claim['expires']>now and claim['worker_id']!=worker_id:
                 raise RuntimeError('Review work is already claimed by another source writer')
             if not claim or claim['worker_id']!=worker_id or claim['expires']<=now:
                 claim=dict(token=_id(),worker_id=worker_id)
-            claim['expires']=now+seconds;r['claim']=claim;self._store.write(state)
+            claim['expires'] = now + seconds
+            r['claim'] = claim
+            self._store.write(state)
             return copy.deepcopy(claim)
 
     def restore(self, figure_id, *, backend=None):
         from .figure import Figure
         with self._store.locked():
-            state=self._store.read();doc=state['rounds'][-1]['documents'][figure_id]
-            settings=doc['draft'];rect=settings['config']['chart_area'];dpi=doc['dpi']
+            state = self._store.read()
+            doc = state['rounds'][-1]['documents'][figure_id]
+            settings = doc['draft']
+            rect = settings['config']['chart_area']
+            dpi = doc['dpi']
             fig=Figure(figsize=(rect['width']/dpi,rect['height']/dpi),dpi=dpi,
                        backend=backend or doc['backend'],id=figure_id,
                        pool_bytes=max(8*1024**2,sum(ref['shape'][0]*8 for ref in doc['columns'].values())*2))
@@ -646,16 +738,23 @@ class Session:
                 for name,item in doc.get('composites', {}).items():
                     fig._native.upload_composite(item['kind'], name, {key:self._store.get(doc['columns'][token]) for key,token in item['fields'].items()})
                 family=next((k for k in ('radial','categorical','boxplot','radar') if k in settings),None)
-                if family=='radial':fig._native.set_radial(json.dumps(settings[family]))
-                elif family:fig._native.set_bounded(family,json.dumps(settings[family]))
+                if family == 'radial':
+                    fig._native.set_radial(json.dumps(settings[family]))
+                elif family:
+                    fig._native.set_bounded(family, json.dumps(settings[family]))
                 else:
                     # Establish panel/overlay identities before registering the
                     # complete series batch; no positional owner is guessed.
-                    bootstrap=copy.deepcopy(settings);bootstrap['series']=[]
+                    bootstrap = copy.deepcopy(settings)
+                    bootstrap['series'] = []
+
                     def empty_membership(config):
-                        for overlay in config.get('overlays',[]):overlay['series']=[]
+                        for overlay in config.get('overlays', []):
+                            overlay['series'] = []
                         for panel in config.get('subplots',[]):
-                            panel['series']=[];empty_membership(panel['config'])
+                            panel['series'] = []
+                            empty_membership(panel['config'])
+
                     empty_membership(bootstrap['config'])
                     fig.apply_settings(bootstrap)
                 if not family and settings['series']:
@@ -667,14 +766,17 @@ class Session:
                 doc['instance_id']=_id()
                 self._store.write(state)
             except Exception:
-                fig.close();raise
+                fig.close()
+                raise
         self._bind(fig,figure_id)
         return fig
 
     def reopen(self, figure_id):
         with self._store.locked():
-            state=self._store.read();r=state['rounds'][-1]
-            if r['status'] not in ('reviewing','ready'):raise RuntimeError('Round cannot be reopened')
+            state = self._store.read()
+            r = state['rounds'][-1]
+            if r['status'] not in ('reviewing', 'ready'):
+                raise RuntimeError('Round cannot be reopened')
             r['documents'][figure_id]['approval']=None
             r.pop('claim',None)
             r.update(status='reviewing',work_id=None)
@@ -683,7 +785,8 @@ class Session:
 
     def cancel(self):
         with self._store.locked():
-            state=self._store.read();state['rounds'][-1]['status']='cancelled'
+            state = self._store.read()
+            state['rounds'][-1]['status'] = 'cancelled'
             self._store.write(state)
         self.close()
 
@@ -703,21 +806,28 @@ class Session:
         if feedback['round']['source'].get('entrypoint'):
             number=self.regenerate(work_id,claim_token=claim_token,timeout=timeout,_finish=True)
         else:
-            if claim_token is None:claim_token=self.claim(work_id)['token']
+            if claim_token is None:
+                claim_token = self.claim(work_id)['token']
             with self._store.locked():
-                state=self._store.read();r=state['rounds'][-1]
+                state = self._store.read()
+                r = state['rounds'][-1]
                 if work_id in state['completed_work']:
-                    if work_id not in state.get('finished_work',{}):raise ValueError('Work already regenerated')
+                    if work_id not in state.get('finished_work', {}):
+                        raise ValueError('Work already regenerated')
                     return state['finished_work'][work_id]
-                if r['status']!='ready' or r['work_id']!=work_id:raise ValueError('Stale or unknown review work ID')
+                if r['status'] != 'ready' or r['work_id'] != work_id:
+                    raise ValueError('Stale or unknown review work ID')
                 if r.get('claim',{}).get('token')!=claim_token or r['claim']['expires']<=time.time():
                     raise ValueError('Source writer lease is invalid or expired')
                 for doc in r['documents'].values():
-                    for ref in self._store.references(doc):self._store.get(ref)
+                    for ref in self._store.references(doc):
+                        self._store.get(ref)
                 r.update(status='completed',intent='finish')
-                number=r['number'];state['completed_work'][work_id]=number
+                number = r['number']
+                state['completed_work'][work_id] = number
                 state.setdefault('finished_work',{})[work_id]=number
-                self._store.write(state);self._store.collect(state)
+                self._store.write(state)
+                self._store.collect(state)
         self.close()
         return number
 
@@ -725,13 +835,17 @@ class Session:
         """Pump native input and durable submissions; call only on the main thread."""
         from .desktop import poll_events
         poll_events()
-        state=self.snapshot();r=state['rounds'][-1]
+        state = self.snapshot()
+        r = state['rounds'][-1]
         if self._live_round is not None and r['number']!=self._live_round:
-            self.close();self.present();return
+            self.close()
+            self.present()
+            return
         failed=False
         for fid,handle in list(self._handles.items()):
             request=json.loads(handle.review_request_json())
-            if request is None:continue
+            if request is None:
+                continue
             try:
                 self._set_target_comments(fid,request.get('target_comments',[]))
                 self._set_comment_images(fid,request.get('attachments',[]))
@@ -739,16 +853,25 @@ class Session:
             except Exception as exc:
                 handle.review_result(str(exc))
                 failed=True
-        if failed:return
+        if failed:
+            return
         # Native editor changes bypass Python callbacks. Capture accepted drafts
         # here for disconnect recovery, without waiting for a GPU readback.
         with self._figure_transaction():
-            state=self._store.read();r=state['rounds'][-1];changed=False
+            state = self._store.read()
+            r = state['rounds'][-1]
+            changed = False
             for fid,fig in self._figures.items():
                 doc=r['documents'].get(fid)
-                if doc and fig._native is not None and doc['instance_id']!=fig._native.instance_id:continue
+                if (
+                    doc
+                    and fig._native is not None
+                    and doc['instance_id'] != fig._native.instance_id
+                ):
+                    continue
                 if doc and doc['approval'] is None and fig._native is not None and doc['draft_revision']!=fig.revision:
-                    doc.update(draft=fig.get_settings(),draft_revision=fig.revision);changed=True
+                    doc.update(draft=fig.get_settings(), draft_revision=fig.revision)
+                    changed = True
                 handle=self._handles.get(fid)
                 if doc and doc['approval'] is None and handle is not None:
                     draft=json.loads(handle.review_draft_json())
@@ -764,17 +887,25 @@ class Session:
                             normalized_targets=[]
                             for item in targeted:
                                 value=dict(item,channel='ui_target')
-                                if 'attachments' in item:value['attachments']=self._normalize_images(item['attachments'])
+                                if 'attachments' in item:
+                                    value['attachments'] = self._normalize_images(
+                                        item['attachments']
+                                    )
                                 normalized_targets.append(value)
                         if normalized_targets!=previous:
-                            doc['comments']=[v for v in doc['comments'] if v.get('channel')!='ui_target']+normalized_targets;changed=True
+                            doc['comments'] = [
+                                v for v in doc['comments'] if v.get('channel') != 'ui_target'
+                            ] + normalized_targets
+                            changed = True
                         if text!=_ui_comment(doc) or normalized!=old_images:
-                            _replace_ui_comment(doc,text,normalized);changed=True
+                            _replace_ui_comment(doc, text, normalized)
+                            changed = True
                         if normalized!=raw_images or normalized_targets!=targeted:
                             handle.review_images_result(json.dumps(dict(attachments=normalized,target_comments=normalized_targets)))
                     except (ValueError,OSError) as exc:
                         handle.review_result(str(exc))
-            if changed:self._store.write(state)
+            if changed:
+                self._store.write(state)
 
     def run_events(self, *, on_status=None):
         """Wait through review and disconnected-agent periods until accept/cancel."""
@@ -782,19 +913,24 @@ class Session:
         while True:
             self.poll()
             status=self.status
-            if status!=previous and on_status is not None:on_status(status)
+            if status != previous and on_status is not None:
+                on_status(status)
             previous=status
-            if status['state'] in ('completed','cancelled'):break
+            if status['state'] in ('completed', 'cancelled'):
+                break
             time.sleep(.02)
 
     async def watch(self):
         """Notebook controller: publish the next complete set after agent work."""
-        if self._live_round is None:self.present()
+        if self._live_round is None:
+            self.present()
         while True:
             r=self.snapshot()['rounds'][-1]
-            if r['status'] in ('completed','cancelled'):return
+            if r['status'] in ('completed', 'cancelled'):
+                return
             if r['number']!=self._live_round:
-                self.close();self.present()
+                self.close()
+                self.present()
             await asyncio.sleep(.1)
 
     def regenerate(self, work_id, *, superseded=None, claim_token=None, present=False, timeout=180, _finish=False):
@@ -804,21 +940,28 @@ class Session:
             raise ValueError('Superseded edits/Figures require non-empty reasons')
         state=self.snapshot()
         if work_id in state['completed_work']:
-            if _finish and work_id not in state.get('finished_work',{}):raise ValueError('Work already regenerated')
+            if _finish and work_id not in state.get('finished_work', {}):
+                raise ValueError('Work already regenerated')
             return state['completed_work'][work_id]
-        if claim_token is None:claim_token=self.claim(work_id)['token']
-        feedback=self.feedback(work_id);old=feedback['round'];source=_source(old['source'])
+        if claim_token is None:
+            claim_token = self.claim(work_id)['token']
+        feedback = self.feedback(work_id)
+        old = feedback['round']
+        source = _source(old['source'])
         if old.get('intent')=='finish' and not _finish:
             raise ValueError('This is a finish request; use finish() rather than creating another review round')
         if old.get('claim',{}).get('token')!=claim_token or old['claim']['expires']<=time.time():
             raise ValueError('Source writer lease is invalid or expired')
         known={c['id'] for doc in old['documents'].values() for c in doc['approval']['changes']}|{'figure:'+fid for fid in old['documents']}
-        if set(superseded)-known:raise ValueError('Unknown superseded edit or Figure ID')
-        if not source.get('entrypoint'):raise ValueError('Record a source entrypoint before regeneration')
+        if set(superseded) - known:
+            raise ValueError('Unknown superseded edit or Figure ID')
+        if not source.get('entrypoint'):
+            raise ValueError('Record a source entrypoint before regeneration')
         from .figure import _timeout
         timeout=_timeout(timeout)
         with tempfile.TemporaryDirectory(prefix='candidate-'+claim_token+'-',dir=str(self.cache_dir)) as candidate_path:
-            candidate=Session(candidate_path,source=source,backend=old['backend']);candidate._validation=True
+            candidate = Session(candidate_path, source=source, backend=old['backend'])
+            candidate._validation = True
             try:
                 result=subprocess.run([sys.executable,'-m','figgyplot._review_runner',candidate_path],
                                       capture_output=True,text=True,timeout=timeout)
@@ -829,7 +972,8 @@ class Session:
                     raise ValueError('Candidate set lacks complete render validation')
                 for fid,doc in old['documents'].items():
                     if fid not in current['documents']:
-                        if 'figure:'+fid not in superseded:raise ValueError('Candidate omitted Figure '+fid)
+                        if 'figure:' + fid not in superseded:
+                            raise ValueError('Candidate omitted Figure ' + fid)
                         continue
                     for change in doc['approval']['changes']:
                         if change['id'] not in superseded and not preserved(change,current['documents'][fid]['baseline']):
@@ -840,16 +984,19 @@ class Session:
                         raise ValueError('Finish must preserve the exact approved settings and data: '+fid)
                     if same and (doc['approval']['disposition']=='accept' or _finish):
                         _carry_approval(doc,successor,old['id'])
-                        if _finish:successor['approval'].update(disposition='accept',intent='finish')
+                        if _finish:
+                            successor['approval'].update(disposition='accept', intent='finish')
                 if _finish and set(current['documents'])!=set(old['documents']):
                     raise ValueError('Finish cannot add or remove Figures')
                 if _finish or all(doc['approval'] is not None for doc in current['documents'].values()):
                     current['status']='completed'
-                if _source(source)['digest']!=source['digest']:raise ValueError('Source changed during candidate validation')
+                if _source(source)['digest'] != source['digest']:
+                    raise ValueError('Source changed during candidate validation')
                 with self._store.locked():
                     state=self._store.read()
                     if work_id in state['completed_work']:
-                        if _finish and work_id not in state.get('finished_work',{}):raise ValueError('Work already regenerated')
+                        if _finish and work_id not in state.get('finished_work', {}):
+                            raise ValueError('Work already regenerated')
                         return state['completed_work'][work_id]
                     active=state['rounds'][-1]
                     if active['status']!='ready' or active['work_id']!=work_id:
@@ -861,29 +1008,38 @@ class Session:
                             for name,ref in list(doc.get(key,{}).items()):
                                 doc[key][name]=self._store.put(candidate._store.get(ref))
                     current.update(number=active['number']+1,source=source,superseded=superseded)
-                    active['status']='completed';state['rounds'].append(current)
+                    active['status'] = 'completed'
+                    state['rounds'].append(current)
                     state['completed_work'][work_id]=current['number']
-                    if _finish:state.setdefault('finished_work',{})[work_id]=current['number']
-                    self._store.write(state);self._store.collect(state)
+                    if _finish:
+                        state.setdefault('finished_work', {})[work_id] = current['number']
+                    self._store.write(state)
+                    self._store.collect(state)
                     number=current['number']
             except Exception as exc:
                 try:
                     with self._store.locked():
-                        state=self._store.read();active=state['rounds'][-1]
+                        state = self._store.read()
+                        active = state['rounds'][-1]
                         if active['status']=='ready' and active['work_id']==work_id:
                             active['error']=dict(type=type(exc).__name__,message=str(exc))
                             self._store.write(state)
-                except OSError:pass
+                except OSError:
+                    pass
                 raise
             finally:
                 candidate.close()
         if present:
-            self.close();self.present()
+            self.close()
+            self.present()
         return number
 
     def close(self):
-        for fig in list(self._figures.values()):fig.close()
-        self._figures.clear();self._handles.clear();self._widgets.clear()
+        for fig in list(self._figures.values()):
+            fig.close()
+        self._figures.clear()
+        self._handles.clear()
+        self._widgets.clear()
 
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
@@ -913,30 +1069,64 @@ def main():
     package=Path(__file__).parent
     if args.action=='protocol':
         schema=str(package/'review-feedback-v1.schema.json')
-        print(json.dumps(dict(protocol=1,skill=str(package/'skills/figgyplot-review/SKILL.md'),schema=schema,event_schema=schema+'#/$defs/events',summary_schema=schema+'#/$defs/summary',details_schema=schema+'#/$defs/details')));return
+        print(
+            json.dumps(
+                dict(
+                    protocol=1,
+                    skill=str(package / 'skills/figgyplot-review/SKILL.md'),
+                    schema=schema,
+                    event_schema=schema + '#/$defs/events',
+                    summary_schema=schema + '#/$defs/summary',
+                    details_schema=schema + '#/$defs/details',
+                )
+            )
+        )
+        return
     if args.action=='skill':
-        print((package/'skills/figgyplot-review/SKILL.md').read_text(encoding='utf-8'));return
-    if not args.cache:parser.error('cache is required for this action')
+        print((package / 'skills/figgyplot-review/SKILL.md').read_text(encoding='utf-8'))
+        return
+    if not args.cache:
+        parser.error('cache is required for this action')
     with Session.open(args.cache) as session:
-        if args.action=='status':result=session.status
-        elif args.action=='events':result=session.events()
-        elif args.action=='subscribe':result=session.subscribe(after=args.after,timeout=args.timeout if args.timeout is not None else 60)
-        elif args.action=='connect':result=session.connect(after=args.after,timeout=args.timeout)
+        if args.action == 'status':
+            result = session.status
+        elif args.action == 'events':
+            result = session.events()
+        elif args.action == 'subscribe':
+            result = session.subscribe(
+                after=args.after, timeout=args.timeout if args.timeout is not None else 60
+            )
+        elif args.action == 'connect':
+            result = session.connect(after=args.after, timeout=args.timeout)
         elif args.action=='feedback':
-            if args.summary:result=session.feedback_summary(args.work)
-            elif args.figure is not None:result=session.feedback_details(args.work,args.figure,target=args.target,change_id=args.change)
-            else:result=session.feedback(args.work)
-        elif args.action=='claim':result=session.claim(args.work,worker_id=args.worker)
+            if args.summary:
+                result = session.feedback_summary(args.work)
+            elif args.figure is not None:
+                result = session.feedback_details(
+                    args.work, args.figure, target=args.target, change_id=args.change
+                )
+            else:
+                result = session.feedback(args.work)
+        elif args.action == 'claim':
+            result = session.claim(args.work, worker_id=args.worker)
         elif args.action=='regenerate':
-            if not args.claim_token:parser.error('regenerate requires --claim-token from claim')
+            if not args.claim_token:
+                parser.error('regenerate requires --claim-token from claim')
             superseded=json.loads(Path(args.superseded).read_text()) if args.superseded else None
             result=dict(round=session.regenerate(args.work,superseded=superseded,claim_token=args.claim_token,timeout=args.timeout if args.timeout is not None else 180))
         elif args.action=='finish':
-            if not args.claim_token:parser.error('finish requires --claim-token from claim')
+            if not args.claim_token:
+                parser.error('finish requires --claim-token from claim')
             result=dict(round=session.finish(args.work,claim_token=args.claim_token,timeout=args.timeout if args.timeout is not None else 180),finished=True)
-        elif args.action=='show':session.present();session.run_events();result=session.events()
-        else:session.cancel();result={'cancelled':True}
+        elif args.action == 'show':
+            session.present()
+            session.run_events()
+            result = session.events()
+        else:
+            session.cancel()
+            result = {'cancelled': True}
         print(json.dumps(result,ensure_ascii=False,allow_nan=False))
 
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    main()

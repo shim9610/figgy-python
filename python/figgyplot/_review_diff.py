@@ -76,9 +76,12 @@ def changes(before, after):
         if isinstance(a, dict) and isinstance(b, dict):
             for key in sorted(set(a)|set(b)):
                 child = path+'/'+escape(key)
-                if key not in a: emit('add',child,None,b[key],selectors)
-                elif key not in b: emit('remove',child,a[key],None,selectors)
-                else: walk(a[key],b[key],child,selectors)
+                if key not in a:
+                    emit('add', child, None, b[key], selectors)
+                elif key not in b:
+                    emit('remove', child, a[key], None, selectors)
+                else:
+                    walk(a[key], b[key], child, selectors)
         elif isinstance(a, list) and isinstance(b, list):
             ka = [_selector(path,v,i,before) for i,v in enumerate(a)]
             kb = [_selector(path,v,i,after) for i,v in enumerate(b)]
@@ -87,20 +90,24 @@ def changes(before, after):
                 for i in range(len(keys)-1,-1,-1):
                     if keys[i] not in kb:
                         emit('remove',path+'/'+str(i),current[i],None,dict(selectors, **{path:keys[i]}))
-                        keys.pop(i);current.pop(i)
+                        keys.pop(i)
+                        current.pop(i)
                 for i,key in enumerate(kb):
                     selected = dict(selectors, **{path:key})
                     if key not in keys:
                         emit('add',path+'/'+str(i),None,b[i],selected)
-                        keys.insert(i,key);current.insert(i,copy.deepcopy(b[i]))
+                        keys.insert(i, key)
+                        current.insert(i, copy.deepcopy(b[i]))
                     else:
                         old = keys.index(key)
                         if old != i:
                             emit('move',path+'/'+str(i),current[old],current[old],selected, from_path=path+'/'+str(old))
-                            keys.insert(i,keys.pop(old));current.insert(i,current.pop(old))
+                            keys.insert(i, keys.pop(old))
+                            current.insert(i, current.pop(old))
                         walk(current[i],b[i],path+'/'+str(i),selected)
             elif len(a)==len(b):
-                for i,(old,new) in enumerate(zip(a,b)):walk(old,new,path+'/'+str(i),selectors)
+                for i, (old, new) in enumerate(zip(a, b)):
+                    walk(old, new, path + '/' + str(i), selectors)
             else:
                 emit('replace',path,a,b,selectors)
         else:

@@ -199,7 +199,8 @@ class Artist(ArtistMethods):
 
     def set_label(self, value):
         if value is None:
-            state=self.figure.get_settings();self._spec(state)['label']=None
+            state = self.figure.get_settings()
+            self._spec(state)['label'] = None
             self.figure.apply_settings(state)
             return self
         self.figure.update(self.id, label=value)
@@ -256,7 +257,8 @@ class Artist(ArtistMethods):
         kwargs={aliases.get(k,k):v for k,v in kwargs.items()}
         with self.figure.batch_update():
             for key in ('marker','alpha','drawstyle','facecolor','edgecolor'):
-                if key in kwargs:getattr(self,'set_'+key)(kwargs.pop(key))
+                if key in kwargs:
+                    getattr(self, 'set_' + key)(kwargs.pop(key))
             self.figure.update(self.id, **kwargs)
         return self
 
@@ -815,12 +817,18 @@ class Figure(FigureMethods):
                     for key, value in properties.items():
                         if key == 'text':
                             _chart_text.set_title_text(chart, segments=_segments(value, dpi=self.dpi))
-                        elif key == 'fontsize': title['text']['font_size'] = float(value)*self.dpi/72
-                        elif key == 'font': title['text']['font'] = self._check_font(value)
-                        elif key == 'color': title['text']['color'] = _color(value)
-                        elif key == 'align': title['text']['align'] = str(value).title()
-                        elif key == 'visible': title['visible'] = bool(value)
-                        else: raise ValueError(f'unsupported bounded title property: {key}')
+                        elif key == 'fontsize':
+                            title['text']['font_size'] = float(value) * self.dpi / 72
+                        elif key == 'font':
+                            title['text']['font'] = self._check_font(value)
+                        elif key == 'color':
+                            title['text']['color'] = _color(value)
+                        elif key == 'align':
+                            title['text']['align'] = str(value).title()
+                        elif key == 'visible':
+                            title['visible'] = bool(value)
+                        else:
+                            raise ValueError(f'unsupported bounded title property: {key}')
                     chart['chart_title'] = title
                     return self.apply_settings(state)
                 patch = {}
@@ -830,10 +838,14 @@ class Figure(FigureMethods):
                 if target not in titles or (kind in ('radial', 'radar') and target != 'chart_title'):
                     raise ValueError('use the chart artist or configure_bounded/configure_radial for data properties')
                 for key, value in properties.items():
-                    if key == 'text': patch[titles[target]] = str(value)
-                    elif key == 'fontsize': patch['font_size'] = float(value)*self.dpi/72
-                    elif key == 'font': patch['font_family'] = self._check_font(value)
-                    else: raise ValueError(f'unsupported bounded title property: {key}')
+                    if key == 'text':
+                        patch[titles[target]] = str(value)
+                    elif key == 'fontsize':
+                        patch['font_size'] = float(value) * self.dpi / 72
+                    elif key == 'font':
+                        patch['font_family'] = self._check_font(value)
+                    else:
+                        raise ValueError(f'unsupported bounded title property: {key}')
                 return self.configure_radial(**patch) if kind == 'radial' else self.configure_bounded(kind, **patch)
             if _axes is None:
                 _axes = self._axes_for(_document.series_panel_id(state, target))
@@ -1090,7 +1102,9 @@ class Figure(FigureMethods):
                         config['layout_state'] = 'fixed'
                     for axis in ('bottom_x','top_x','left_y','right_y'):
                         config[axis]['out_margin'] += extra
-                    for panel in config.get('subplots',[]): padding(panel['config'])
+                    for panel in config.get('subplots', []):
+                        padding(panel['config'])
+
                 padding(state['config'])
             if any(
                 'RangeLinks' in spec['render_type']
@@ -1276,7 +1290,8 @@ class Figure(FigureMethods):
                     if isinstance(patch.get("style"), dict) and chart["slices"][index]["style"] is None:
                         chart["slices"][index]["style"] = copy.deepcopy(chart["style"])
                     def merge_node(node, changes):
-                        if 'value' in changes: raise ValueError('use apply_settings to change hierarchy data')
+                        if 'value' in changes:
+                            raise ValueError('use apply_settings to change hierarchy data')
                         changes = copy.deepcopy(changes)
                         children = changes.pop('children', None)
                         _merge(node, changes)
@@ -1285,7 +1300,9 @@ class Figure(FigureMethods):
                         if children is not None:
                             if len(children) != len(node.get('children',[])):
                                 raise ValueError('radial style replay requires the same hierarchy')
-                            for child, update in zip(node['children'],children): merge_node(child,update)
+                            for child, update in zip(node['children'], children):
+                                merge_node(child, update)
+
                     merge_node(chart["slices"][index], patch)
             return self.apply_settings(state)
 
@@ -1311,7 +1328,8 @@ class Figure(FigureMethods):
                 tag = next((tag for tag, name in families.items() if name == kind), None)
                 candidates = [(item, item['render_type'][tag]) for item in state['series']
                               if tag in item['render_type']]
-                if not candidates: raise ValueError('create the corresponding chart first')
+                if not candidates:
+                    raise ValueError('create the corresponding chart first')
                 if expected_categories is not None:
                     axis = 'left_y' if state['config'].get('bar_groups',{}).get('direction')=='Horizontal' else 'bottom_x'
                     if [c['id'] for c in state['config'][axis].get('categories',[])] != expected_categories:
@@ -1319,15 +1337,22 @@ class Figure(FigureMethods):
                 if expected_series is not None and [item['series_id'] for item,_ in candidates] != expected_series:
                     raise ValueError('style replay requires matching series IDs')
                 for item,body in candidates:
-                    if style is not None: _merge(body.setdefault('style',{}),style)
-                    if series and item['series_id'] in series: _merge(body,series[item['series_id']])
+                    if style is not None:
+                        _merge(body.setdefault('style', {}), style)
+                    if series and item['series_id'] in series:
+                        _merge(body, series[item['series_id']])
                 if 'value_range' in properties:
                     limits = properties.pop('value_range')
-                    if limits is None: raise ValueError('use fig.fit() to restore automatic bounds')
+                    if limits is None:
+                        raise ValueError('use fig.fit() to restore automatic bounds')
                     horizontal = state['config'].get('bar_groups',{}).get('direction')=='Horizontal'
                     for axis in (('bottom_x','top_x') if horizontal else ('left_y','right_y')):
                         state['config'][axis].update(min=float(limits[0]),max=float(limits[1]))
-                if properties: raise ValueError('use configure(config=...) for migrated chart properties: '+', '.join(properties))
+                if properties:
+                    raise ValueError(
+                        'use configure(config=...) for migrated chart properties: '
+                        + ', '.join(properties)
+                    )
                 return self.apply_settings(state)
             chart = state[kind]
             if expected_categories is not None and [c['id'] for c in chart['categories']] != expected_categories:
@@ -1488,7 +1513,8 @@ class Figure(FigureMethods):
             changed_layer = axes is not None and axes._activate_in(state)
             if kind:
                 state[kind]['decorations']['data_area'] = None
-                if kind in ('boxplot', 'radar'): state[kind]['value_range'] = None
+                if kind in ('boxplot', 'radar'):
+                    state[kind]['value_range'] = None
                 self.apply_settings(state)
                 return
             if changed_layer:
@@ -2005,7 +2031,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             fig._require_open()
             _chart_text.inherit_title(chart, self._config(fig.get_settings()))
             if fig._style_defaults is not None:
-                state=fig.get_settings();state['radial']=chart
+                state = fig.get_settings()
+                state['radial'] = chart
                 chart=_style_runtime.bounded(fig,state,'radial')['radial']
             fig._native.set_radial(json.dumps(chart, allow_nan=False))
         fig._changed()
@@ -2070,7 +2097,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 rich = copy.deepcopy(local["legend"]["content"])
                 rich["segments"] = _segments(label, dpi=fig.dpi)
                 spec["label"] = rich
-            if z_column is not None: spec["z_column"] = z_column
+            if z_column is not None:
+                spec["z_column"] = z_column
             spec, = _style_runtime.series_batch(fig, document, [spec], self.subplot_id)
             try:
                 for name, array in [(names[0], x), (names[1], y), *extra_columns]:
@@ -2287,13 +2315,16 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             raise ValueError('scatter requires equal nonempty x/y vectors')
         explicit_colors=None
         if c is not None:
-            if color is not None:raise ValueError('supply color or c, not both')
-            if isinstance(c,str):color,c=c,None
+            if color is not None:
+                raise ValueError('supply color or c, not both')
+            if isinstance(c, str):
+                color, c = c, None
             else:
                 colors=np.asarray(c)
                 if colors.dtype.kind in 'US' or (colors.ndim==2 and colors.shape[1] in (3,4)):
                     explicit_colors=[_color(v) for v in c]
-                    if len(explicit_colors) not in (1,x.size):raise ValueError('explicit colors must have one color or one per point')
+                    if len(explicit_colors) not in (1, x.size):
+                        raise ValueError('explicit colors must have one color or one per point')
                     color=tuple(explicit_colors[0][k] for k in 'rgba')
                     c=None
         alpha = alpha_value(alpha, "scatter")
@@ -2306,10 +2337,12 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         style = dict(point_color=_color(color if color is not None else _COLORS[self.figure._next_series % len(_COLORS)]),
                      point_shape=point_shape(marker, "scatter"), point_size=math.sqrt(float(s))*self.figure.dpi/144 if np.isscalar(s) else 4.)
         columns = []
-        if alpha is not None:style['point_color']['a']=float(alpha)
+        if alpha is not None:
+            style['point_color']['a'] = float(alpha)
         if explicit_colors is not None and len(explicit_colors)>1:
             if alpha is not None:
-                for value in explicit_colors:value['a']=float(alpha)
+                for value in explicit_colors:
+                    value['a'] = float(alpha)
             style['point_style_overrides']=[dict(index=i,point_color=value) for i,value in enumerate(explicit_colors)]
         if c is not None:
             values = _array(c)
@@ -2343,7 +2376,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 scale=size_scale.title())
         if z is not None:
             z=_array(z)
-            if z.size!=x.size:raise ValueError('z must match x/y')
+            if z.size != x.size:
+                raise ValueError('z must match x/y')
             columns.append((f'{sid}/z',z))
         return self._add(x, y, {'Scatter': dict(scatter=style)}, label, sid, extra_columns=columns, config=cfg,z_column=f'{sid}/z' if z is not None else None)
 
@@ -2451,7 +2485,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         properties = dict(properties)
         # Legacy Figgy aliases remain accepted; ordinary calls use Matplotlib names.
         for old, new in [('font','fontfamily'), ('align','multialignment')]:
-            if old in properties: properties[new] = properties.pop(old)
+            if old in properties:
+                properties[new] = properties.pop(old)
         offset = properties.pop('offset', None)
         handle = Text(self, role)
         with self.figure.batch_update():
@@ -2462,7 +2497,8 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
                 legacy = {'font' if k=='fontfamily' else k:v for k,v in properties.items()}
                 self.figure.update('axis_title_bottom' if role=='xlabel' else 'axis_title_left', _axes=self, text=text, **legacy)
             else:
-                if role in ('xlabel', 'ylabel') and text:properties.setdefault('visible', True)
+                if role in ('xlabel', 'ylabel') and text:
+                    properties.setdefault('visible', True)
                 handle.set(text=text, **properties)
             if offset is not None:
                 # Existing offset= uses pixels; the new Text.set_offset uses points.
@@ -2527,12 +2563,14 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         Use ``set_xlim_without_tick_auto`` or an SSOT config patch to keep
         existing tick and label settings.
         """
-        if auto:raise NotImplementedError('use fit() to recompute limits from resident data')
+        if auto:
+            raise NotImplementedError('use fit() to recompute limits from resident data')
         return self._limits('x',left,right,xmin,xmax)
 
     def set_ylim(self, bottom=None, top=None, *, emit=True, auto=False, ymin=None, ymax=None):
         """Set both Y bounds and derive ticks/labels, as ``set_xlim`` does."""
-        if auto:raise NotImplementedError('use fit() to recompute limits from resident data')
+        if auto:
+            raise NotImplementedError('use fit() to recompute limits from resident data')
         return self._limits('y',bottom,top,ymin,ymax)
 
     def _set_lim_keeping_ticks(self, dimension, low, high):
@@ -2603,17 +2641,23 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             raise ValueError('invalid grid axis or which')
         aliases={'lw':'linewidth','ls':'linestyle','c':'color'}
         kwargs={aliases.get(k,k):v for k,v in kwargs.items()}
-        if set(kwargs)-{'color','alpha','linewidth','linestyle'}:raise ValueError('unsupported grid properties')
+        if set(kwargs) - {'color', 'alpha', 'linewidth', 'linestyle'}:
+            raise ValueError('unsupported grid properties')
         self.figure._require_cartesian()
         with self.figure.batch_update():
-            state = self.figure.get_settings();grid=self._config(state)['grid']
+            state = self.figure.get_settings()
+            grid = self._config(state)['grid']
             for dim in ('x','y'):
                 for level in ('major','minor'):
-                    if axis not in (dim,'both') or which not in (level,'both'):continue
+                    if axis not in (dim, 'both') or which not in (level, 'both'):
+                        continue
                     key='show_'+level+'_'+dim
                     grid[key]=(True if kwargs else not grid[key]) if visible is None else bool(visible)
             self.figure.apply_settings(state)
-            if kwargs:self.tick_params(axis=axis,which=which,**{'grid_'+k:v for k,v in kwargs.items()})
+            if kwargs:
+                self.tick_params(
+                    axis=axis, which=which, **{'grid_' + k: v for k, v in kwargs.items()}
+                )
 
     def legend(self, visible=True, *, loc=None, fontsize=None, prop=None, labelcolor=None,
                borderpad=None, framealpha=None, facecolor=None, edgecolor=None, frameon=None):
@@ -2628,7 +2672,10 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if kind in ('categorical', 'boxplot', 'radar'):
             if loc is not None or any(v is not None for v in [prop,labelcolor,borderpad,framealpha,facecolor,edgecolor,frameon]):
                 raise ValueError('bounded legends support visibility only; loc is available on Cartesian charts')
-            if fontsize is not None:raise NotImplementedError('bounded legend fontsize is shared with other chart labels')
+            if fontsize is not None:
+                raise NotImplementedError(
+                    'bounded legend fontsize is shared with other chart labels'
+                )
             self.figure.configure_bounded(kind, legend=bool(visible))
             return Legend(self)
         self.figure._require_cartesian()
@@ -2646,30 +2693,41 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             json.dumps(colorbar["colormap"]) if colorbar else None))
         legend["visible"] = bool(visible)
         if prop is not None:
-            if not isinstance(prop,dict) or set(prop)-{'family','size'}:raise NotImplementedError('legend prop supports family and size')
-            if 'family' in prop:legend['content']['font']=self.figure._check_font(prop['family'])
-            if 'size' in prop:fontsize=prop['size']
+            if not isinstance(prop, dict) or set(prop) - {'family', 'size'}:
+                raise NotImplementedError('legend prop supports family and size')
+            if 'family' in prop:
+                legend['content']['font'] = self.figure._check_font(prop['family'])
+            if 'size' in prop:
+                fontsize = prop['size']
         if corner is not None:
             legend['corner'] = corner
         if fontsize is not None:
             size=float(fontsize)
-            if not math.isfinite(size) or size<=0:raise ValueError('fontsize must be positive and finite')
+            if not math.isfinite(size) or size <= 0:
+                raise ValueError('fontsize must be positive and finite')
             legend['content']['font_size']=size*self.figure.dpi/72
-        if facecolor is not None:legend['bg_color']=_color(facecolor)
-        if edgecolor is not None:legend['border_color']=_color(edgecolor)
-        if labelcolor is not None:legend['content']['color']=_color(labelcolor)
+        if facecolor is not None:
+            legend['bg_color'] = _color(facecolor)
+        if edgecolor is not None:
+            legend['border_color'] = _color(edgecolor)
+        if labelcolor is not None:
+            legend['content']['color'] = _color(labelcolor)
         if borderpad is not None:
             pad=float(borderpad)
-            if not math.isfinite(pad) or pad<0:raise ValueError('borderpad must be nonnegative and finite')
+            if not math.isfinite(pad) or pad < 0:
+                raise ValueError('borderpad must be nonnegative and finite')
             legend['padding']=pad*legend['content']['font_size']
         if framealpha is not None:
             alpha=float(framealpha)
-            if not math.isfinite(alpha) or not 0<=alpha<=1:raise ValueError('framealpha must be in 0..1')
+            if not math.isfinite(alpha) or not 0 <= alpha <= 1:
+                raise ValueError('framealpha must be in 0..1')
             legend['bg_color']['a']=legend['border_color']['a']=alpha
-        if frameon is False:legend['bg_color']['a']=legend['border_color']['a']=0.
+        if frameon is False:
+            legend['bg_color']['a'] = legend['border_color']['a'] = 0.0
         elif frameon is True and framealpha is None:
             for key in ['bg_color','border_color']:
-                if legend[key]['a']==0:legend[key]['a']=self.figure._default_config['legend'][key]['a']
+                if legend[key]['a'] == 0:
+                    legend[key]['a'] = self.figure._default_config['legend'][key]['a']
         self.figure.apply_settings(state)
         return Legend(self)
 

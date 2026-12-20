@@ -198,7 +198,8 @@ def _mark_used(fig, count=1):
 
 
 def containers(fig,state,panel_ids=(),overlays=(),initial=False):
-    if fig._style_defaults is None:return state
+    if fig._style_defaults is None:
+        return state
     for pid,oid in overlays:
         from ._document import overlay_config
         overlay = overlay_config(state, pid, oid)
@@ -215,19 +216,27 @@ def containers(fig,state,panel_ids=(),overlays=(),initial=False):
     # using a second set of layout defaults.
     token=fig._style_defaults
     if 'layout' in token.appearance:
-        appearance=copy.deepcopy(token.appearance);appearance.pop('layout')
+        appearance = copy.deepcopy(token.appearance)
+        appearance.pop('layout')
         token=styles.StyleToken(appearance)
     candidate=styles._resolve(fig,state,token)
     if initial:
         state['config']=candidate['config']
-        if 'background' in candidate:state['background']=candidate['background']
+        if 'background' in candidate:
+            state['background'] = candidate['background']
         return state
     for pid in panel_ids:
         from ._document import panel_config
-        original=panel_config(state,pid);original.clear();original.update(copy.deepcopy(panel_config(candidate,pid)))
+
+        original = panel_config(state, pid)
+        original.clear()
+        original.update(copy.deepcopy(panel_config(candidate, pid)))
     for pid,oid in overlays:
         from ._document import overlay_config
-        original=overlay_config(state,pid,oid);original.clear();original.update(copy.deepcopy(overlay_config(candidate,pid,oid)))
+
+        original = overlay_config(state, pid, oid)
+        original.clear()
+        original.update(copy.deepcopy(overlay_config(candidate, pid, oid)))
     return state
 
 
@@ -241,9 +250,12 @@ def layout_options(fig,state,grid,row_weights,column_weights,gap):
             value=next((v for v in (previous.get(key),defaults.get(key)) if v is not None and len(v)==count),[1]*count)
         result[key]=list(value)
     if gap is None:
-        if 'gap' in previous:gap=previous['gap']
-        elif 'gap' in defaults:gap=defaults['gap']*fig.dpi/72
-        else:gap=12
+        if 'gap' in previous:
+            gap = previous['gap']
+        elif 'gap' in defaults:
+            gap = defaults['gap'] * fig.dpi / 72
+        else:
+            gap = 12
     result['gap']=float(gap)
     return result
 
@@ -251,22 +263,27 @@ def layout_options(fig,state,grid,row_weights,column_weights,gap):
 def _restore_explicit(target,original,supplied):
     """Protect supplied leaves without restoring unrelated constructor defaults."""
     for key,value in supplied.items():
-        if key not in original:continue
+        if key not in original:
+            continue
         if isinstance(value,dict) and isinstance(original[key],dict) and isinstance(target.get(key),dict):
             _restore_explicit(target[key],original[key],value)
-        else:target[key]=copy.deepcopy(original[key])
+        else:
+            target[key] = copy.deepcopy(original[key])
 
 
 def _copy_path(target,original,path):
     a,b=target,original
     for key in path[:-1]:
-        if not isinstance(a,dict) or not isinstance(b,dict) or key not in a or key not in b:return
+        if not isinstance(a, dict) or not isinstance(b, dict) or key not in a or key not in b:
+            return
         a,b=a[key],b[key]
-    if isinstance(a,dict) and isinstance(b,dict) and path[-1] in b:a[path[-1]]=copy.deepcopy(b[path[-1]])
+    if isinstance(a, dict) and isinstance(b, dict) and path[-1] in b:
+        a[path[-1]] = copy.deepcopy(b[path[-1]])
 
 
 def _restore_series(body,original,call):
-    e=call['explicit'];name=call['name']
+    e = call['explicit']
+    name = call['name']
     fields={
         'color':[('color',),('line','line_color'),('scatter','point_color'),('bar','fill_color'),('style','color'),('err_style','error_bar_color'),('line','fill_color'),('contour','line','line_color')],
         'linewidth':[('line','line_width'),('bar','border_width'),('style','width_px'),('contour','line','line_width')],
@@ -299,7 +316,8 @@ def _restore_series(body,original,call):
                      ('err_style', 'error_bar_color')]:
             _copy_path(body, original, (*path, 'a'))
     for key in protected:
-        for path in fields.get(key,[]):_copy_path(body,original,path)
+        for path in fields.get(key, []):
+            _copy_path(body, original, path)
     if 'colors' in protected and 'color' in body:
         body['color'] = copy.deepcopy(original['color'])
     if 'style' in e and isinstance(e['style'],dict) and 'style' in body:
@@ -373,7 +391,8 @@ def series_batch(fig, document, specs, panel_id, *, shared_style=False):
         old = panel_config(fig.get_settings(), panel_id)
         if not old.get('colorbar'):
             bar=panel_config(candidate,panel_id)['colorbar']
-            if call['explicit'].get('cmap') is not None:bar['colormap']=copy.deepcopy(cfg['colorbar']['colormap'])
+            if call['explicit'].get('cmap') is not None:
+                bar['colormap'] = copy.deepcopy(cfg['colorbar']['colormap'])
             cfg['colorbar']=copy.deepcopy(bar)
         elif call['explicit'].get('cmap') is None:
             cfg['colorbar']['colormap']=copy.deepcopy(old['colorbar']['colormap'])
@@ -381,27 +400,42 @@ def series_batch(fig, document, specs, panel_id, *, shared_style=False):
 
 
 def bounded(fig,state,kind):
-    if fig._style_defaults is None:return state
-    call=_construction(fig);original=copy.deepcopy(state[kind]);e=call['explicit']
+    if fig._style_defaults is None:
+        return state
+    call = _construction(fig)
+    original = copy.deepcopy(state[kind])
+    e = call['explicit']
+
     def finalize(candidate):
         chart=candidate[kind]
         if call['key'] is not None:
             items=chart.get('series',chart.get('slices',[]))
-            if len(items)!=1:raise ValueError('style_key identifies one series; multi-series bounded charts require explicit colors')
+            if len(items) != 1:
+                raise ValueError(
+                    'style_key identifies one series; multi-series bounded charts require explicit colors'
+                )
             a=fig._style_defaults.appearance
-            if a.get('palette'):items[0]['color']=copy.deepcopy(a['palette'][call['index']%len(a['palette'])])
+            if a.get('palette'):
+                items[0]['color'] = copy.deepcopy(a['palette'][call['index'] % len(a['palette'])])
             role=a.get('roles',{}).get(call['key'],{})
             for part,key in [('line','line_color'),('scatter','point_color'),('bar','fill_color')]:
-                if key in role.get(part,{}):items[0]['color']=copy.deepcopy(role[part][key]);break
+                if key in role.get(part, {}):
+                    items[0]['color'] = copy.deepcopy(role[part][key])
+                    break
         # Public advanced chart properties and per-family style dictionaries
         # are explicit overrides, including values equal to old defaults.
         _restore_explicit(chart,original,{k:v for k,v in e.items() if k not in ('series','slices','categories')})
         if e.get('color') is not None or e.get('colors') is not None:
-            for item,before in zip(chart.get('series',chart.get('slices',[])),original.get('series',original.get('slices',[]))):item['color']=copy.deepcopy(before['color'])
+            for item, before in zip(
+                chart.get('series', chart.get('slices', [])),
+                original.get('series', original.get('slices', [])),
+            ):
+                item['color'] = copy.deepcopy(before['color'])
         if call['name'] in ('pie','donut'):
             for key in ('material','tilt','depth'):
                 field={'material':'material','tilt':'tilt_degrees','depth':'depth'}[key]
-                if key in e:chart['style'][field]=copy.deepcopy(original['style'][field])
+                if key in e:
+                    chart['style'][field] = copy.deepcopy(original['style'][field])
             _restore_explicit(chart['style'],original['style'],e)
     candidate=styles._resolve(fig,state,fig._style_defaults,finalize)
     state[kind]=candidate[kind]
@@ -414,24 +448,42 @@ def bounded(fig,state,kind):
 
 
 def annotation(fig,state,item):
-    if fig._style_defaults is None:return item
+    if fig._style_defaults is None:
+        return item
     from ._charts import family
-    kind=family(state);call=_construction(fig);original=copy.deepcopy(item)
+
+    kind = family(state)
+    call = _construction(fig)
+    original = copy.deepcopy(item)
+
     def finalize(candidate):
         owner=candidate[kind] if kind else candidate['config']
         body=next(v for v in owner['annotations']['items'] if v['id']==item['id'])['kind']
-        tag=next(iter(body));body=body[tag];before=original['kind'][tag];e=call['explicit']
+        tag = next(iter(body))
+        body = body[tag]
+        before = original['kind'][tag]
+        e = call['explicit']
         if call['name']=='annotate':
             for key in e:
-                if key in before:body[key]=copy.deepcopy(before[key])
+                if key in before:
+                    body[key] = copy.deepcopy(before[key])
         else:
-            if 'fontsize' in e and isinstance(body.get('text'),dict):body['text']['font_size']=before['text']['font_size']
+            if 'fontsize' in e and isinstance(body.get('text'), dict):
+                body['text']['font_size'] = before['text']['font_size']
             if e.get('color') is not None:
-                for path in [('text','color'),('style','color'),('style','line','color'),('fill',)]:_copy_path(body,before,path)
+                for path in [
+                    ('text', 'color'),
+                    ('style', 'color'),
+                    ('style', 'line', 'color'),
+                    ('fill',),
+                ]:
+                    _copy_path(body, before, path)
             if 'linewidth' in e:
-                for path in [('style','width'),('style','line','width')]:_copy_path(body,before,path)
+                for path in [('style', 'width'), ('style', 'line', 'width')]:
+                    _copy_path(body, before, path)
             for key in ('head_length','head_width'):
-                if key in e:_copy_path(body,before,('style',key))
+                if key in e:
+                    _copy_path(body, before, ('style', key))
             if e.get('linestyle') is not None or e.get('ls') is not None:
                 _copy_path(body, before, ('style', 'style'))
             if e.get('alpha') is not None:

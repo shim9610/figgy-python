@@ -19,7 +19,8 @@ def build(cache):
         session.start()
         for fid in list(session._figures):
             fig=session._figures[fid]
-            if fig.backend!='native':fig=session.restore(fid,backend='native')
+            if fig.backend != 'native':
+                fig = session.restore(fid, backend='native')
             png=fig.to_png()
             with session._store.locked():
                 state=session._store.read()
@@ -27,4 +28,5 @@ def build(cache):
                 session._store.write(state)
 
 
-if __name__=='__main__':build(sys.argv[1])
+if __name__ == '__main__':
+    build(sys.argv[1])
