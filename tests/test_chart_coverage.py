@@ -207,3 +207,44 @@ def test_matrix_fit_uses_rendered_grid_after_ssot_style_change(backend, family):
         fig.fit()
         c=fig.get_settings()['config']
         assert tuple(c[k][b] for k in ['bottom_x','left_y'] for b in ['min','max'])==pytest.approx((-4,8,-3,6))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_mixed_panels_fit_drawn_geometry_even_after_a_bar_is_added(backend):
+    with figgy.subplots(2, 3, figsize=(12, 8), backend=backend)[0] as fig:
+        gap, errors, field, arrows, fill, bars = fig.axes
+        gap.plot([0., 1., 2., 4.], [1., 2., np.nan, 30.])
+        errors.errorbar([0., 1.], [1., 2.], yerr=[6., 11.])
+        field.imshow(np.arange(4).reshape(2, 2), extent=(0, 2, 0, 3), interpolation="bilinear")
+        arrows.quiver([0., 1.], [0., 1.], [1., 1.], [2., 2.], scale=3, units="data", pivot="middle")
+        fill.fill_between([0., 1.], [2., 3.], -3.)
+        bars.bar(["a", "b"], [4., 8.])
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        fig.fit(padding=0)
+        for ax, expected in (
+            (gap, (0, 1, 1, 2)),
+            (errors, (0, 1, -9, 13)),
+            (field, (0.5, 1.5, 2.25, 0.75)),
+            (arrows, (-1.5, 2.5, -3, 4)),
+            (fill, (0, 1, -3, 3)),
+        ):
+            assert (*ax.get_xlim(), *ax.get_ylim()) == pytest.approx(expected)
+        assert bars.get_ylim() == pytest.approx((0, 8))
+        gap.set_ylim(-100, 100)
+        errors.set_ylim(-1, 1)
+        errors.fit(padding=0)
+        assert errors.get_ylim() == pytest.approx((-9, 13))
+        assert gap.get_ylim() == pytest.approx((-100, 100))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_range_slots_and_whiskers_union_in_one_layer(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.range_bars([0., 1.], [0., 0.1], [0.2, 0.4])
+        ax.errorbar([0., 1.], [1., 2.], yerr=[6., 11.])
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        ax.fit(padding=0)
+        assert (*ax.get_xlim(), *ax.get_ylim()) == pytest.approx((-0.4, 1.4, -9, 13))

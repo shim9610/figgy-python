@@ -776,23 +776,14 @@ impl NotebookFigure {
                     }
                     _ => return Err(invalid("unsupported category bar mode for domain fitting")),
                 }
-                [a, b] = if horizontal {
-                    [value, renderer::FitExtent::EMPTY]
-                } else {
-                    [renderer::FitExtent::EMPTY, value]
-                };
+                [a, b] = document_fit::oriented(groups.direction, AxisExtent::EMPTY, value);
             } else if s.render_type.box_plot().is_some() {
                 let value = if a.min != 0. || a.max != 0. { a } else { b };
                 let cfg = self.chart.config();
-                let horizontal = cfg
+                let direction = cfg
                     .bar_groups_of(cfg.layer_of_series(&s.series_id))
-                    .direction
-                    == renderer::CategoryBarDirection::Horizontal;
-                [a, b] = if horizontal {
-                    [value, renderer::FitExtent::EMPTY]
-                } else {
-                    [renderer::FitExtent::EMPTY, value]
-                };
+                    .direction;
+                [a, b] = document_fit::oriented(direction, AxisExtent::EMPTY, value);
             }
             // Use the renderer's fit-domain classification for every matrix
             // family, including SSOT shading changes after transfer release.
@@ -820,41 +811,15 @@ impl NotebookFigure {
                     b = field_extent(&s.y_column)?;
                 }
             }
-            if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
-                bar,
-                ..
-            }) = &s.render_type
-            {
-                let base = renderer::FitExtent {
-                    min: bar.baseline,
-                    max: bar.baseline,
-                    min_positive: (bar.baseline > 0.).then_some(bar.baseline),
-                };
-                if matches!(
-                    bar.orientation,
-                    renderer::data_config::BarOrientation::Vertical
-                ) {
-                    b.union(&base);
-                } else {
-                    a.union(&base);
-                }
-            }
-            if let renderer::DataRenderType::Feynman(diagram) = &s.render_type {
-                for [x, y] in diagram.positions().map_err(invalid)? {
-                    a.union(&renderer::FitExtent::point(x));
-                    b.union(&renderer::FitExtent::point(y));
-                }
-            }
-            b.union(&document_fit::energy_extent(s, &self.series));
             extents.push([a, b]);
         }
         let mut fitted = document_fit::fit(
             self.chart.config(),
             &self.series,
-            &extents,
+            extents,
             padding,
             active_only,
-        );
+        )?;
         self.fit_extra_axes(&mut fitted, padding, active_only);
         validate_config(&fitted)?;
         let mut state: Value = serde_json::from_str(&self.settings_json()?).map_err(runtime)?;

@@ -1720,7 +1720,7 @@ impl FigureAccess<'_> {
                 .cloned()
                 .collect();
             if !xy.is_empty() {
-                let bounds = self.drawn_fit_extents(Some(&xy))?;
+                let bounds = self.drawn_fit_extents(Some(&xy), false)?;
                 for (spec, range) in xy.into_iter().zip(bounds) {
                     if let Some(range) = range {
                         geometry.insert(spec.series_id, range[usize::from(axis == "y")]);
@@ -1839,6 +1839,7 @@ impl FigureAccess<'_> {
     fn drawn_fit_extents(
         &mut self,
         subset: Option<&[SeriesConfig]>,
+        active_only: bool,
     ) -> PyResult<Vec<Option<[renderer::FitExtent; 2]>>> {
         use renderer::FitExtent;
         let data = &mut *self.data;
@@ -1849,7 +1850,9 @@ impl FigureAccess<'_> {
         let mut started = None;
         let mut engine_ready = false;
         for (i, spec) in specs.iter().enumerate() {
-            if !data.needs_fit_reduction(spec) {
+            if !document_fit::in_scope(data.chart.config(), spec, active_only)
+                || !data.needs_fit_reduction(spec)
+            {
                 continue;
             }
             if let Some(bounds) = data
@@ -1904,43 +1907,6 @@ impl FigureAccess<'_> {
         }
         Ok(result)
     }
-    fn fitted_series_extents(&mut self) -> PyResult<Vec<[renderer::FitExtent; 2]>> {
-        let drawn = self.drawn_fit_extents(None)?;
-        let specs = &self.data.series;
-        let mut extents = Vec::with_capacity(specs.len());
-        for (spec, bounds) in specs.iter().zip(drawn) {
-            let mut bounds = match bounds {
-                Some(bounds) => bounds,
-                None => {
-                    let extent = |id| {
-                        Chart::slot_extent(
-                            self.renderer.pool(),
-                            &gpu::column_id(self.data.figure_id, id),
-                        )
-                        .map_err(runtime)
-                    };
-                    [extent(&spec.x_column)?, extent(&spec.y_column)?]
-                }
-            };
-            if let renderer::DataRenderType::Histogram(renderer::data_config::HistogramSeries {
-                bar,
-                ..
-            }) = &spec.render_type
-            {
-                let dimension = usize::from(matches!(
-                    bar.orientation,
-                    renderer::data_config::BarOrientation::Vertical
-                ));
-                bounds[dimension].union(&renderer::FitExtent {
-                    min: bar.baseline,
-                    max: bar.baseline,
-                    min_positive: (bar.baseline > 0.).then_some(bar.baseline),
-                });
-            }
-            extents.push(bounds);
-        }
-        Ok(extents)
-    }
     fn fit_domain(
         &mut self,
         py: Python<'_>,
@@ -1951,115 +1917,18 @@ impl FigureAccess<'_> {
         if !padding.is_finite() || padding < 0.0 {
             return Err(invalid("padding must be finite and non-negative"));
         }
-        if self.data.chart.config().view_3d().is_some()
-            || self.data.chart.config().ternary().is_some()
-            || self.data.chart.config().parallel().is_some()
-            || self.data.series.iter().any(|s| {
-                !matches!(
-                    s.render_type,
-                    renderer::DataRenderType::Xy(_)
-                        | renderer::DataRenderType::Field(_)
-                        | renderer::DataRenderType::Histogram(..)
-                        | renderer::DataRenderType::Vector(..)
-                )
+        let config = py.detach(|| self.native_fit_config(padding, active_only))?;
+        if fit_exits
+            && self.data.series.iter().any(|s| {
+                s.render_type.range_links().is_some() || s.render_type.category_bars().is_some()
             })
         {
-            let specs = gpu::series(self.data.figure_id, &self.data.series);
-            let mut chart = Chart::new(gpu::config(self.data.figure_id, self.data.chart.config()));
-            let config = chart.config().clone();
-            let mut layers = vec![renderer::LayerRef::Base];
-            layers.extend((0..config.overlays.len()).map(renderer::LayerRef::Overlay));
-            for (i, subplot) in config.subplots.iter().enumerate() {
-                layers.push(renderer::LayerRef::Subplot(i));
-                layers.extend(
-                    (0..subplot.config.overlays.len())
-                        .map(|o| renderer::LayerRef::SubplotOverlay(i, o)),
-                );
-            }
-            for layer in layers {
-                if !active_only || layer == config.active_layer() {
-                    chart
-                        .auto_fit_layer_union(self.renderer.pool(), layer, &specs, padding)
-                        .map_err(runtime)?;
-                    document_fit::include_energy_levels(&mut chart, layer, &specs, padding);
-                    let local = match layer {
-                        renderer::LayerRef::Subplot(i)
-                        | renderer::LayerRef::SubplotOverlay(i, _) => &config.subplots[i].config,
-                        _ => &config,
-                    };
-                    if local.view_3d().is_some()
-                        && specs.iter().any(|s| {
-                            matches!(s.render_type, renderer::DataRenderType::Vector(..)) && {
-                                let (x, y) = config.series_fit_roles(layer, &s.series_id);
-                                x || y
-                            }
-                        })
-                    {
-                        let (x, y) = py.detach(|| -> PyResult<_> {
-                            pollster::block_on(self.renderer.ensure_errorbar_extent_engine())
-                                .map_err(runtime)?;
-                            let mut x = renderer::FitExtent::EMPTY;
-                            let mut y = renderer::FitExtent::EMPTY;
-                            for s in &specs {
-                                let (fit_x, fit_y) = config.series_fit_roles(layer, &s.series_id);
-                                if !(fit_x || fit_y)
-                                    || s.is_dataless()
-                                    || s.render_type.range_links().is_some()
-                                {
-                                    continue;
-                                }
-                                let mut a = Chart::slot_extent(self.renderer.pool(), &s.x_column)
-                                    .map_err(runtime)?;
-                                let mut b = Chart::slot_extent(self.renderer.pool(), &s.y_column)
-                                    .map_err(runtime)?;
-                                if let Some(job) =
-                                    self.renderer.begin_series_fit_extent(s).map_err(runtime)?
-                                {
-                                    self.renderer.wait_idle().map_err(runtime)?;
-                                    if let Some(e) =
-                                        pollster::block_on(job.resolve()).map_err(runtime)?
-                                    {
-                                        a = renderer::FitExtent {
-                                            min: e.x.min,
-                                            max: e.x.max,
-                                            min_positive: e.x.min_positive,
-                                        };
-                                        b = renderer::FitExtent {
-                                            min: e.y.min,
-                                            max: e.y.max,
-                                            min_positive: e.y.min_positive,
-                                        };
-                                    }
-                                }
-                                if fit_x {
-                                    x.union(&a);
-                                }
-                                if fit_y {
-                                    y.union(&b);
-                                }
-                            }
-                            Ok((x, y))
-                        })?;
-                        chart.auto_fit_layer_extent(layer, &x, &y, padding);
-                    }
-                }
-            }
             let mut state = self.snapshot();
-            state.config = gpu::local_config(self.data.figure_id, chart.config());
-            if fit_exits {
-                self.fit_range_link_exits(&mut state, active_only)?;
-                self.fit_polar_label_layout(&mut state, active_only)?;
-            }
+            state.config = config;
+            self.fit_range_link_exits(&mut state, active_only)?;
+            self.fit_polar_label_layout(&mut state, active_only)?;
             return self.apply_settings_model(state);
         }
-        let extents = py.detach(|| self.fitted_series_extents())?;
-        let config = document_fit::fit(
-            self.data.chart.config(),
-            &self.data.series,
-            &extents,
-            padding,
-            active_only,
-        );
         self.commit_config(config)
     }
     fn set_range(&mut self, axis: &str, min: f64, max: f64) -> PyResult<()> {

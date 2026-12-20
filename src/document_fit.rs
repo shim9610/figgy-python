@@ -131,7 +131,7 @@ pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {
             .all(|spec| config.layer_of_series(&spec.series_id) == active)
 }
 
-pub(super) fn energy_extent(spec: &SeriesConfig, series: &[SeriesConfig]) -> FitExtent {
+fn energy_extent(spec: &SeriesConfig, series: &[SeriesConfig]) -> FitExtent {
     let Some(diagram) = spec.render_type.energy_levels() else {
         return FitExtent::EMPTY;
     };
@@ -202,46 +202,153 @@ fn drawable_extent(axis: &renderer::config::AxisOptions, extent: FitExtent) -> F
     }
 }
 
-pub(super) fn include_energy_levels(
-    chart: &mut Chart,
-    layer: renderer::LayerRef,
-    series: &[SeriesConfig],
-    padding: f64,
-) {
-    let config = chart.config();
-    let mut extent = FitExtent::EMPTY;
-    let mut has_other_data = false;
-    for spec in series {
-        if config.series_fit_roles(layer, &spec.series_id).1 {
-            extent.union(&energy_extent(spec, series));
-            has_other_data |= (!spec.is_dataless() && spec.render_type.range_links().is_none())
-                || spec.render_type.feynman().is_some();
+/// Only source lookup depends on the host. Keep measured XY extents even
+/// when other series in the same document use records or categorical axes.
+impl FigureAccess<'_> {
+    pub(super) fn native_fit_config(
+        &mut self,
+        padding: f64,
+        active_only: bool,
+    ) -> PyResult<Config> {
+        use renderer::DataRenderType as Kind;
+        let mut extents = self.drawn_fit_extents(None, active_only)?;
+        let config = self.data.chart.config();
+        let series = &self.data.series;
+        let id = self.data.figure_id;
+        let pool = self.renderer.pool();
+        let special_axes = config.view_3d().is_some()
+            || config.parallel().is_some()
+            || config
+                .subplots
+                .iter()
+                .any(|p| p.config.view_3d().is_some() || p.config.parallel().is_some())
+            || series.iter().any(|s| s.render_type.feynman().is_some());
+        let uses_groups = series.iter().any(|s| {
+            matches!(
+                s.render_type,
+                Kind::CategoryBars(_) | Kind::RangeBars(_) | Kind::BoxPlot(_)
+            )
+        });
+        let scoped = (special_axes || uses_groups)
+            .then(|| (gpu::config(id, config), gpu::series(id, series)));
+        let mut categories = std::collections::HashSet::new();
+        for (index, (s, entry)) in series.iter().zip(&mut extents).enumerate() {
+            if entry.is_some() || !in_scope(config, s, active_only) {
+                continue;
+            }
+            if s.is_dataless()
+                || s.render_type.range_links().is_some()
+                || s.render_type.parallel().is_some()
+            {
+                continue;
+            }
+            if let Some((cfg, specs)) = &scoped {
+                let item = &specs[index];
+                let layer = cfg.layer_of_series(&item.series_id);
+                let grouped = match &item.render_type {
+                    Kind::CategoryBars(_) => {
+                        if !categories.insert(layer) {
+                            continue;
+                        }
+                        let (value, dir) =
+                            renderer::category_bar_value_extent(pool, cfg, layer, specs)
+                                .map_err(runtime)?;
+                        Some((value, FitExtent::EMPTY, dir))
+                    }
+                    Kind::BoxPlot(_) => {
+                        let (value, dir) = renderer::box_plot_value_extent(
+                            pool,
+                            cfg,
+                            layer,
+                            std::slice::from_ref(item),
+                        )
+                        .map_err(runtime)?;
+                        Some((value, FitExtent::EMPTY, dir))
+                    }
+                    Kind::RangeBars(_) => {
+                        Some(renderer::range_bar_extents(pool, cfg, item).map_err(runtime)?)
+                    }
+                    _ => None,
+                };
+                if let Some((value, position, dir)) = grouped {
+                    *entry = Some(oriented(dir, position, value));
+                    continue;
+                }
+            }
+            let column =
+                |name| Chart::slot_extent(pool, &gpu::column_id(id, name)).map_err(runtime);
+            *entry = Some([column(&s.x_column)?, column(&s.y_column)?]);
         }
-    }
-    if !extent.min.is_finite() {
-        return;
-    }
-    let extent = drawable_extent(scaling_axes(config, layer).1, extent);
-    if !has_other_data {
-        chart.auto_fit_layer_extent(layer, &FitExtent::EMPTY, &extent, padding);
-        return;
-    }
-    // The native renderer already fit the ordinary sources. Union the two
-    // independently padded ranges so neither side receives padding twice.
-    let bounds = |config: &Config| {
-        let axis = scaling_axes(config, layer).1;
-        (axis.min, axis.max)
-    };
-    let mut candidate = Chart::as_given(config.clone());
-    candidate.auto_fit_layer_extent(layer, &FitExtent::EMPTY, &extent, padding);
-    let (a, b) = bounds(config);
-    let (c, d) = bounds(candidate.config());
-    if c < a || d > b {
-        let mut merged = FitExtent::point(a);
-        for value in [b, c, d] {
-            merged.union(&FitExtent::point(value));
+        let extents = extents
+            .into_iter()
+            .map(|entry| entry.unwrap_or([FitExtent::EMPTY; 2]))
+            .collect();
+        let result = fit(config, series, extents, padding, active_only)?;
+        if !special_axes {
+            return Ok(result);
         }
-        chart.auto_fit_layer_extent(layer, &FitExtent::EMPTY, &merged, 0.);
+        // The renderer owns 3-D heights, parallel axes and the text layout
+        // of Feynman diagrams. Limit those operations to their own layers.
+        let (_, specs) = scoped.unwrap();
+        let mut chart = Chart::as_given(gpu::config(id, &result));
+        for layer in layers(&result, active_only) {
+            chart
+                .auto_fit_view_3d_z(pool, layer, &specs, padding)
+                .map_err(runtime)?;
+            if specs.iter().any(|s| {
+                s.render_type.feynman().is_some()
+                    && chart.config().series_fit_roles(layer, &s.series_id) != (false, false)
+            }) {
+                chart
+                    .auto_fit_layer_union(pool, layer, &specs, padding)
+                    .map_err(runtime)?;
+            }
+            if matches!(
+                layer,
+                renderer::LayerRef::Base
+                    | renderer::LayerRef::Annotations
+                    | renderer::LayerRef::Subplot(_)
+            ) {
+                let local = match layer {
+                    renderer::LayerRef::Subplot(i) => &chart.config().subplots[i].config,
+                    _ => chart.config(),
+                };
+                if local.parallel().is_some() {
+                    let own: Vec<_> = specs
+                        .iter()
+                        .filter(|s| chart.config().series_fit_roles(layer, &s.series_id).1)
+                        .cloned()
+                        .collect();
+                    let mut panel = Chart::as_given(local.clone());
+                    panel
+                        .auto_fit_parallel_axes(pool, &own, padding)
+                        .map_err(runtime)?;
+                    if let renderer::LayerRef::Subplot(i) = layer {
+                        chart.config_mut().subplots[i].config = panel.config().clone();
+                    } else {
+                        chart = panel;
+                    }
+                }
+            }
+        }
+        Ok(gpu::local_config(id, chart.config()))
+    }
+}
+
+pub(super) fn in_scope(config: &Config, series: &SeriesConfig, active_only: bool) -> bool {
+    !active_only
+        || config.series_fit_roles(config.active_layer(), &series.series_id) != (false, false)
+}
+
+pub(super) fn oriented(
+    direction: renderer::CategoryBarDirection,
+    position: FitExtent,
+    value: FitExtent,
+) -> [FitExtent; 2] {
+    if direction == renderer::CategoryBarDirection::Horizontal {
+        [value, position]
+    } else {
+        [position, value]
     }
 }
 
@@ -263,42 +370,67 @@ pub(super) fn layers(config: &Config, active_only: bool) -> Vec<renderer::LayerR
 pub(super) fn fit(
     config: &Config,
     series: &[SeriesConfig],
-    extents: &[[FitExtent; 2]],
+    mut extents: Vec<[FitExtent; 2]>,
     padding: f64,
     active_only: bool,
-) -> Config {
+) -> PyResult<Config> {
+    use renderer::data_config::{BarOrientation, CategoryBarDirection, LineFill};
+    // Add baselines and diagram coordinates before applying offsets. Do
+    // this once per series, independent of how many layers share its axes.
+    for (s, [x, y]) in series.iter().zip(&mut extents) {
+        if !in_scope(config, s, active_only) {
+            continue;
+        }
+        match &s.render_type {
+            renderer::DataRenderType::Histogram(hist) => {
+                let axis = if hist.bar.orientation == BarOrientation::Vertical {
+                    y
+                } else {
+                    x
+                };
+                axis.union(&FitExtent::point(hist.bar.baseline));
+            }
+            renderer::DataRenderType::Feynman(diagram) => {
+                for [a, b] in diagram.positions().map_err(invalid)? {
+                    x.union(&FitExtent::point(a));
+                    y.union(&FitExtent::point(b));
+                }
+            }
+            renderer::DataRenderType::EnergyLevels(_) => y.union(&energy_extent(s, series)),
+            renderer::DataRenderType::Xy(xy) => {
+                if let Some(stem) = &xy.stem {
+                    let base = FitExtent::point(stem.baseline);
+                    if stem.direction == CategoryBarDirection::Horizontal {
+                        x.union(&base);
+                    } else {
+                        y.union(&base);
+                    }
+                }
+                if let Some(LineFill::ToBaseline(base)) =
+                    xy.line.as_ref().and_then(|line| line.fill.as_ref())
+                {
+                    y.union(&FitExtent::point(*base));
+                }
+            }
+            _ => {}
+        }
+    }
     let mut result = Chart::new(config.clone());
     for layer in layers(config, active_only) {
         let mut x = FitExtent::EMPTY;
         let mut y = FitExtent::EMPTY;
-        for (spec, extent) in series.iter().zip(extents) {
+        for (spec, extent) in series.iter().zip(&extents) {
             let (fit_x, fit_y) = config.series_fit_roles(layer, &spec.series_id);
+            if !fit_x && !fit_y {
+                continue;
+            }
             let (member_x, member_y) =
                 Chart::line_offset_fit_extents(config, &spec.series_id, extent[0], extent[1]);
-            if let renderer::DataRenderType::Xy(xy) = &spec.render_type
-                && let Some(stem) = &xy.stem
-            {
-                if stem.direction == renderer::data_config::CategoryBarDirection::Horizontal {
-                    if fit_x {
-                        x.union(&FitExtent::point(stem.baseline));
-                    }
-                } else if fit_y {
-                    y.union(&FitExtent::point(stem.baseline));
-                }
-            }
             if fit_x {
                 x.union(&member_x);
             }
             if fit_y {
                 y.union(&member_y);
-                if let renderer::DataRenderType::Xy(renderer::XySeries {
-                    line: Some(line), ..
-                }) = &spec.render_type
-                    && let Some(renderer::data_config::LineFill::ToBaseline(baseline)) =
-                        line.fill.as_ref()
-                {
-                    y.union(&FitExtent::point(*baseline));
-                }
             }
         }
         let (x_axis, y_axis) = scaling_axes(config, layer);
@@ -306,7 +438,7 @@ pub(super) fn fit(
         let y = drawable_extent(y_axis, y);
         result.auto_fit_layer_extent(layer, &x, &y, padding);
     }
-    result.config().clone()
+    Ok(result.config().clone())
 }
 
 pub(super) fn set_range(config: &Config, axis: &str, min: f64, max: f64) -> PyResult<Config> {
