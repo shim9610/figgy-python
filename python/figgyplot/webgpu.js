@@ -86,6 +86,15 @@ export function render({model,el}) {
   annotationWarning.setAttribute('data-annotation-warning','');
   annotationWarning.setAttribute('role','status');
   root.querySelector('.figgy-toolbar').after(annotationWarning);
+  // Keep the history action mounted when an edit acknowledgement replaces the fields.
+  const resetEdits=document.createElement('button');
+  resetEdits.type='button';
+  resetEdits.dataset.resetEdits='';
+  resetEdits.textContent='Reset edits';
+  resetEdits.title='Restore the document at the start of this edit history. Undo restores the current edits.';
+  resetEdits.hidden=true;
+  resetEdits.addEventListener('click',()=>replayEdit('reset_edits'));
+  fields.before(resetEdits);
   const controls=[...root.querySelectorAll('button,input,select,textarea')];
   controls.forEach(control=>control.disabled=true);
   const client=crypto.randomUUID();
@@ -237,7 +246,13 @@ export function render({model,el}) {
     event.preventDefault();event.stopPropagation();openReviewMenu([node],[event.clientX,event.clientY]);
   });
   model.on('change:review',reviewState);model.on('change:status',reviewState);model.on('msg:custom',reviewMessage);reviewState();
-  function historyControls(){for(const action of ['undo','redo']){const button=root.querySelector(`[data-${action}]`);button.disabled=historyBusy||!!inflight||!!pending||!editHistory[`can_${action}`];}root.querySelectorAll('[data-reset-edits]').forEach(button=>button.disabled=historyBusy||!!inflight||!!pending||!editHistory.can_reset);}
+  function historyControls(){
+    const busy=historyBusy||!!inflight||!!pending;
+    for(const action of ['undo','redo']){
+      root.querySelector(`[data-${action}]`).disabled=busy||!editHistory[`can_${action}`];
+    }
+    resetEdits.disabled=busy||!editHistory.can_reset;
+  }
   function requestReplay(action,args){
     historyBusy=true;historyControls();
     return new Promise(resolve=>{controlFinish=resolve;model.send({action,client,revision,...args});});
@@ -1072,12 +1087,11 @@ export function render({model,el}) {
   function catalogProperties(){
     if(sidebarPointer||fields.contains(document.activeElement)||fields.querySelector('[data-catalog]'))return;
     const target=inspectorTarget??selected??elementName('chart_title');
-    if(hasPanels()&&focusIndex()===null&&target!=='figure')return;
-    const object=inspectedObject(target);
+    const object=hasPanels()&&focusIndex()===null&&target!=='figure'?null:inspectedObject(target);
+    resetEdits.hidden=!object?.actions?.includes('reset_edits');
     if(!object)return;
     const primary=object.id.startsWith('series/')||object.id.startsWith('bounded/series/slice_')||object.id.startsWith('figure/')||target.split(':').at(-1).startsWith('colorbar'),covered=new Set([...fields.querySelectorAll('[data-property]')].map(v=>v.dataset.property));
     const container=document.createElement('div');container.dataset.catalog='';
-    for(const action of object.actions??[]){const button=document.createElement('button');button.textContent='Reset edits';button.dataset.resetEdits='';button.title='Restore the document at the start of this edit history. Undo restores the current edits.';button.disabled=historyBusy||!!inflight||!!pending||!editHistory.can_reset;button.addEventListener('click',()=>replayEdit(action));container.append(button);}
     const groups=new Map();
     for(const field of object.fields){
       const key=field.path.split('/').at(-1);

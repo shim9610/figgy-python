@@ -1884,6 +1884,75 @@ def test_bounded_value_range_wheel_and_fit_work_in_both_hosts(tmp_path, family):
 
 
 @pytest.mark.skipif(NEEDS_UI, reason="requires real native and Jupyter inputs")
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_narrow_toolbar_actions_remain_reachable(tmp_path, backend):
+    """Opening the inspector must leave the plot and toolbar usable."""
+    if backend == "native":
+        with figgy.Figure(backend=backend, figsize=(7, 4)) as fig:
+            fig.axes[0].plot([0, 1], [1, 2])
+            window = fig.show(block=False)
+            try:
+                inputs = Inputs(window)
+                state = inputs.info()
+                width = state["surface_size"][0]
+                assert width == pytest.approx(900 * state["scale_factor"], abs=1)
+                order = (
+                    "undo", "redo", "fit", "select_mode", "layout_mode", "draw",
+                    "visibility_menu", "draw_style_menu", "theme_menu", "auto_layout",
+                    "properties", "copy", "save",
+                )
+                right = 0
+                for name in order:
+                    x, _, w, _ = state["controls"][name]
+                    assert right <= x < x + w <= width, (name, state["controls"])
+                    right = x + w
+                before = fig.revision
+                inputs.click("properties")
+                assert inputs.info()["properties_open"]
+                assert fig.revision == before
+            finally:
+                window.close()
+                Inputs.pump()
+        return
+
+    source = """import figgyplot as fg
+fig, ax = fg.subplots(backend='webgpu', figsize=(7, 4))
+ax.plot([0, 1], [1, 2])
+display(fig.widget())"""
+    with notebook(tmp_path, source) as (page, _):
+        editor = page.locator(".figgy-webgpu")
+        # Narrow the output cell independently of the browser viewport.
+        editor.evaluate("el => el.style.width = '320px'")
+        toolbar = editor.locator(".figgy-toolbar")
+        menu = toolbar.locator(".figgy-menu")
+        for selector in ("button[data-style]", "button[data-visibility]"):
+            toolbar.locator(selector).click()
+            menu.wait_for(state="visible")
+            assert menu.evaluate("""el => {
+                const bar = el.parentElement.getBoundingClientRect();
+                const box = el.getBoundingClientRect();
+                return box.top >= bar.bottom && box.left >= bar.left && box.right <= bar.right;
+            }""")
+            toolbar.locator("strong").first.click()
+            menu.wait_for(state="hidden")
+        toolbar.locator("[data-properties]").click()
+        editor.locator(".figgy-properties").wait_for(state="visible")
+        for width in (320, 720, 280):
+            # A manually resized inspector keeps its inline width on the next resize.
+            assert editor.evaluate("""(el, width) => {
+                const inspector = el.querySelector('.figgy-properties');
+                if (width === 720) inspector.style.width = '640px';
+                el.style.width = width + 'px';
+                const stage = el.querySelector('canvas').getBoundingClientRect();
+                const panel = inspector.getBoundingClientRect();
+                return stage.width > 0 && stage.height > 0
+                    && panel.right <= el.getBoundingClientRect().right
+                    && (width === 720 ? stage.right <= panel.left : stage.bottom <= panel.top);
+            }""", width), width
+        assert not editor.locator(".figgy-error").inner_text()
+
+
+@pytest.mark.skipif(NEEDS_UI, reason="requires real native and Jupyter inputs")
 @pytest.mark.parametrize("family", ["cartesian", "radial"])
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_skipped_annotation_notice_follows_the_drawn_frame(tmp_path, family, backend):
@@ -2952,15 +3021,23 @@ def test_reset_button_restores_the_presented_chart_and_can_be_undone(tmp_path,ba
     with notebook(tmp_path/'reset-ui',source) as (page,execute):
         initial=page.evaluate(ROOT+'.snapshot()')['series'][0]['render_type']['Line']['line']['line_width']
         click_button(page, '[data-properties]');ObjectNavigator(page).choose('signal')
+        button = page.locator('[data-reset-edits]')
+        assert button.is_hidden()
         field=page.locator('[data-property=line_width]');field.fill('8');field.press('Tab');page.evaluate(ROOT+'.flush()')
         ObjectNavigator(page).choose('figure',node='figure/reset-ui')
-        button = page.locator('[data-reset-edits]')
-        assert button.evaluate('''button => {
+        # An edit acknowledgement rebuilds the form while a user can already
+        # be pointing at Reset. Reselecting the same figure forces that refresh.
+        original = button.element_handle()
+        ObjectNavigator(page).choose('figure',node='figure/reset-ui')
+        page.evaluate(ROOT+'.flush()')
+        assert original.evaluate('''button => {
+            if (!button.isConnected || button.disabled || button.hidden) return false;
             const panel = button.closest('.figgy-inspector-scroll').getBoundingClientRect();
             const bounds = button.getBoundingClientRect();
-            return bounds.top >= panel.top && bounds.bottom <= panel.bottom;
+            return bounds.height > 0 && bounds.top >= panel.top && bounds.bottom <= panel.bottom;
         }''')
         click_button(page, '[data-reset-edits]');page.evaluate(ROOT+'.flush()')
+        assert button.is_disabled()
         assert page.evaluate(ROOT+'.snapshot()')['series'][0]['render_type']['Line']['line']['line_width']==initial
         assert not json.loads(execute('print(json.dumps(fig.edit_history))'))['can_reset']
         click_button(page, '[data-undo]');page.evaluate(ROOT+'.flush()')

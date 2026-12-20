@@ -79,7 +79,7 @@ impl Editor {
         egui::Panel::top("radial_toolbar")
             .exact_size(58.)
             .show(root, |ui| {
-                ui.horizontal_centered(|ui| {
+                toolbar_row(ui, |ui| {
                     ui.label(RichText::new("Figgy").size(19.).strong());
                     self.history_controls(ui, c);
                     let props = toolbar_icon(

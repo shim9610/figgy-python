@@ -145,7 +145,7 @@ impl Editor {
     }
 
     pub(super) fn theme_layout_controls(&mut self, ui: &mut egui::Ui, c: &mut FigureAccess<'_>) {
-        ui.menu_button("Theme", |ui| {
+        let theme = ui.menu_button("Theme", |ui| {
             for name in renderer::theme::ThemeFamily::NAMES {
                 let response = ui.button(*name);
                 self.controls.insert(format!("theme_{name}"), response.rect);
@@ -164,6 +164,8 @@ impl Editor {
                 }
             }
         });
+        self.controls
+            .insert("theme_menu".into(), theme.response.rect);
         let response = ui.button("Auto layout");
         self.controls.insert("auto_layout".into(), response.rect);
         if response.clicked() {
@@ -472,7 +474,7 @@ impl Editor {
                     .inner_margin(egui::Margin::symmetric(18, 10)),
             )
             .show(root, |ui| {
-                ui.horizontal_centered(|ui| {
+                toolbar_row(ui, |ui| {
                     ui.label(
                         RichText::new("Figgy")
                             .size(19.)
@@ -1972,6 +1974,31 @@ enum Icon {
     Properties,
     Code,
     Save,
+}
+
+/// Leave room for the right-aligned actions at the minimum window width.
+/// Keyboard zoom can reduce the available points even further.
+fn toolbar_row(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
+    const MIN_ROW_WIDTH: f32 = 900. - 2. * 18.;
+    let width = ui.available_width();
+    let row = |ui: &mut egui::Ui| {
+        ui.horizontal_centered(|ui| {
+            if width < 1000. {
+                let spacing = ui.spacing_mut();
+                spacing.item_spacing.x = 6.;
+                spacing.button_padding.x = 8.;
+            }
+            buttons(ui);
+        });
+    };
+    if width < MIN_ROW_WIDTH {
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.set_width(MIN_ROW_WIDTH);
+            row(ui);
+        });
+    } else {
+        row(ui);
+    }
 }
 
 /// Resolution-independent toolbar glyphs, drawn on the same native surface.
