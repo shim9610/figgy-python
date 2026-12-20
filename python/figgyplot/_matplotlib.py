@@ -369,17 +369,22 @@ class ArtistLabel(Text):
 
     def _set_in_state(self, state, **properties):
         label = self._node(state)["text"]
-        color, size = label["color"], label["font_size"]
+        color, size, runs = label["color"], label["font_size"], label["segments"]
         super()._set_in_state(state, **properties)
         # A key has one base font and color. Its entries contribute only
         # their rich runs, so entry overrides belong on those runs as well.
-        # Keep inherited fields and per-character styling on a no-op replay.
-        if color != label["color"]:
-            for segment in label["segments"]:
-                segment["color"] = label["color"]
-        if not math.isclose(size, label["font_size"], rel_tol=1e-7):
-            for segment in label["segments"]:
-                segment["font_size"] = label["font_size"]
+        for key, changed in (
+            ("color", color != label["color"]),
+            ("font_size", not math.isclose(size, label["font_size"], rel_tol=1e-7)),
+        ):
+            if changed:
+                for segment in label["segments"]:
+                    segment[key] = label[key]
+            elif runs is not label["segments"] and runs and all(s.get(key) == label[key] for s in runs):
+                # A replacement inherits a uniform override. Explicit TextRun
+                # fields and characters inheriting the key defaults stay intact.
+                for segment in label["segments"]:
+                    segment.setdefault(key, label[key])
 
     def set_offset(self, *args):
         raise NotImplementedError("individual legend-entry offsets are not supported")

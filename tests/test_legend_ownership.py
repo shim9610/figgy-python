@@ -60,9 +60,14 @@ def test_label_edits_update_drawn_text_and_preserve_custom_keys(fig):
     char = next(s for s in content(ax) if s["text"] == "N")
     assert char["bold"] and char["color"]["r"] == 1
     assert char["font_size"] == pytest.approx(fig.dpi / 6)
+    entry.set_text(["Power", fg.TextRun("!", color="blue")])
+    word = next(s for s in content(ax) if s["text"] == "P")
+    mark = next(s for s in content(ax) if s["text"] == "!")
+    assert word["color"]["r"] == mark["color"]["b"] == 1
+    assert word["font_size"] == mark["font_size"] == char["font_size"]
     points.set_label(None)
     assert "Other" not in wording(ax)
-    assert [e.get_text() for e in legend.get_texts()] == ["New\nname"]
+    assert [e.get_text() for e in legend.get_texts()] == ["Power!"]
     line.set_label(None)
     assert not content(ax)
     line.set_label("Back")
