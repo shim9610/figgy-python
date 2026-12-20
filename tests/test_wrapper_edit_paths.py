@@ -550,12 +550,19 @@ def test_notebook_skips_unrelated_label_work_but_formats_mixed_panels(monkeypatc
             return original(*args)
 
         monkeypatch.setattr(_native, "format_value_labels_json", counted)
+        column = fig._native._label_column
+
+        def read_values(*args):
+            calls.append(args)
+            return column(*args)
+
+        monkeypatch.setattr(fig._native, "_label_column", read_values)
         field.imshow([[1, 2], [3, 4]])
         field.set_title("Signal")
         field.set_xlim(0.1, 0.9)
         assert not calls
         artist = categories.bar(["A", "B"], [8, 9])
-        assert calls
+        assert calls == [(artist.id + "/y", None)]
         cell = categories.chart.cell("category_0", artist.id)
         cell.set_label("Measured")
         field.set_title("Edited")

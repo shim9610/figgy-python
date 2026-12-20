@@ -307,8 +307,6 @@ def test_rejected_violin_does_not_change_fit_when_id_is_reused(backend):
 
 
 def test_failed_notebook_formatting_discards_only_uncommitted_bounds(monkeypatch):
-    from figgyplot import _native
-
     def reject(*args):
         raise ValueError("rejected label format")
 
@@ -317,7 +315,7 @@ def test_failed_notebook_formatting_discards_only_uncommitted_bounds(monkeypatch
         ax.errorbar([11, 12], [1, 2], yerr=5, id="keep")
         before = fig.get_settings(), fig._native.payload(seal=False)
         with monkeypatch.context() as patch:
-            patch.setattr(_native, "format_value_labels_json", reject)
+            patch.setattr(fig._native, "_label_column", reject)
             with pytest.raises(ValueError, match="rejected label format"):
                 ax.violinplot([200, 210, 220], id="retry")
         assert (fig.get_settings(), fig._native.payload(seal=False)) == before

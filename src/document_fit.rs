@@ -225,9 +225,12 @@ impl FigureAccess<'_> {
                         if !categories.insert(layer) {
                             continue;
                         }
-                        let (value, dir) =
+                        let (mut value, dir) =
                             renderer::category_bar_value_extent(pool, cfg, layer, specs)
                                 .map_err(runtime)?;
+                        self.data
+                            .category_stacks
+                            .refine(&mut value, config, layer, series);
                         Some((value, FitExtent::EMPTY, dir))
                     }
                     Kind::BoxPlot(_) => {

@@ -16,6 +16,54 @@ def body(fig):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("horizontal", [False, True])
+def test_stacked_fit_uses_drawn_signed_totals_after_orientation_change(backend, dtype, horizontal):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        values = np.array([[100, 1, -3, -10, np.nan], [1, 100, -12, 5, -9]], dtype=dtype)
+        draw = ax.barh if horizontal else ax.bar
+        draw(list("ABCDE"), values, mode="stacked")
+        values[:] = 500
+        if backend == "webgpu":
+            fig._native.acknowledged()
+            assert not fig._native.columns
+        uploads = fig.info.get("column_uploads", fig.info["columns"])
+        limits = ax.get_xlim if horizontal else ax.get_ylim
+        fig.fit(padding=0)
+        assert limits() == pytest.approx((-15, 101))
+        ax.chart.set_mode("grouped")
+        ax.fit(0)
+        assert limits() == pytest.approx((-12, 100))
+        ax.chart.set_mode("stacked")
+        ax.chart.set_orientation("vertical" if horizontal else "horizontal")
+        ax.fit(0)
+        assert (ax.get_ylim() if horizontal else ax.get_xlim()) == pytest.approx((-15, 101))
+        assert fig.info.get("column_uploads", fig.info["columns"]) == uploads
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_stack_extent_tracks_appended_and_realigned_columns(backend):
+    with fg.Figure(backend=backend, grid=[["a", "b"]]) as fig:
+        left, right = fig.axes
+        left.bar(["A", "B"], [[8, 1], [2, 7]], mode="grouped")
+        right.bar(["P", "Q"], [[100, 2], [4, 10]], mode="stacked")
+        left.bar(["C", "B"], [6, 8], mode="stacked")
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        fig.fit(padding=0)
+        assert left.get_ylim() == pytest.approx((0, 16))
+        assert right.get_ylim() == pytest.approx((0, 104))
+        left.chart.set_mode("percent_stacked")
+        left.fit(0)
+        assert left.get_ylim() == pytest.approx((0, 100))
+        left.chart.set_mode("stacked")
+        left.fit(0)
+        assert left.get_ylim() == pytest.approx((0, 16))
+        assert right.get_ylim() == pytest.approx((0, 104))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize("style", [{}, {"title": "Legacy properties"}])
 def test_percent_stacked_labels_show_category_shares(backend, style):
     with fg.Figure(backend=backend) as fig:

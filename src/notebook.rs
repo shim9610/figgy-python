@@ -125,6 +125,7 @@ pub struct NotebookFigure {
     revision: u64,
     history: edit_history::History,
     fit_extents: HashMap<String, [renderer::FitExtent; 2]>,
+    category_stacks: value_labels::CategoryStacks,
     paired_extents: HashMap<String, HashMap<String, PairedExtents>>,
     sources: identity::SeriesSources,
     vector_extents: HashMap<String, VectorExtents>,
@@ -158,6 +159,7 @@ impl NotebookFigure {
             revision: 0,
             history: Default::default(),
             fit_extents: HashMap::new(),
+            category_stacks: Default::default(),
             paired_extents: HashMap::new(),
             sources: Default::default(),
             vector_extents: HashMap::new(),
@@ -267,28 +269,7 @@ impl NotebookFigure {
         }
     }
     fn add_series(&mut self, json: &str) -> PyResult<()> {
-        let s: SeriesConfig = parse(json)?;
-        validate_columns(
-            std::slice::from_ref(&s),
-            &self.columns.keys().cloned().collect(),
-        )?;
-        validate_model_numbers(&s, "series")?;
-        if self.series.iter().any(|a| a.series_id == s.series_id) {
-            return Err(invalid("series IDs must be unique"));
-        }
-        if !s.is_dataless()
-            && s.render_type.range_links().is_none()
-            && (!self.columns.contains_key(&s.x_column) || !self.columns.contains_key(&s.y_column))
-        {
-            return Err(invalid("unregistered source columns"));
-        }
-        self.series.push(s);
-        if let Err(error) = validate_draw_style(self.chart.config(), &self.series).and_then(|()| {
-            identity::validate_range_rows(&self.series, |id| self.column_row_count(id))
-        }) {
-            self.series.pop();
-            return Err(error);
-        }
+        self.extend_series(vec![parse(json)?])?;
         self.revision += 1;
         self.history = Default::default();
         Ok(())
@@ -343,18 +324,19 @@ impl NotebookFigure {
         self.history = Default::default();
         Ok(())
     }
-    #[pyo3(signature=(json, config, formatted=None, identity=None, category_columns=None))]
+    #[pyo3(signature=(json, config, column=None, identity=None, category_columns=None))]
     fn add_series_batch(
         &mut self,
         json: &str,
         config: &str,
-        formatted: Option<&str>,
+        column: Option<&Bound<'_, PyAny>>,
         identity: Option<&str>,
         category_columns: Option<&str>,
     ) -> PyResult<()> {
         let previous_config = self.chart.config().clone();
         let previous_series = self.series.clone();
         let previous_identity = self.identity.clone();
+        let mut previous_stacks = None;
         let revision = self.revision;
         let history = self.history.clone();
         let result = (|| {
@@ -370,19 +352,18 @@ impl NotebookFigure {
                     self.columns.get(id).map(|col| col.len)
                 })?;
             }
-            for spec in parse::<Vec<SeriesConfig>>(json)? {
-                self.add_series(&serde_json::to_string(&spec).map_err(invalid)?)?;
-            }
-            if let Some(formatted) = formatted {
-                let all: Vec<SeriesConfig> = parse(formatted)?;
-                self.sources.validate(
-                    &all,
+            self.extend_series(parse(json)?)?;
+            if let Some(column) = column
+                && value_labels::needs_format(
+                    self.chart.config(),
                     &self.series,
-                    self.chart.config(),
-                    self.chart.config(),
-                )?;
-                validate_draw_style(self.chart.config(), &all)?;
-                self.series = all;
+                    &previous_config,
+                    &previous_series,
+                )
+            {
+                let stacks =
+                    value_labels::format_notebook(self.chart.config(), &mut self.series, column)?;
+                previous_stacks = Some(std::mem::replace(&mut self.category_stacks, stacks));
             }
             identity::validate_percent_stacks(self.chart.config(), &self.series, |id| {
                 self.column_extent(id).map(|v| v.min)
@@ -397,6 +378,9 @@ impl NotebookFigure {
             self.chart = Chart::new(previous_config);
             self.series = previous_series;
             self.identity = previous_identity;
+            if let Some(stacks) = previous_stacks {
+                self.category_stacks = stacks;
+            }
             self.revision = revision;
             self.history = history;
             return Err(error);
@@ -632,7 +616,8 @@ impl NotebookFigure {
         if !padding.is_finite() || padding < 0. {
             return Err(invalid("padding must be finite and non-negative"));
         }
-        let mut extents = Vec::new();
+        let mut extents = Vec::with_capacity(self.series.len());
+        let mut measured = std::collections::HashSet::new();
         for s in &self.series {
             let [mut a, mut b] = self.geometry_extent(s).unwrap_or_else(|| {
                 [
@@ -666,6 +651,10 @@ impl NotebookFigure {
                         );
                     }
                     CategoryBarMode::Stacked => {
+                        if !measured.insert(layer) {
+                            extents.push([AxisExtent::EMPTY; 2]);
+                            continue;
+                        }
                         for member in self.series.iter().filter(|v| {
                             v.render_type.category_bars().is_some()
                                 && cfg.layer_of_series(&v.series_id) == layer
@@ -688,6 +677,8 @@ impl NotebookFigure {
                                 };
                             }
                         }
+                        self.category_stacks
+                            .refine(&mut value, cfg, layer, &self.series);
                     }
                     _ => return Err(invalid("unsupported category bar mode for domain fitting")),
                 }
@@ -850,6 +841,35 @@ fn column_extents<T: Number>(a: &[T], allow_missing: bool) -> PyResult<NotebookC
 }
 
 impl NotebookFigure {
+    // Validate the complete batch once. Range links can refer to other
+    // series in the same batch, and no intermediate revision is observable.
+    fn extend_series(&mut self, additions: Vec<SeriesConfig>) -> PyResult<()> {
+        validate_columns(&additions, &self.columns.keys().cloned().collect())?;
+        let mut ids: std::collections::HashSet<_> =
+            self.series.iter().map(|s| &s.series_id).collect();
+        for s in &additions {
+            validate_model_numbers(s, "series")?;
+            if !ids.insert(&s.series_id) {
+                return Err(invalid("series IDs must be unique"));
+            }
+            if !s.is_dataless()
+                && s.render_type.range_links().is_none()
+                && (!self.columns.contains_key(&s.x_column)
+                    || !self.columns.contains_key(&s.y_column))
+            {
+                return Err(invalid("unregistered source columns"));
+            }
+        }
+        let start = self.series.len();
+        self.series.extend(additions);
+        let result = validate_draw_style(self.chart.config(), &self.series).and_then(|()| {
+            identity::validate_range_rows(&self.series, |id| self.column_row_count(id))
+        });
+        if result.is_err() {
+            self.series.truncate(start);
+        }
+        result
+    }
     fn snapshot(&self) -> Settings {
         self.snapshot_with_document(self.document.clone())
     }

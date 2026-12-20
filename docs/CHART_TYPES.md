@@ -220,7 +220,13 @@ accept a 2-D scalar array with optional 1-D x/y center coordinates.
 
 `bar` accepts one value per category or a series-by-category matrix. `None`
 is missing, zero is a real value. Modes are `grouped`, `stacked` and
-`percent_stacked`. Use `barh` for horizontal bars. `boxplot` reads one box per
+`percent_stacked`. Use `barh` for horizontal bars.
+Stacked bars fit the largest positive and negative totals per category.
+For example, `[[100, 1], [1, 100]]` reaches 101 in both categories.
+After `ax.chart.set_mode("stacked")`, call `ax.fit(padding=0)` to match
+the axis to the new totals. This also works after notebook data transfer.
+
+`boxplot` reads one box per
 array and uses NumPy linear quartiles. It computes sample whiskers within
 `whis * IQR` (default 1.5) and includes every outlier. `bxp` uses supplied
 statistics.

@@ -223,18 +223,6 @@ class NotebookData:
         specs = json.loads(spec_json)
         config = json.loads(config_json)
 
-        previous = self.model.settings_json()
-        candidate = json.loads(previous)
-        all_specs = candidate["series"] + specs
-        if category_columns is not None:
-            bindings = json.loads(category_columns)
-            for spec in all_specs:
-                if spec["series_id"] in bindings:
-                    spec["x_column"], spec["y_column"] = bindings[spec["series_id"]]
-                    labels = spec["render_type"]["CategoryBars"]["labels"]
-                    if labels.get("offsets"):
-                        rows = self.model.column_row_count(spec["x_column"])
-                        labels["offsets"].extend([[0, 0]] * (rows - len(labels["offsets"])))
         for spec in specs:
             self.cache_series_extents(json.dumps(spec))
             kind, style = next(iter(spec["render_type"].items()))
@@ -288,18 +276,14 @@ class NotebookData:
                 continue
             pair = (position, value) if direction == "Vertical" else (value, position)
             self.model.cache_fit_extent(spec["series_id"], *pair)
-        if _uses_value_labels(all_specs):
-            from ._native import format_value_labels_json
-            candidate.update(config=config, series=all_specs)
-            formatted = format_value_labels_json(
-                json.dumps(candidate, allow_nan=False), self._label_column, previous
-            )
-            all_specs = json.loads(formatted)["series"]
+        # Rebind, format and measure stacks on the same staged series in
+        # Rust. The callback only lends the existing binary snapshots.
         result = self.model.add_series_batch(
-            spec_json, config_json, json.dumps(all_specs, allow_nan=False),
+            spec_json, config_json, self._label_column,
             identity, category_columns,
         )
-        self._cache_range_endpoints(all_specs)
+        if any("RangeLinks" in s["render_type"] or "RangeBars" in s["render_type"] for s in specs):
+            self._cache_range_endpoints(json.loads(self.model.settings_json())["series"])
         return result
 
     def remove_column(self, id):

@@ -3433,6 +3433,28 @@ display(fig.widget())
 
 
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter WebGPU')
+def test_jupyter_stacked_fit_uses_signed_category_totals_after_transfer(tmp_path):
+    source = """import figgyplot as fg
+fig, ax = fg.subplots(backend='webgpu')
+ax.bar(["A", "B", "C", "D"], [[100, 1, -3, -10], [1, 100, -12, 5]], mode='stacked')
+ax.set_ylim(-50, 250)
+display(fig.widget())
+"""
+    with notebook(tmp_path, source) as (page, execute):
+        execute("await fig.sync(); assert fig.info['transfer_snapshot_bytes'] == 0")
+        uploads = page.evaluate(ROOT + '.stats.column_uploads')
+        click_button(page, '[data-fit]')
+        limits = 'await fig.sync(); print(list(ax.get_ylim()))'
+        expected = pytest.approx([-20.8, 106.8])
+        assert json.loads(execute(limits)) == expected
+        execute('fig.undo(); await fig.sync(); assert ax.get_ylim() == (-50, 250)')
+        assert json.loads(execute('ax.fit(); ' + limits)) == expected
+        assert page.evaluate(ROOT + '.snapshot().config.left_y.max') == pytest.approx(106.8)
+        assert page.evaluate(ROOT + '.stats.column_uploads') == uploads
+        assert not page.locator('.figgy-error').inner_text()
+
+
+@pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter WebGPU')
 @pytest.mark.parametrize('multiple_panels', [False, True])
 def test_jupyter_toolbar_fits_single_point_and_preserves_fill_theme(tmp_path, multiple_panels):
     layout = "grid=[['point', 'band']]" if multiple_panels else ''

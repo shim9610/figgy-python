@@ -327,6 +327,7 @@ struct FigureCore {
     columns: HashMap<String, ColumnMetadata>,
     sources: identity::SeriesSources,
     drawn_bounds: HashMap<String, document_fit::DrawnBounds>,
+    category_stacks: value_labels::CategoryStacks,
     single_precision: HashMap<String, Vec<String>>,
     revision: u64,
     history: edit_history::History,
@@ -1348,6 +1349,7 @@ impl FigureCore {
                 columns: HashMap::new(),
                 sources: Default::default(),
                 drawn_bounds: HashMap::new(),
+                category_stacks: Default::default(),
                 single_precision: HashMap::new(),
                 revision: 0,
                 history: Default::default(),
@@ -1530,6 +1532,7 @@ impl FigureAccess<'_> {
         let previous = self.snapshot();
         let revision = self.data.revision;
         let history = self.data.history.clone();
+        let mut previous_stacks = None;
         let result = (|| {
             let mut series = self.data.series.clone();
             if let Some(bindings) = category_columns {
@@ -1547,7 +1550,7 @@ impl FigureAccess<'_> {
             if let Some(metadata) = &metadata {
                 identity::validate_identity(Some(metadata), &config, 2)?;
             }
-            self.format_value_labels(&config, &mut series)?;
+            let stacks = self.format_value_labels(&config, &mut series)?;
             validate_draw_style(&config, &series)?;
             let chart = Chart::new(config);
             self.renderer
@@ -1562,6 +1565,9 @@ impl FigureAccess<'_> {
             self.data.chart = chart;
             self.refresh_addresses();
             self.data.series = series;
+            if let Some(stacks) = stacks {
+                previous_stacks = Some(std::mem::replace(&mut self.data.category_stacks, stacks));
+            }
             if let Some(metadata) = metadata {
                 self.data.identity = Some(metadata);
             }
@@ -1583,6 +1589,9 @@ impl FigureAccess<'_> {
                 .map_err(runtime)?;
             self.data.chart = Chart::as_given(previous.config);
             self.data.series = previous.series;
+            if let Some(stacks) = previous_stacks {
+                self.data.category_stacks = stacks;
+            }
             self.data.identity = previous.identity;
             self.data.revision = revision;
             self.data.history = history;
@@ -1627,7 +1636,7 @@ impl FigureAccess<'_> {
         identity::validate_percent_stacks(&next.config, &next.series, |id| {
             self.data.columns.get(id).map(|v| v.min)
         })?;
-        self.format_value_labels(&next.config, &mut next.series)?;
+        let stacks = self.format_value_labels(&next.config, &mut next.series)?;
         validate_draw_style(&next.config, &next.series)?;
         let document = next.document()?;
         if document.as_ref().map(|d| d.family())
@@ -1710,6 +1719,9 @@ impl FigureAccess<'_> {
         self.data.chart = chart;
         self.refresh_addresses();
         self.data.series = next.series;
+        if let Some(stacks) = stacks {
+            self.data.category_stacks = stacks;
+        }
         self.data.background = next.background;
         self.data.identity = next.identity;
         if let Some(chart) = document {

@@ -1422,7 +1422,8 @@ export function render({model,el}) {
         const body=Object.values(s.render_type)[0];
         return body.line||body.scatter;
       });
-    if(!kind&&(cartesianXY||config.subplots?.length||config.overlays?.length||local.series.some(s=>s.render_type.Vector||s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
+    const stacked = config.bar_groups?.mode === 'Stacked' && local.series.some(s=>s.render_type.CategoryBars);
+    if(!kind&&(cartesianXY||stacked||config.subplots?.length||config.overlays?.length||local.series.some(s=>s.render_type.Vector||s.render_type.RangeLinks||s.render_type.EnergyLevels||Object.values(s.render_type)[0].line?.fill))){
       replayEdit('fit');return;
     }
     enqueue(async()=>{if(kind){const s=snapshot();s[kind].decorations.data_area=null;if(kind==='boxplot'||kind==='radar')s[kind].value_range=null;install(s);}
