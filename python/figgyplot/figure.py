@@ -721,6 +721,8 @@ class Figure(FigureMethods):
                 _document.validate(settings)
                 if self._style_batch is None:
                     _document.track_identities(previous, settings)
+                else:
+                    _document.sync_staged_links(previous["config"], settings["config"])
             if self._style_batch is not None:
                 self._style_batch = settings
                 return self

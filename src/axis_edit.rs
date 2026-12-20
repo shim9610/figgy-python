@@ -190,6 +190,17 @@ fn sync_linked_axis_edit(before: &Value, after: &mut Value, source: &str) {
     }
 }
 
+/// Resolve each staged edit against the preceding staged state. At final
+/// commit the renderer gives root edits priority, so deferring synchronization
+/// would lose a later member edit when both were made in the same batch.
+#[pyfunction]
+pub(crate) fn _sync_subplot_links_json(previous: &str, config: &str) -> PyResult<String> {
+    let previous: Config = parse(previous)?;
+    let mut config: Config = parse(config)?;
+    config.sync_subplot_links(Some(&previous));
+    serde_json::to_string(&config).map_err(invalid)
+}
+
 #[pyfunction]
 pub(crate) fn tick_mode_json(
     settings: &str,

@@ -560,3 +560,44 @@ def test_notebook_skips_unrelated_label_work_but_formats_mixed_panels(monkeypatc
         cell.set_label("Measured")
         field.set_title("Edited")
         assert cell.get_label() == "Measured"
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_batch_resolves_each_shared_axis_edit_before_the_next(backend):
+    fig, (root, member) = fg.subplots(1, 2, backend=backend, sharex=True)
+    with fig:
+        before, revision = fig.get_settings(), fig.revision
+        with fig.batch_update():
+            root.set_xlim(1, 8)
+            member.invert_xaxis()
+            assert root.get_xlim() == member.get_xlim() == (8, 1)
+            root.set_xlim(right=2)
+            assert root.get_xlim() == member.get_xlim() == (8, 2)
+            with pytest.raises(RuntimeError, match="rollback"):
+                with fig.batch_update():
+                    member.invert_xaxis()
+                    assert root.get_xlim() == member.get_xlim() == (2, 8)
+                    raise RuntimeError("rollback")
+            assert root.get_xlim() == member.get_xlim() == (8, 2)
+            member.set_xlim_without_tick_auto(3, 7)
+            assert root.get_xlim() == member.get_xlim() == (7, 3)
+            member.set_xscale("log")
+            assert root.get_xscale() == member.get_xscale() == "log"
+            assert fig.revision == revision
+        assert fig.revision == revision + 1
+        assert root.get_xlim() == member.get_xlim() == (7, 3)
+        assert root.get_xscale() == member.get_xscale() == "log"
+        fig.undo()
+        assert fig.get_settings() == before
+
+
+def test_unrelated_batched_styles_do_not_serialize_shared_axes(monkeypatch):
+    fig, (left, right) = fg.subplots(1, 2, backend="webgpu", sharex=True)
+    with fig:
+        def unexpected(*args):
+            pytest.fail("unrelated edits do not need a subplot link pass")
+
+        monkeypatch.setattr(_native, "_sync_subplot_links_json", unexpected)
+        with fig.batch_update():
+            left.set_title("Left")
+            right.set_title("Right")

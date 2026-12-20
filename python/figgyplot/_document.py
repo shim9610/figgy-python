@@ -193,6 +193,25 @@ def object_ids(state):
     return result
 
 
+def sync_staged_links(before, after):
+    """Keep sequential edits to shared axes visible within a style batch."""
+    current = after.get("subplots", [])
+    if not any(p.get("link_x") is not None or p.get("link_y") is not None for p in current):
+        return
+
+    def coordinates(config):
+        yield config["bottom_x"], config["left_y"]
+        for panel in config.get("subplots", []):
+            yield panel.get("link_x"), panel.get("link_y")
+            yield panel["config"]["bottom_x"], panel["config"]["left_y"]
+
+    if list(coordinates(before)) != list(coordinates(after)):
+        from ._native import _sync_subplot_links_json
+        after.update(json.loads(_sync_subplot_links_json(
+            json.dumps(before, allow_nan=False), json.dumps(after, allow_nan=False)
+        )))
+
+
 def tick_owners(meta, owner, key):
     """Connected group members in linear membership work, including cycles."""
     dimension = {'bottom_x': 'x', 'left_y': 'y'}.get(key)

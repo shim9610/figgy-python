@@ -2644,6 +2644,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(axis_edit::axis_address_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::complete_axis_edit_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::scale_axes_json, m)?)?;
+    m.add_function(wrap_pyfunction!(axis_edit::_sync_subplot_links_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::tick_mode_json, m)?)?;
     m.add(
         "_LINE_STYLES",
