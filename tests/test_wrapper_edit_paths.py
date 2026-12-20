@@ -506,3 +506,57 @@ def test_shared_member_limits_carry_direction_with_the_new_range(backend):
         member.set_ylim(4, 5)
         assert above.get_xlim() == member.get_xlim() == (3, 7)
         assert left.get_ylim() == member.get_ylim() == (4, 5)
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_only_topology_edits_need_an_extra_read_to_refresh_axes(backend, monkeypatch):
+    with fg.Figure(backend=backend) as fig:
+        main = fig.axes[0]
+        main.imshow([[1, 2], [3, 4]])
+        engine = fig._native
+        reads = []
+
+        class CountSnapshots:
+            def __getattr__(self, name):
+                return getattr(engine, name)
+
+            def settings_json(self):
+                reads.append(None)
+                return engine.settings_json()
+
+        change = fig.get_settings()
+        change["config"]["bottom_x"]["inverted"] = True
+        with monkeypatch.context() as patch:
+            patch.setattr(fig, "_native", CountSnapshots())
+            fig.apply_settings(change)
+            assert len(reads) == 1  # Previous state for validation and rollback.
+            assert fig.axes == [main]
+            twin = main.twinx(id="second")
+            assert fig.axes == [main, twin]
+            fig.undo()
+            assert fig.axes == [main]
+            fig.redo()
+            assert fig.axes == [main, twin]
+
+
+def test_notebook_skips_unrelated_label_work_but_formats_mixed_panels(monkeypatch):
+    with fg.Figure(backend="webgpu", grid=[["field", "categories"]]) as fig:
+        field, categories = fig.axes
+        original = _native.format_value_labels_json
+        calls = []
+
+        def counted(*args):
+            calls.append(None)
+            return original(*args)
+
+        monkeypatch.setattr(_native, "format_value_labels_json", counted)
+        field.imshow([[1, 2], [3, 4]])
+        field.set_title("Signal")
+        field.set_xlim(0.1, 0.9)
+        assert not calls
+        artist = categories.bar(["A", "B"], [8, 9])
+        assert calls
+        cell = categories.chart.cell("category_0", artist.id)
+        cell.set_label("Measured")
+        field.set_title("Edited")
+        assert cell.get_label() == "Measured"

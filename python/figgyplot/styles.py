@@ -13,12 +13,9 @@ from pathlib import Path
 import warnings
 
 from . import _document
+from ._document import COORDINATE_FAMILIES, family
 from ._native import _LINE_STYLES
 from ._markers import _SHAPES
-
-def family(settings):
-    # Keep the token compiler independent of the constructor/decorator module.
-    return next((k for k in ('radial','categorical','boxplot','radar') if settings.get(k) is not None),None)
 
 
 class StyleWarning(UserWarning):
@@ -73,7 +70,6 @@ BOUNDED_STYLE = {
     'radar': dict(grid_shape=True, spoke_color=RGBA, ring_color=RGBA, line_width_px=True,
         fill_opacity=True, marker=True, marker_size_px=True, emphasis_brightness=True),
 }
-COORDINATE_FAMILIES = dict(CategoryBars='categorical', BoxPlot='boxplot', Radar='radar')
 
 
 def _render_schema(tag):

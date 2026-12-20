@@ -3,13 +3,10 @@ import json
 import math
 import numpy as np
 from . import _style_runtime, _chart_text
+from ._document import family as family
 from ._validation import alpha_value, finite_range
 from ._lines import stroke_pattern
 from ._markers import point_shape
-
-
-def family(settings):
-    return next((k for k in ('radial', 'categorical', 'boxplot', 'radar') if settings.get(k) is not None), None)
 
 
 class BoundedArtist:

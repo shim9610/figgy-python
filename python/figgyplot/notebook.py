@@ -3,6 +3,7 @@
 import json
 import numpy as np
 from ._native import NotebookFigure
+from ._document import COORDINATE_FAMILIES
 from ._validation import composite_tokens, finite_range
 
 
@@ -35,6 +36,10 @@ def _combined_extent(extents):
 def _snapshot(array):
     little = np.asarray(array, dtype=array.dtype.newbyteorder("<"))
     return str(array.dtype), little.tobytes(order="C")
+
+
+def _uses_value_labels(series):
+    return any(next(iter(spec["render_type"])) in COORDINATE_FAMILIES for spec in series)
 
 
 class NotebookData:
@@ -72,8 +77,10 @@ class NotebookData:
         self._cache_range_endpoints(json.loads(value)["series"])
         return self.model.migrate_range_links_json(value)
 
-    def apply_settings(self, value):
-        if self.columns:
+    def apply_settings(self, value, *, series=None):
+        # The formatter reads the previous document and parses both snapshots.
+        # Raw JSON callers lack the validated series list, so retain their check.
+        if self.columns and (series is None or _uses_value_labels(series)):
             from ._native import format_value_labels_json
             value = format_value_labels_json(value, self._label_column, self.model.settings_json())
         return self.model.apply_settings(value)
@@ -281,11 +288,15 @@ class NotebookData:
                 continue
             pair = (position, value) if direction == "Vertical" else (value, position)
             self.model.cache_fit_extent(spec["series_id"], *pair)
-        from ._native import format_value_labels_json
-        candidate.update(config=config, series=all_specs)
-        formatted = json.loads(format_value_labels_json(json.dumps(candidate, allow_nan=False), self._label_column, previous))
+        if _uses_value_labels(all_specs):
+            from ._native import format_value_labels_json
+            candidate.update(config=config, series=all_specs)
+            formatted = format_value_labels_json(
+                json.dumps(candidate, allow_nan=False), self._label_column, previous
+            )
+            all_specs = json.loads(formatted)["series"]
         result = self.model.add_series_batch(
-            spec_json, config_json, json.dumps(formatted['series'], allow_nan=False),
+            spec_json, config_json, json.dumps(all_specs, allow_nan=False),
             identity, category_columns,
         )
         self._cache_range_endpoints(all_specs)

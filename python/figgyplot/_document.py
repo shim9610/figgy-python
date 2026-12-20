@@ -8,6 +8,15 @@ from numbers import Integral
 import uuid
 
 
+COORDINATE_FAMILIES = {"CategoryBars": "categorical", "BoxPlot": "boxplot", "Radar": "radar"}
+_BOUNDED_FAMILIES = ("radial", *COORDINATE_FAMILIES.values())
+
+
+def family(settings):
+    """Standalone chart documents, including the pre-0.19 inline families."""
+    return next((key for key in _BOUNDED_FAMILIES if settings.get(key) is not None), None)
+
+
 @contextmanager
 def reading_settings():
     """Normalize structural errors while unpacking user-supplied settings."""
@@ -178,8 +187,8 @@ def object_ids(state):
     for panel in state.get('identity', {}).get('panels', []):
         result.add('panel/'+panel['id'])
         result.update('overlay/'+value for value in panel['overlays'])
-    family = next((k for k in ('radial', 'categorical', 'boxplot', 'radar') if state.get(k)), None)
-    owner = state[family] if family else state['config']
+    kind = family(state)
+    owner = state[kind] if kind else state['config']
     result.update('annotation/'+item['id'] for item in owner.get('annotations', {}).get('items', []))
     return result
 
@@ -284,7 +293,7 @@ def validate_features(state):
                 or not isinstance(next(iter(render_type.values())), dict)):
             raise ValueError(f"series {sid!r} requires one render_type with a settings mapping")
         series[sid] = spec
-    bounded = [k for k in ('radial', 'categorical', 'boxplot', 'radar') if state.get(k) is not None]
+    bounded = [k for k in _BOUNDED_FAMILIES if state.get(k) is not None]
     if bounded and (config.get('subplots') or config.get('overlays') or config.get('polar') or series):
         raise ValueError('bounded chart families require a separate single-panel document')
     allowed_polar={'Line','Scatter','ScatterLine','Heatmap','Contour','HeatmapContour','CategoryBars','Radar'}

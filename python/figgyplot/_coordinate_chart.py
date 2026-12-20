@@ -4,25 +4,24 @@ import copy
 import json
 
 from ._appearance import edit_style, style_values
+from ._document import COORDINATE_FAMILIES
 from ._validation import group_gap, group_width, number
 
 
 class CoordinateChartAppearance:
-    _families = {"CategoryBars": "categorical", "BoxPlot": "boxplot", "Radar": "radar"}
-
     def __init__(self, axes):
         self.axes, self.figure = axes, axes.figure
         kinds = {
             next(iter(s["render_type"]))
             for s in axes._owned_series(self.figure.get_settings())
         }
-        kinds &= self._families.keys()
+        kinds &= COORDINATE_FAMILIES.keys()
         if len(kinds) != 1:
             raise AttributeError(
                 "chart appearance requires one bar, box or radar family; use artist handles for mixed families"
             )
         self.tag = kinds.pop()
-        self.kind = self._families[self.tag]
+        self.kind = COORDINATE_FAMILIES[self.tag]
 
     def _members(self, state):
         return [

@@ -727,7 +727,7 @@ class Figure(FigureMethods):
             if self.backend == 'native':
                 self._native.apply_settings(json.dumps(settings, allow_nan=False), dpi=self.dpi)
             else:
-                self._native.apply_settings(json.dumps(settings, allow_nan=False))
+                self._native.apply_settings(json.dumps(settings, allow_nan=False), series=settings.get('series'))
             # Axis handles depend only on accepted panel and overlay IDs. An
             # ordinary edit need not read back every series and column binding.
             if settings.get('identity') is not None:
@@ -1297,10 +1297,15 @@ class Figure(FigureMethods):
             raise ValueError('reset must be boolean')
         with self._lock:
             state = self.get_settings()
-            kind = kind or _family(state) or next((name for name,wire in [('categorical','CategoryBars'),('boxplot','BoxPlot'),('radar','Radar')] if any(wire in s['render_type'] for s in state['series'])), None)
+            families = _document.COORDINATE_FAMILIES
+            kind = kind or _family(state) or next(
+                (name for tag, name in families.items()
+                 if any(tag in item['render_type'] for item in state['series'])), None
+            )
             if state.get(kind) is None:
-                kinds = {'categorical':'CategoryBars','boxplot':'BoxPlot','radar':'Radar'}
-                candidates = [(item, item['render_type'][kinds[kind]]) for item in state['series'] if kind in kinds and kinds[kind] in item['render_type']]
+                tag = next((tag for tag, name in families.items() if name == kind), None)
+                candidates = [(item, item['render_type'][tag]) for item in state['series']
+                              if tag in item['render_type']]
                 if not candidates: raise ValueError('create the corresponding chart first')
                 if expected_categories is not None:
                     axis = 'left_y' if state['config'].get('bar_groups',{}).get('direction')=='Horizontal' else 'bottom_x'
