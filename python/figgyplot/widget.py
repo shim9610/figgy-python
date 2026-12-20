@@ -65,16 +65,20 @@ class PNGFigureWidget(anywidget.AnyWidget):
         self._editor = EditorSession(figure)
         self._handling = False
         self._closed = False
-        super().__init__()
-        self.refresh()
+        # Widget.__init__ opens the comm. The first view can render immediately.
+        state = self._snapshot()
+        super().__init__(state=state, image=self._editor.image)
         self.on_msg(self._command)
+
+    def _snapshot(self):
+        state = self._editor.snapshot()
+        return dict(state, settings_json=json.dumps(state["settings"], indent=2))
 
     def refresh(self):
         if self._closed or self._handling:
             return
         with self.hold_sync():
-            state = self._editor.snapshot()
-            self.state = dict(state, settings_json=json.dumps(state["settings"], indent=2))
+            self.state = self._snapshot()
             self.image = self._editor.image
 
     def _command(self, widget, content, buffers):
@@ -168,7 +172,9 @@ class FigureWidget(anywidget.AnyWidget):
         assets = Path(__file__).with_name("assets")
         from ._native import _LINE_STYLES, _RENDER_LIMITS_JSON, draw_style_specs_json
         pending_fit = figure._renderer_fit_request
-        super().__init__(auto_prepare=auto_prepare, manifest=manifest, columns=buffers,
+        # Send the document with the binary buffers in comm_open. A later
+        # refresh can race anywidget's initial render, leaving no settings.
+        super().__init__(state=self._snapshot(), auto_prepare=auto_prepare, manifest=manifest, columns=buffers,
                          renderer_fit_request=pending_fit or {},
                          _render_limits=json.loads(_RENDER_LIMITS_JSON),
                          line_styles=list(_LINE_STYLES),
@@ -177,7 +183,6 @@ class FigureWidget(anywidget.AnyWidget):
                          wasm=(assets / "figgy_bg.wasm").read_bytes(),
                          wasm_js=(assets / "figgy.js").read_text(encoding="utf-8"),
                          pdf_js=Path(__file__).with_name("pdf-lib.js").read_text(encoding="utf-8"))
-        self.refresh()
         self.on_msg(self._command)
 
     def _set_renderer_fit_request(self, request):
@@ -224,26 +229,35 @@ class FigureWidget(anywidget.AnyWidget):
             self.status = "initializing"
             self._ready_event.clear()
 
+    def _snapshot(self):
+        from ._codegen import editor_code_payload
+        from ._native import bounded_view_json, editor_catalog_json, object_outline_json
+
+        settings = self.figure.get_settings()
+        encoded = json.dumps(settings, allow_nan=False)
+        catalog = json.loads(editor_catalog_json(encoded, compact=True))
+        panel, _ = _document.active_layer_indices(settings["config"])
+        config = _document._panel_at(settings, panel)
+        dimensions = ("x", "y", "z", "height") if config.get("view_3d") else ("x", "y", "z")
+        return {
+            "settings": _calendar_origins(settings, encode=True),
+            "revision": self.figure.revision,
+            "dpi": self.figure.dpi,
+            **editor_code_payload(settings, self.figure._default_config, self.figure.dpi),
+            "edit_history": self.figure.edit_history,
+            "property_catalog": catalog["objects"],
+            "property_columns": catalog["columns"],
+            "outline": json.loads(object_outline_json(encoded)),
+            "bounded_view": json.loads(bounded_view_json(encoded)),
+            "texts": _display_texts(settings),
+            "log_bounds": {axis: self.figure._native.log_bounds(axis) for axis in dimensions},
+        }
+
     def refresh(self):
         if not self._closed and not self._handling:
-            self._refresh_payload()
-            settings = self.figure.get_settings()
-            from ._codegen import editor_code_payload
-            from ._native import object_outline_json, bounded_view_json, editor_catalog_json
-            encoded = json.dumps(settings, allow_nan=False)
-            catalog = json.loads(editor_catalog_json(encoded, compact=True))
-            panel, _ = _document.active_layer_indices(settings["config"])
-            config = _document._panel_at(settings, panel)
-            dimensions = ("x", "y", "z", "height") if config.get("view_3d") else ("x", "y", "z")
-            self.state = {"settings": _calendar_origins(settings, encode=True), "revision": self.figure.revision, "dpi": self.figure.dpi,
-                          **editor_code_payload(settings,self.figure._default_config,self.figure.dpi),
-                          "edit_history": self.figure.edit_history,
-                          "property_catalog": catalog['objects'],
-                          "property_columns": catalog['columns'],
-                          "outline": json.loads(object_outline_json(encoded)),
-                          "bounded_view": json.loads(bounded_view_json(encoded)),
-                          "texts": _display_texts(settings),
-                          "log_bounds": {axis: self.figure._native.log_bounds(axis) for axis in dimensions}}
+            with self.hold_sync():
+                self._refresh_payload()
+                self.state = self._snapshot()
 
     def _command(self, widget, content, buffers):
         if self._closed:

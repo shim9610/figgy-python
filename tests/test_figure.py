@@ -132,6 +132,35 @@ def test_widget_command_updates_native_state_and_png(plot):
 
 
 @pytest.mark.parametrize("backend,view", [("native", "png"), ("webgpu", "webgpu")])
+def test_widget_opens_with_the_first_complete_snapshot(monkeypatch, backend, view):
+    """The frontend may start before any follow-up trait updates arrive."""
+    from figgyplot.widget import FigureWidget, PNGFigureWidget
+
+    cls = PNGFigureWidget if view == "png" else FigureWidget
+    original_open = cls.open
+    opened = []
+
+    def capture_open(widget):
+        opened.append(widget.get_state())
+        return original_open(widget)
+
+    monkeypatch.setattr(cls, "open", capture_open)
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.plot([0, 1], [2, 1], id="signal")
+        widget = fig.widget(backend=view)
+        initial, = opened
+        assert initial["state"]["settings"]["series"][0]["series_id"] == "signal"
+        assert initial["state"] == widget.state
+        if view == "png":
+            assert initial["image"].startswith(b"\x89PNG")
+        else:
+            assert initial["columns"] and initial["manifest"]
+        ax.set_title("Updated")
+        assert initial["state"]["settings"] != widget.state["settings"]
+
+
+@pytest.mark.parametrize("backend,view", [("native", "png"), ("webgpu", "webgpu")])
 def test_closed_widgets_do_not_keep_figures_alive(backend, view):
     import gc
     import weakref
