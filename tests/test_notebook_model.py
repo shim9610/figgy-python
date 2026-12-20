@@ -163,3 +163,86 @@ def test_widget_seals_at_display_and_isolates_failed_views():
             assert await fig.sync() == fig.get_settings()
 
     asyncio.run(check())
+
+
+def test_request_cleanup_on_comm_error_timeout_or_cancellation():
+    async def check():
+        fig, ax = subplots(backend="webgpu")
+        with fig:
+            ax.plot([0, 1], [0, 1])
+            widget = fig.widget()
+            widget._command(widget, {"action": "ready", "client": "view"}, [])
+
+            def broken(message):
+                raise OSError("comm is closed")
+
+            widget.send = broken
+            with pytest.raises(OSError, match="comm is closed"):
+                await fig.to_png_async()
+            assert not widget._pending
+
+            messages = asyncio.Queue()
+            widget.send = messages.put_nowait
+            with pytest.raises(TimeoutError, match="increase timeout"):
+                await fig.to_png_async(timeout=0.01)
+            assert not widget._pending
+            late = await messages.get()
+            widget._command(widget, {"action": "result", "id": late["id"]}, [b"late"])
+
+            request = asyncio.create_task(fig.sync())
+            await asyncio.wait_for(messages.get(), 1)
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+            assert not widget._pending
+
+    asyncio.run(check())
+
+
+def test_disconnect_only_fails_requests_for_the_departing_view_and_recovers():
+    async def check():
+        fig, ax = subplots(backend="webgpu", retain_notebook_data=True)
+        with fig:
+            ax.plot([0, 1], [1, 0])
+            widget = fig.widget()
+            messages = asyncio.Queue()
+            widget.send = messages.put_nowait
+
+            def signal(action, client):
+                widget._command(widget, {"action": action, "client": client}, [])
+
+            signal("mounted", "a")
+            signal("ready", "a")
+            older = asyncio.create_task(fig.to_png_async())
+            first = await asyncio.wait_for(messages.get(), 1)
+            signal("mounted", "b")
+            signal("ready", "b")
+            newer = asyncio.create_task(fig.to_png_async())
+            second = await asyncio.wait_for(messages.get(), 1)
+            assert (first["client"], second["client"]) == ("a", "b")
+            signal("unmounted", "b")
+            with pytest.raises(RuntimeError, match="disconnected"):
+                await asyncio.wait_for(newer, 1)
+            assert widget.status == "ready"
+            for request, result in [(second, b"late"), (first, b"current")]:
+                widget._command(widget, {"action": "result", "id": request["id"]}, [result])
+            assert await older == b"current"
+            signal("unmounted", "a")
+            assert widget.status != "ready"
+            with pytest.raises(RuntimeError, match="No connected browser view"):
+                await fig.sync(timeout=0.1)
+            assert messages.empty() and not widget._pending
+
+            widget._repr_mimebundle_()
+            task = asyncio.create_task(fig.sync())
+            await asyncio.sleep(0)
+            signal("mounted", "replacement")
+            assert widget.status == "initializing"
+            signal("ready", "replacement")
+            request = await asyncio.wait_for(messages.get(), 1)
+            assert request["client"] == "replacement"
+            widget._command(widget, {"action": "result", "id": request["id"]}, [])
+            assert await task == fig.get_settings()
+            assert not widget._pending
+
+    asyncio.run(check())

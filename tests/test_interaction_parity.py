@@ -4880,6 +4880,45 @@ assert (await fig.to_png_async(timeout=120)).startswith(b'\\x89PNG')
         page.locator('.figgy-editor').nth(1).wait_for(state='detached')
 
 
+@pytest.mark.skipif(NEEDS_UI, reason="requires real Jupyter and WebGPU views")
+def test_jupyter_reopens_retained_data_after_last_view_is_disposed(tmp_path):
+    source = """
+import figgyplot as fg
+fig, ax = fg.subplots(backend="webgpu", retain_notebook_data=True)
+ax.plot([0, 1], [1, 0], id="signal")
+display(fig)
+"""
+    with notebook(tmp_path, source) as (page, execute):
+        page.evaluate("window.jupyterapp.shell.currentWidget.content.widgets[0].model.outputs.clear()")
+        page.locator(".figgy-editor").wait_for(state="detached")
+        execute("""
+try:
+    await fig.sync(timeout=2)
+except RuntimeError as exc:
+    assert 'No connected browser view' in str(exc)
+else:
+    raise AssertionError('sync succeeded without a mounted view')
+assert not fig.widget()._pending
+ax.set_title("Reopened")
+""")
+        page.evaluate("""async () => {
+            const app = window.jupyterapp, panel = app.shell.currentWidget;
+            panel.content.model.sharedModel.insertCell(1, {
+                cell_type: 'code', source: 'display(fig)', metadata: {}
+            });
+            panel.content.activeCellIndex = 1;
+            await app.commands.execute('notebook:run-cell');
+        }""")
+        page.wait_for_function("document.querySelector('.figgy-editor [data-status]')?.textContent === 'Ready'",
+                               timeout=120000)
+        execute("""
+await fig.sync()
+assert ax.get_title() == "Reopened"
+assert (await fig.to_png_async(timeout=120)).startswith(b'\\x89PNG')
+""")
+        assert page.evaluate(ROOT + ".snapshot().series[0].series_id") == "signal"
+
+
 @pytest.mark.skipif(NEEDS_UI, reason='requires real native and Jupyter drags')
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_title_drag_snaps_to_center_unless_alt_is_held(tmp_path, backend):

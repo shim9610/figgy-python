@@ -174,6 +174,11 @@ Synchronous `savefig` and `render_rgba` run on the native host. Use
 `await fig.savefig_async(path)` or `await fig.export_async(format)` for
 PNG, SVG and PDF through Jupyter WebGPU. The browser acknowledges pending
 settings before exporting. Keep a widget view mounted while the request runs.
+The default export timeout is 60 seconds. Large series and high-resolution
+images can take longer on a software GPU. For example,
+`await fig.savefig_async("edited.png", dpi=240, timeout=180)` allows three
+minutes for the browser response. Increasing the timeout does not change
+the data, image resolution or page size.
 
 WebGPU needs a supported browser and secure origin (HTTPS or localhost), with a
 usable GPU driver. No native GPU is required in the remote kernel. Unsupported

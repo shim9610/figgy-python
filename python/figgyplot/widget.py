@@ -1,4 +1,7 @@
+import asyncio
+import json
 from pathlib import Path
+import uuid
 
 try:
     import anywidget
@@ -82,12 +85,9 @@ class PNGFigureWidget(anywidget.AnyWidget):
         self.figure._widgets.discard(self)
         super().close()
 
-import asyncio
-import json
-import uuid
 
 class _AsyncSignal:
-    """One-shot notification whose waiters belong to their running loops.
+    """View notification whose waiters belong to their running loops.
 
     Python 3.8 asyncio.Event binds at construction, before a widget's async
     request loop may exist. Futures are instead created only when awaited.
@@ -106,6 +106,9 @@ class _AsyncSignal:
         for future in tuple(self._waiters):
             if not future.done():
                 future.get_loop().call_soon_threadsafe(self._resolve, future)
+
+    def clear(self):
+        self._set = False
 
     async def wait(self):
         if self._set:
@@ -172,8 +175,32 @@ class FigureWidget(anywidget.AnyWidget):
                     self.manifest, self.columns = self.figure._native.payload(seal=seal)
 
     def _repr_mimebundle_(self, **kwargs):
+        if not self._clients and not self._closed:
+            # display(widget) can be followed immediately by await fig.sync()
+            # before a replacement view sends its first mounted message.
+            self.status = "initializing"
+            self._mounted_event.clear()
+            self._ready_event.clear()
         self._refresh_payload(seal=True)
         return super()._repr_mimebundle_(**kwargs)
+
+    def _drop_client(self, client, error):
+        """Fail requests sent to the departing view without disturbing peers."""
+        if client not in self._clients and error is None:
+            return
+        self._clients.pop(client, None)
+        for request_id, (future, _, target) in tuple(self._pending.items()):
+            if target == client:
+                self._pending.pop(request_id, None)
+                if not future.done():
+                    future.set_exception(RuntimeError(error or "Browser view disconnected during the request"))
+        if not self._clients:
+            self.status = error or "disconnected"
+            self._mounted_event.set()
+            self._ready_event.set()
+        elif not any(self._clients.values()):
+            self.status = "initializing"
+            self._ready_event.clear()
 
     def refresh(self):
         if not self._handling:
@@ -233,7 +260,12 @@ class FigureWidget(anywidget.AnyWidget):
             except Exception as exc:
                 self.send(dict(action='review_result',error=str(exc)))
         elif action == "mounted":
+            if self._closed:
+                return
             self._refresh_payload(seal=True)
+            if not self._clients:
+                self.status = "initializing"
+                self._ready_event.clear()
             self._clients.setdefault(content["client"], False)
             self._mounted_event.set()
         elif action == "ready":
@@ -250,13 +282,9 @@ class FigureWidget(anywidget.AnyWidget):
                 self.status = "ready"
                 self._clients[content.get("client")] = True
                 self._ready_event.set()
-        elif action == "failed":
-            self._clients.pop(content.get("client"), None)
-            if not self._clients:
-                self.status = "WebGPU error: " + str(content.get("error"))
-                self._ready_event.set()
-        elif action == "unmounted":
-            self._clients.pop(content.get("client"), None)
+        elif action in ("failed", "unmounted"):
+            error = "WebGPU error: " + str(content.get("error")) if action == "failed" else None
+            self._drop_client(content.get("client"), error)
         elif action in ('undo', 'redo', 'reset_edits', 'property', 'axis_edit', 'fit', 'layout', 'theme', 'settings'):
             error = ''
             try:
@@ -321,10 +349,12 @@ class FigureWidget(anywidget.AnyWidget):
             pending = self._pending.pop(content.get("id"), None)
             if pending is None:
                 return
-            future, expected_action = pending
+            future, expected_action, _ = pending
             if not future.done():
                 if content.get("error"):
                     future.set_exception(RuntimeError(content["error"]))
+                elif expected_action in ("prepare", "selection_details") and "result" not in content:
+                    future.set_exception(RuntimeError(f"Browser {expected_action} returned no result"))
                 elif expected_action in ("prepare", "selection_details"):
                     future.set_result(content["result"])
                 elif expected_action == "export" and not buffers:
@@ -352,25 +382,34 @@ class FigureWidget(anywidget.AnyWidget):
             raise RuntimeError("Figure widget closed")
         if self.status.startswith("WebGPU error"):
             raise RuntimeError(self.status)
+        if not self._clients:
+            raise RuntimeError(
+                "No connected browser view. Display the widget again with retained data "
+                "or rerun the cell that creates the figure."
+            )
         ready = [client for client, initialized in self._clients.items() if initialized]
-        client = ready[-1] if ready else next(reversed(self._clients), None)
+        client = ready[-1] if ready else next(reversed(self._clients))
         loop = asyncio.get_running_loop()
         id = uuid.uuid4().hex
         future = loop.create_future()
-        self._pending[id] = (future, action)
-        self.send({"action": action, "id": id, "client": client, **kwargs})
+        self._pending[id] = (future, action, client)
         try:
+            self.send({"action": action, "id": id, "client": client, **kwargs})
             return await asyncio.wait_for(future, timeout)
         except asyncio.TimeoutError:
-            raise TimeoutError(f"Browser {action} timed out after {timeout:g} seconds; check that the viewer is connected and prepared") from None
+            hint = ("Keep the view open and increase timeout= for large or high-resolution exports."
+                    if action == "export" else "Check that the viewer is connected and prepared.")
+            raise TimeoutError(f"Browser {action} timed out after {timeout:g} seconds. {hint}") from None
         finally:
             self._pending.pop(id, None)
+            if not future.done():
+                future.cancel()
 
     def close(self):
         self._closed = True
         self._ready_event.set()
         self._mounted_event.set()
-        for future, _ in self._pending.values():
+        for future, _, _ in self._pending.values():
             if not future.done():
                 future.set_exception(RuntimeError("Figure widget closed"))
         self._pending.clear()
