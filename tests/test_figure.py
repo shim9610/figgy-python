@@ -258,6 +258,38 @@ def test_native_pick_preserves_matrix_and_twin_axis_identities():
             assert fig.get_settings()["config"].get("active_layer", "Base") == before
 
 
+def test_native_pick_keeps_redo_and_skips_document_edits(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        ax.scatter([.25, .75], [.5, .5], id="dots")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.set_title("Pending edit")
+        fig.undo()
+        before = fig.get_settings()
+        history = fig.edit_history
+        revision = fig.revision
+        assert history["can_redo"]
+        fig.render_rgba()
+        x, y, w, h = json_bounds(fig, "data_area")["rect"]
+        work = fig.info["host_work"]
+        for index in (0, 1, 0, 1):
+            assert fig.select(x + w * (.25 + index / 2), y + h / 2) == "dots"
+            assert fig.selection_details()["index"] == index
+        assert fig.select(x + .75 * w, y + h / 2) == "dots"
+        assert fig.revision == revision + 4
+        assert fig.select(-100, -100) is None
+        assert fig.revision == revision + 5
+        assert fig.get_settings() == before
+        assert fig.edit_history == history
+        after = fig.info["host_work"]
+        assert after.get("commit_config") == work.get("commit_config")
+        assert after.get("native_pick_prepare") == work.get("native_pick_prepare")
+        fig.redo()
+        assert ax.get_title() == "Pending edit"
+
+
 def test_native_pick_reuses_preparation_until_document_changes(monkeypatch):
     monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
     with figgy.Figure(backend="native") as fig:

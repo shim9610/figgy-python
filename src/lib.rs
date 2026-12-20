@@ -797,9 +797,23 @@ impl FigureAccess<'_> {
         self.active_element(target)
             .ok_or_else(|| invalid(format!("unknown decoration: {target}")))
     }
-    fn commit_config(&mut self, config: Config) -> PyResult<()> {
+    fn commit_config(&mut self, mut config: Config) -> PyResult<()> {
         let started = self.data.host_work.start();
-        if config == *self.data.chart.config() {
+        let previous = self.data.chart.config();
+        if &config == previous {
+            return Ok(());
+        }
+        // Internal picks and focus changes never enter edit history.
+        // Avoid serializing and diffing two copies of the entire chart.
+        // Public apply_settings still validates the complete input.
+        if self.data.document.is_none()
+            && (config.picked_data != previous.picked_data
+                || config.active_layer() != previous.active_layer())
+            && document_fit::same_draw_inputs(&mut config, previous)
+        {
+            self.register_chart(Chart::as_given(config), None)?;
+            self.data.revision += 1;
+            self.data.host_work.finish("commit_selection", started);
             return Ok(());
         }
         let mut state = self.snapshot();
@@ -808,6 +822,44 @@ impl FigureAccess<'_> {
         self.data.host_work.finish("commit_config", started);
         result
     }
+
+    /// A selection-only commit reuses the registered series. All other
+    /// changes send the complete state because the config and series can
+    /// introduce dependencies (a color map and its colorbar) together.
+    fn register_chart(&mut self, chart: Chart, changed: Option<&[SeriesConfig]>) -> PyResult<()> {
+        let refresh = changed.is_some()
+            || chart.config().active_layer() != self.data.chart.config().active_layer();
+        let keep_pick = changed.is_none()
+            && self.data.pick_stamp.is_some()
+            && self.data.pick_stamp
+                == Some(PickStamp::current(
+                    self.context,
+                    self.renderer,
+                    self.data.chart_id,
+                )?);
+        let config = gpu::config(self.data.figure_id, chart.config());
+        self.renderer
+            .chart_mut(self.data.chart_id)
+            .and_then(|mut target| match changed {
+                Some(series) => target.set_state(config, gpu::series(self.data.figure_id, series)),
+                None => target.set_config(config),
+            })
+            .map_err(invalid)?;
+        // The selection highlight is drawn separately from the ink mask.
+        if keep_pick {
+            self.data.pick_stamp = Some(PickStamp::current(
+                self.context,
+                self.renderer,
+                self.data.chart_id,
+            )?);
+        }
+        self.data.chart = chart;
+        if refresh {
+            self.refresh_addresses();
+        }
+        Ok(())
+    }
+
     fn snapshot(&self) -> Settings {
         self.snapshot_with_document(self.data.document.as_ref().map(|r| r.chart.clone()))
     }
@@ -1679,36 +1731,7 @@ impl FigureAccess<'_> {
         {
             return Ok(());
         }
-        let keep_pick = same_draw_inputs
-            && self.data.pick_stamp.is_some()
-            && self.data.pick_stamp
-                == Some(PickStamp::current(
-                    self.context,
-                    self.renderer,
-                    self.data.chart_id,
-                )?);
-        // Config and series can introduce or remove dependencies together
-        // (for example, a point color map and its colorbar). Let the renderer
-        // validate and commit the complete state without an invalid interim.
-        self.renderer
-            .chart_mut(self.data.chart_id)
-            .and_then(|mut target| {
-                target.set_state(
-                    gpu::config(self.data.figure_id, chart.config()),
-                    gpu::series(self.data.figure_id, &next.series),
-                )
-            })
-            .map_err(invalid)?;
-        // The selection highlight is drawn separately from the ink mask.
-        if keep_pick {
-            self.data.pick_stamp = Some(PickStamp::current(
-                self.context,
-                self.renderer,
-                self.data.chart_id,
-            )?);
-        }
-        self.data.chart = chart;
-        self.refresh_addresses();
+        self.register_chart(chart, (!same_draw_inputs).then_some(next.series.as_slice()))?;
         self.data.series = next.series;
         if let Some(stacks) = stacks {
             self.data.category_stacks = stacks;

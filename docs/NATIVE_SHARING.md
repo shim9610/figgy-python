@@ -80,6 +80,10 @@ Offscreen coordinates are logical document pixels. A data pick follows the
 panel under the pointer without changing the active axes. Selecting a title
 or axis activates its panel so the next drag uses the correct bounds.
 Use `edit_area=True` to select a frame or plot area in the active edit layer.
+Changing the selected row updates the registered configuration without
+copying the series list, recording an undo step or discarding redo. With
+`FIGGY_PROFILE_HOST=1`, `fig.info["host_work"]` reports these updates as
+`commit_selection` and view preparation as `native_pick_prepare`.
 
 For a finite line with at least two samples or a scatter series with at least
 one point, the renderer's column extents suffice for the initial fit. Gaps,

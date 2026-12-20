@@ -123,6 +123,18 @@ fn refit_subplots(config: &mut Config) {
     }
 }
 
+/// Only the focused layer and highlighted data are transient. Compare
+/// everything else, including subplot styles and linked axis geometry.
+pub(super) fn same_draw_inputs(config: &mut Config, previous: &Config) -> bool {
+    let active = config.active_layer();
+    config.set_active_layer(previous.active_layer());
+    let selection = std::mem::replace(&mut config.picked_data, previous.picked_data.clone());
+    let unchanged = &*config == previous;
+    config.picked_data = selection;
+    config.set_active_layer(active);
+    unchanged
+}
+
 /// Both hosts already hold the renderer's measured layout. Changing only
 /// the pointer layer or highlighted datum preserves bands, legend and ink.
 /// Return whether those draw inputs match the previously accepted chart.
@@ -132,16 +144,8 @@ pub(super) fn edited_chart(
     series: &[SeriesConfig],
     series_changed: bool,
 ) -> (Chart, bool) {
-    if !series_changed {
-        let active = config.active_layer();
-        config.set_active_layer(previous.active_layer());
-        let selection = std::mem::replace(&mut config.picked_data, previous.picked_data.clone());
-        let unchanged = &config == previous;
-        config.picked_data = selection;
-        config.set_active_layer(active);
-        if unchanged {
-            return (Chart::as_given(config), true);
-        }
+    if !series_changed && same_draw_inputs(&mut config, previous) {
+        return (Chart::as_given(config), true);
     }
     identity::refresh_legends(&mut config, series);
     refit_subplots(&mut config);
