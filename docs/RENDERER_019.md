@@ -499,9 +499,10 @@ conversion. Their size is reported by `fig.info["range_endpoint_bytes"]`.
 
 ## Input precision and memory
 
-Native upload borrows contiguous NumPy `float32` and `float64` arrays in their
-original dtype. Strided arrays require a temporary contiguous
-conversion. `float16`, booleans and integers of up to 16 bits convert to
+Native upload borrows aligned, C-contiguous NumPy `float32` and `float64` arrays
+with native byte order, including read-only arrays. Strided, byte-swapped or
+misaligned views (for example, `np.frombuffer` after a one-byte header) use a
+temporary aligned copy. `float16`, booleans and integers of up to 16 bits convert to
 `float32`; wider integers convert to `float64` to preserve their larger exact
 integer range. The renderer's floating-point representation still limits values
 outside that range. Triangle indices upload as `uint32`.

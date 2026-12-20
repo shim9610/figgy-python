@@ -79,11 +79,18 @@ def _numeric_array(value):
     return data
 
 
+def _upload_array(value, dtype):
+    # A contiguous view into a binary file can start at an unaligned offset.
+    # Rust slices require alignment even when the source is read-only.
+    array = np.ascontiguousarray(value, dtype=dtype)
+    return array if array.flags.aligned else array.copy()
+
+
 def _array(value):
     value = _numeric_array(value)
     if value.ndim != 1 or not value.size or value.dtype.kind not in "fiub":
         raise ValueError("data must be a non-empty one-dimensional numeric array")
-    return np.ascontiguousarray(value, dtype=_float_dtype(value.dtype))
+    return _upload_array(value, _float_dtype(value.dtype))
 
 
 class RenderWarning(UserWarning):

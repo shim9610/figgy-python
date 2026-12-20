@@ -217,7 +217,7 @@ class AdvancedMethods:
         missing_columns=(), category_columns=None,
     ):
         """Publish sources and series together; roll back uncommitted resources."""
-        from .figure import _array
+        from .figure import _array, _upload_array
 
         fig = self.figure
         fig._require_data_edit()
@@ -285,21 +285,15 @@ class AdvancedMethods:
                         fig._native.upload_column(name, values)
                     uploaded.append(name)
                 for kind, name, fields in composites:
-                    normalized = {
-                        key: np.ascontiguousarray(
-                            value,
-                            dtype=(
-                                np.uint32
-                                if kind == "triangles"
-                                else (
-                                    np.float32
-                                    if np.asarray(value).dtype == np.float32
-                                    else np.float64
-                                )
-                            ),
-                        )
-                        for key, value in fields.items()
-                    }
+                    normalized = {}
+                    for key, value in fields.items():
+                        if kind == "triangles":
+                            dtype = np.uint32
+                        elif np.asarray(value).dtype == np.float32:
+                            dtype = np.float32
+                        else:
+                            dtype = np.float64
+                        normalized[key] = _upload_array(value, dtype)
                     fig._native.upload_composite(kind, name, normalized)
                     uploaded.append(name)
                 fig._native.add_series_batch(

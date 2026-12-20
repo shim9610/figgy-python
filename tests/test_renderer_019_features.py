@@ -11,7 +11,9 @@ import figgyplot as fg
 
 
 def populate(ax, kind):
-    f32 = lambda v: np.asarray(v, dtype=np.float32)
+    def f32(values):
+        return np.asarray(values, dtype=np.float32)
+
     if kind == "stem":
         return ax.stem(f32([1, 3, 2]))
     if kind == "bar":
@@ -456,11 +458,42 @@ def test_float32_input_is_preserved_without_changing_original():
         assert str(array.dtype) == expected
         if dtype in ("float32", "float64"):
             assert array is original
+            original.setflags(write=False)
+            assert _array(original) is original
     with fg.Figure(backend="webgpu", retain_notebook_data=True) as fig:
         fig.axes[0].plot(np.arange(8, dtype=np.float32))
         manifest, buffers = fig._native.payload()
         assert [m["dtype"] for m in manifest] == ["float32", "float32"]
         assert sum(map(len, buffers)) == 8 * 4 * 2
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_binary_arrays_after_a_header_preserve_values_and_storage(backend):
+    from figgyplot._project import _snapshot
+
+    def after_header(values, dtype):
+        payload = b"\x01" + np.array(values, dtype=dtype).tobytes()
+        data = np.frombuffer(payload, dtype=dtype, offset=1)
+        assert data.flags.c_contiguous and not data.flags.aligned
+        return data
+
+    x = after_header([0, 1, 0, 1], np.float32)
+    y = after_header([0, 0, 1, 1], np.float64)
+    indices = after_header([0, 1, 2, 1, 2, 3], np.uint32)
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.plot(x, y, id="line")
+        ax.tripcolor(x, y, x, triangles=indices.reshape(-1, 3), id="mesh")
+        metadata, buffers = _snapshot(fig)
+        arrays = {
+            (item.get("resource") or item["id"]): np.frombuffer(
+                buffer, dtype=np.dtype(item["dtype"]).newbyteorder("<")
+            )
+            for item, buffer in zip(metadata["sources"], buffers)
+        }
+        for name, expected in (("line/x", x), ("line/y", y), ("mesh/triangles", indices)):
+            assert arrays[name].dtype.name == expected.dtype.name
+            np.testing.assert_array_equal(arrays[name], expected)
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
