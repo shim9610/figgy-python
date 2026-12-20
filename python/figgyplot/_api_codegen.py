@@ -286,6 +286,9 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
 
     width, height = canvas_size(settings)
     emit(f"{variable}.set_size_inches({width / dpi!r}, {height / dpi!r})", force=True)
+    theme = settings["identity"].get("theme")
+    if theme is not None:
+        emit(f"{variable}.set_theme({theme!r}, preserve_series=True)", force=True)
     if "background" in settings:
         emit(f"{variable}.set_facecolor({color(settings['background'])!r})")
     panels = [settings["config"]] + [
@@ -1061,6 +1064,34 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
     )
 
 
+def _radial_replay_checks(chart, variable):
+    """Check the whole flat pie before applying positional slice edits."""
+    local = "_radial" if variable != "_radial" else "_pie"
+    shadowed = variable in ("any", "len", "ValueError")
+    builtin = "_fg_builtins." if shadowed else ""
+
+    def reject_if(condition, reason):
+        message = f"radial style replay requires the same {reason}"
+        return f"if {condition}:\n    raise {builtin}ValueError({message!r})"
+
+    split = chart.get("split")
+    detail = f"{local}.get('split')"
+    mismatch = detail
+    if split:
+        mismatch = (
+            f"not {detail} or {detail}['slice_index'] != {split['slice_index']!r} "
+            f"or {builtin}len({detail}['children']) != {len(split['children'])}"
+        )
+    checks = ["import builtins as _fg_builtins"] if shadowed else []
+    return checks + [
+        f"{local} = {variable}.get_settings().get('radial')",
+        reject_if(f"not {local} or {builtin}len({local}['slices']) != {len(chart['slices'])}", "slice count"),
+        reject_if(f"{builtin}any(s.get('children') for s in {local}['slices'])", "hierarchy"),
+        reject_if(mismatch, "detail split"),
+        f"del {local}",
+    ]
+
+
 def _bounded_api_code(settings, defaults, dpi, variable):
     """Keep ordinary bounded appearance editable without exposing chart structs."""
     from ._charts import family
@@ -1107,9 +1138,14 @@ def _bounded_api_code(settings, defaults, dpi, variable):
 
     emit(f"{axname} = {variable}.axes[0]")
     appearance = axname + ".chart"
+    if kind == "radial":
+        lines.extend(_radial_replay_checks(chart, variable))
     emit(f"{appearance}.reset_style()", force=True)
     width, height = canvas_size(settings)
     emit(f"{variable}.set_size_inches({width / dpi!r}, {height / dpi!r})", force=True)
+    theme = settings["identity"].get("theme")
+    if theme is not None:
+        emit(f"{variable}.set_theme({theme!r}, preserve_series=True)", force=True)
     baseline = model.get_settings()[kind]
     shared = []
     if chart["font_size"] != baseline["font_size"]:

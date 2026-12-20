@@ -139,7 +139,12 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
         for spec in state['series'] for body in spec['render_type'].values()
     )
     radial = state.get('radial')
-    requires_atomic = requires_atomic or bool(radial and any(item.get('children') for item in radial['slices']))
+    if radial:
+        details = (radial.get("split") or {}).get("children", ())
+        requires_atomic = requires_atomic or any(
+            item.get("children") or ("text" in item and not item.get("text_generated"))
+            for group in (radial["slices"], details) for item in group
+        )
     if mode=='api' and compact and not requires_atomic:
         from ._api_codegen import settings_to_api_code
         return settings_to_api_code(settings,defaults,dpi,variable)
@@ -148,10 +153,7 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
 
     if not isinstance(variable, str) or not variable.isidentifier() or keyword.iskeyword(variable):
         raise ValueError("variable must be a Python identifier")
-    if type(compact) is not bool:
-        raise ValueError('compact must be boolean')
-    if isinstance(settings, str):
-        settings = json.loads(settings)
+    settings = state
     if isinstance(defaults, str):
         defaults = json.loads(defaults)
     segments_function = "_text_segments" if variable == "text_segments" else "text_segments"
@@ -165,11 +167,26 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
             alias = '' if segments_function == 'text_segments' else f' as {segments_function}'
             code = f'from figgyplot import text_segments{alias}\n\n' + code
         return code
-    identity = settings.get('identity')
+    identity = settings.get("identity")
+    if mode == "api" and identity is not None:
+        identity = dict(
+            identity, figure=_CodeExpression(f"{variable}.id"),
+            retired=_CodeExpression(f"{variable}.get_settings()['identity']['retired']"),
+        )
+
     def with_identity(code):
         if identity is not None:
             code += f"{variable}.configure(identity={formatted(identity)})\n"
-        return finish(code)
+        return finish(f"with {variable}.batch_update():\n" + indent(code, "    "))
+
+    def replay_document():
+        document = {key: value for key, value in settings.items() if key != "radial"}
+        if identity is not None:
+            document["identity"] = identity
+        if compact:
+            document["config"] = compact_config(settings["config"], defaults)
+        return formatted(document)
+
     config = settings['config']
     advanced = any(config.get(key) for key in ('subplots','overlays','polar','annotations','ternary','parallel','view_3d')) or any(config.get(axis,{}).get('categories') for axis in ('bottom_x','left_y'))
     for spec in settings['series']:
@@ -177,17 +194,11 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
         advanced = advanced or any(key in spec['render_type'] for key in ('Vector','CategoryBars','BoxPlot','RangeBars','TriMesh','EnergyLevels','Feynman','Parallel','Ternary','RgbImage','Hexbin','Streamlines')) or any(
             style.get('scatter', {}).get(key) is not None for key in ('point_color_map', 'point_size_map'))
         advanced = advanced or style.get('line', {}).get('fill') is not None or style.get('line', {}).get('interpolation', 'Linear') != 'Linear'
-    if advanced:
-        document = copy.deepcopy(settings)
-        if mode == 'api' and document.get('identity') is not None:
-            document['identity']['figure'] = _CodeExpression(f"{variable}.id")
-            document['identity']['retired'] = _CodeExpression(f"{variable}.get_settings()['identity']['retired']")
-        if compact:
-            document['config'] = compact_config(config, defaults)
+    if advanced and radial is None:
         reset = ', reset=True' if compact else ''
         return finish(f"# Apply the complete document to an existing Figure with matching source columns.\n"
                 f"# Source arrays stay resident; panels, layers and references commit together.\n"
-                f"{variable}.apply_settings({formatted(document)}{reset}, preserve_data=True)\n")
+                f"{variable}.apply_settings({replay_document()}{reset}, preserve_data=True)\n")
     for kind in ('categorical', 'boxplot', 'radar'):
         if settings.get(kind) is not None:
             chart = copy.deepcopy(settings[kind])
@@ -210,36 +221,34 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
         chart = copy.deepcopy(settings["radial"])
         chart["interaction"] = {"hovered": None, "selected": None, "hover_progress": 0.0}
         chart["decorations"]["selected"] = None
-        from ._native import format_radial_labels_json
-        auto_labels = json.loads(format_radial_labels_json(json.dumps(chart)))
-        def appearance(item, computed):
-            patch = {key:copy.deepcopy(value) for key,value in item.items() if key not in ('value','children')}
-            if item.get('text') == computed.get('text'):
-                patch.pop('text', None)
-            if item.get('children'):
-                patch['children'] = [appearance(child, auto) for child,auto in zip(item['children'],computed['children'])]
-            return patch
-        slices = {i:appearance(item,auto_labels['slices'][i]) for i,item in enumerate(chart.pop('slices'))}
+
+        def appearance(item):
+            # The chart is already detached. Leave explicit labels intact,
+            # even if one happens to equal the current formatted value.
+            item.pop("value")
+            if item.get("text_generated"):
+                item.pop("text", None)
+            for child in item.get("children", ()):
+                appearance(child)
+            return item
+
+        slices = {i: appearance(item) for i, item in enumerate(chart.pop("slices"))}
         chart["slices"] = slices
+        if chart.get("split"):
+            for child in chart["split"]["children"]:
+                appearance(child)
         if compact:
             from ._native import default_radial_json
             chart = _diff(json.loads(default_radial_json()), chart)
             chart['reset'] = True
         args = formatted(chart)
-        canvas = formatted({"chart_area": settings["config"]["chart_area"]})
         code = (f"# Apply to an existing radial chart with the same hierarchy and DPI.\n"
                 f"# Existing category values are preserved.\n"
-                f"{variable}.configure(config={canvas})\n"
                 f"{variable}.configure_radial(expected_slices={len(slices)}, **{args})\n")
-        if mode == 'exact':
-            document = {key: value for key, value in settings.items() if key != 'radial'}
-            if compact:
-                document['config'] = compact_config(config, defaults)
-            reset = ', reset=True' if compact else ''
-            code += (f"{variable}.apply_settings({{**{formatted(document)},\n"
-                     f"    'radial': {variable}.get_settings()['radial']}}{reset})\n")
-            return finish(f"with {variable}.batch_update():\n" + indent(code, "    "))
-        return with_identity(code)
+        reset = ", reset=True" if compact else ""
+        code += (f"{variable}.apply_settings({{**{replay_document()},\n"
+                 f"    'radial': {variable}.get_settings()['radial']}}{reset})\n")
+        return finish(f"with {variable}.batch_update():\n" + indent(code, "    "))
     cfg = settings["config"]
     modeled = copy.deepcopy(defaults)
     lines = [f"# Apply to the existing {variable} with the same plotted series.",
@@ -255,9 +264,9 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
     axis = "_ax" if variable == "ax" else "ax"
     if "draw_style" in cfg:
         draw_style = copy.deepcopy(cfg["draw_style"])
-        mode = draw_style.pop("mode")
+        draw_mode = draw_style.pop("mode")
         options = ", ".join(f"{key}={value!r}" for key, value in draw_style.items())
-        lines.append(f"{variable}.set_draw_style({mode!r}" + (f", {options}" if options else "") + ")")
+        lines.append(f"{variable}.set_draw_style({draw_mode!r}" + (f", {options}" if options else "") + ")")
         modeled["draw_style"] = copy.deepcopy(cfg["draw_style"])
     if settings.get("background") is not None:
         color = tuple(settings["background"][key] for key in "rgba")
@@ -313,6 +322,7 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
         lines.append(f"{axis}.grid({visible!r})")
         modeled["grid"]["show_major_x"] = modeled["grid"]["show_major_y"] = visible
 
+    from ._api_codegen import _prune_empty
     series = {}
     for spec in settings["series"]:
         sid = spec["series_id"]
@@ -344,12 +354,7 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
             args = ", ".join(f"{key}={value!r}" for key, value in properties.items())
             lines.append(f"{variable}.update({sid!r}, {args})")
 
-        def compact(value):
-            if not isinstance(value, dict):
-                return value
-            return {key: item for key, raw in value.items() if (item := compact(raw)) != {}}
-
-        patch = compact(patch)
+        patch = _prune_empty(patch)
         if patch:
             series[sid] = patch
 

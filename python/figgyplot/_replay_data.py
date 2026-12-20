@@ -46,8 +46,37 @@ def _records(source, destination, *, visual, topology=()):
     return result
 
 
+def _radial_values(nodes, resident):
+    if len(nodes) != len(resident):
+        raise ValueError("radial style replay requires the same hierarchy")
+    for node, current in zip(nodes, resident):
+        node["value"] = current["value"]
+        if node.get("text_generated"):
+            node.pop("text", None)
+        _radial_values(node.get("children", ()), current.get("children", ()))
+
+
+def preserve_radial_split(split, resident):
+    """Restore a detached detail chart from the matching destination branch."""
+    if split is None and resident is None:
+        return
+    if (split is None or resident is None or
+            split["slice_index"] != resident["slice_index"] or
+            len(split["children"]) != len(resident["children"])):
+        raise ValueError("radial style replay requires the same detail split")
+    _radial_values(split["children"], resident["children"])
+
+
 def preserve_data(source, destination):
     """Modify a detached source document only after validating its data layout."""
+    radial, resident = source.get("radial"), destination.get("radial")
+    if radial is not None or resident is not None:
+        if radial is None or resident is None:
+            raise ValueError("appearance replay requires matching chart kinds")
+        if len(radial["slices"]) != len(resident["slices"]):
+            raise ValueError("radial style replay requires the same slice count")
+        _radial_values(radial["slices"], resident["slices"])
+        preserve_radial_split(radial.get("split"), resident.get("split"))
     source_panels = source.get("identity", {}).get("panels")
     dest_panels = destination.get("identity", {}).get("panels")
     if source_panels != dest_panels:

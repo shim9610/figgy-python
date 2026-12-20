@@ -893,7 +893,7 @@ impl NotebookFigure {
         let before: Value = self.history_state()?;
         let base_revision = self.revision;
         if let Some(c) = s.radial.as_mut() {
-            c.normalize_labels();
+            c.regenerate_labels();
         }
         if !self.history.restoring_identities() {
             identity::track_identities(&before, &mut s)?;
@@ -1111,7 +1111,7 @@ impl NotebookFigure {
     }
     fn set_document_model(&mut self, mut document: bounded::DocumentChart) -> PyResult<()> {
         if let bounded::DocumentChart::Radial(c) = &mut document {
-            c.normalize_labels();
+            c.regenerate_labels();
         }
         if self
             .document

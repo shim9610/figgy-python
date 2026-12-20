@@ -152,10 +152,14 @@ also cross the browser widget, which calls upstream `set_clear_color`.
 ## Export and host coverage
 
 `fig.to_code()` and native Copy Python preserve draw-mode parameters and radial
-materials. Radial exports contain appearance and label patches, not category
-values: recreate a pie/donut with the same slice count and DPI, then apply the
-code. Transient radial hover and slice selection are cleared in exported
-style code, so a selected source slice can become zero-valued in a new dataset.
+materials. Create the destination pie, donut or sunburst at the same DPI.
+Both `mode="api"` and `mode="exact"` keep the destination's values at every
+level, including detail slices. The number and order of slices must correspond
+at each level. A detail split must belong to the same parent index. A count,
+hierarchy or split mismatch raises `ValueError` and leaves the figure unchanged.
+Edited names and explicitly supplied text travel with the style. Automatic
+labels use the destination values and the new format. Replay clears transient
+hover and slice selection, so a selected source slice can become zero-valued.
 Cartesian style exports do not serialize source arrays. They require matching
 series IDs and kinds and preserve the destination's uploaded data. Stylized
 patterns use stable user series IDs even when independent Figures share a GPU,

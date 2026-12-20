@@ -2079,7 +2079,7 @@ pub(crate) fn apply(
     {
         let mut chart: renderer::RadialChart =
             serde_json::from_value(result["radial"].clone()).map_err(invalid)?;
-        chart.format_labels();
+        chart.regenerate_labels();
         result["radial"] = serde_json::to_value(chart).map_err(runtime)?;
     }
     Ok(result)

@@ -1679,7 +1679,7 @@ impl FigureAccess<'_> {
         let before = serde_json::to_value(self.snapshot()).map_err(runtime)?;
         let base_revision = self.data.revision;
         if let Some(c) = next.radial.as_mut() {
-            c.normalize_labels();
+            c.regenerate_labels();
         }
         if !self.data.history.restoring_identities() {
             identity::track_identities(&before, &mut next)?;

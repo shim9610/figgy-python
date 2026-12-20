@@ -2084,6 +2084,7 @@ class FigureMethods:
         state = self.get_settings()
         self._require_cartesian(state)
         state.pop("background", None)
+        state["identity"].pop("theme", None)
         for spec in state["series"]:
             body = next(iter(spec["render_type"].values()))
             for part in ("scatter", "err_style", "bar"):
@@ -2102,8 +2103,8 @@ class FigureMethods:
         for cfg in [state["config"]] + [
             p["config"] for p in state["config"].get("subplots", [])
         ]:
-            cfg.pop("draw_style", None)
-            cfg.pop("annotations", None)
+            for key in ("draw_style", "annotations", "background", "plot_background"):
+                cfg.pop(key, None)
             for key in (
                 "chart_title",
                 "grid",

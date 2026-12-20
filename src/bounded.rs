@@ -409,7 +409,7 @@ impl FigureAccess<'_> {
     }
     pub(super) fn set_document(&mut self, mut chart: DocumentChart) -> PyResult<()> {
         if let DocumentChart::Radial(c) = &mut chart {
-            c.normalize_labels();
+            c.regenerate_labels();
         }
         if self
             .data

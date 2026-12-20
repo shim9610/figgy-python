@@ -82,14 +82,21 @@ class ChartAppearance:
             else default_bounded_json(self.kind)
         )
         if self.kind == "radial":
+            state.pop("background", None)
+            state["identity"].pop("theme", None)
             baseline["slices"] = copy.deepcopy(old["slices"])
             baseline["split"] = copy.deepcopy(old.get("split"))
             items = baseline["slices"] + (
                 [] if baseline["split"] is None else baseline["split"]["children"]
             )
-            for item in items:
+            while items:
+                item = items.pop()
+                items.extend(item.get("children", ()))
                 for key in ("style", "labels", "label_format", "label_color"):
                     item[key] = None
+                # Explicitly resetting appearance also restores automatically
+                # formatted value labels. Names and numerical values stay put.
+                item["text_generated"] = True
         else:
             baseline.update(
                 categories=copy.deepcopy(old["categories"]),

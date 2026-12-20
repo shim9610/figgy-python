@@ -3218,7 +3218,25 @@ def test_colorbar_title_has_a_direct_text_control_in_both_hosts(tmp_path,backend
 @pytest.mark.skipif(NEEDS_UI, reason='requires real native and Jupyter inputs')
 @pytest.mark.parametrize('backend',['native','webgpu'])
 def test_radial_detail_tree_selection_edits_only_the_chosen_child(tmp_path,backend):
-    setup="ax=fig.axes[0];ax.pie([3,2,1]);child=copy.deepcopy(fig.get_settings()['radial']['slices'][0]);child.update(value=1,label='Detail A');other=copy.deepcopy(child);other.update(value=2,label='Detail B');fig.configure_radial(split={'slice_index':0,'children':[child,other],'kind':'Pie'})"
+    # The children inherit a cached label from the main slice. Both hosts
+    # must compute the new names and percentages within the detail circle.
+    setup = """
+ax = fig.axes[0]
+ax.pie([3, 2, 1])
+child = copy.deepcopy(fig.get_settings()['radial']['slices'][0])
+child.update(value=1, label='Detail A')
+other = copy.deepcopy(child)
+other.update(value=2, label='Detail B')
+fig.configure_radial(split={'slice_index': 0, 'children': [child, other], 'kind': 'Pie'})
+"""
+
+    def check_detail(chart):
+        first, second = chart["split"]["children"]
+        assert first["text"] == "Detail A\n33.3%"
+        assert second["text"] == "Detail B\n66.7%"
+        assert second["style"]["gap_degrees"] == 5
+        assert first["style"] is None and all(v["style"] is None for v in chart["slices"])
+
     if backend=='native':
         import copy
         with figgy.Figure(backend=backend) as fig:
@@ -3239,8 +3257,7 @@ def test_radial_detail_tree_selection_edits_only_the_chosen_child(tmp_path,backe
                 inputs.click('property:Series style/custom');probe('custom-style')
                 inputs.click('property:Series style/style/gap_degrees');inputs.key('ctrl+a');inputs.xdo('type','--clearmodifiers','5');inputs.key('Return')
                 probe('edited-gap')
-                chart=fig.get_settings()['radial'];assert chart['split']['children'][1]['style']['gap_degrees']==5
-                assert chart['split']['children'][0]['style'] is None and all(v['style'] is None for v in chart['slices'])
+                check_detail(fig.get_settings()["radial"])
                 assert not inputs.info()['error']
             except Exception:
                 probe('failure')
@@ -3254,8 +3271,7 @@ def test_radial_detail_tree_selection_edits_only_the_chosen_child(tmp_path,backe
         page.locator('[data-property-section="Series style"] summary').click()
         page.locator('[data-catalog-field="Series style/custom"]').check();page.evaluate(ROOT+'.flush()')
         field=page.locator('[data-catalog-field="Series style/style/gap_degrees"]');field.fill('5');field.press('Tab');page.evaluate(ROOT+'.flush()')
-        chart=page.evaluate(ROOT+'.snapshot()')['radial'];assert chart['split']['children'][1]['style']['gap_degrees']==5
-        assert chart['split']['children'][0]['style'] is None and all(v['style'] is None for v in chart['slices'])
+        check_detail(page.evaluate(ROOT + ".snapshot()")["radial"])
         assert not page.locator('.figgy-error').inner_text()
 
 @pytest.mark.skipif(NEEDS_UI, reason='requires real native inputs')

@@ -512,14 +512,25 @@ Their former top-level inline chart objects are no longer the current settings
 shape. `fig.apply_settings(old_document)` can import such an inline legacy chart
 into an empty Figure through the upstream conversion helpers.
 
+For ordinary 0.3.0 `to_code()` scripts, plot the destination data first. Bar,
+horizontal bar, boxplot and `bxp` recipes require the same category and series
+IDs, order and orientation in a single panel. Replay maps the original box
+series IDs to their imported handles. It leaves the target columns, including
+outliers, in place. For old charts with manual decoration offsets or plot
+bounds, load the complete settings document into an empty Figure instead.
+The generic `sans-serif` family in older recipes resolves to the bundled
+Liberation Sans on both hosts. Resetting layout keeps the color scale needed
+by an existing image, contour or scalar-mapped series.
+
 Copy Python for advanced coordinate charts keeps source columns resident and
 reapplies appearance and layout together with `preserve_data=True`. It checks
 matching panel, category, series and source bindings before committing, and
 preserves destination energy-level records and Feynman topology. A mismatched
-structure raises atomically. Value-label format changes currently require
-formatting on the destination before replay; destination formatted text is
-retained rather than copied from a different dataset. Read the current model with `get_settings()` before
-writing direct configuration patches.
+structure leaves the figure unchanged. Pie, donut and sunburst recipes also
+check the slice hierarchy and split parent. Generated radial labels reflect
+the destination values after replay. Explicit slice text stays fixed. Read
+the current model with `get_settings()` before writing direct configuration
+patches.
 
 ## Local MCP server
 

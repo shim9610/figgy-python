@@ -296,7 +296,6 @@ class RadialArtist:
                 raise ValueError("set_values requires the same number of slices")
             for item, value in zip(slices, values):
                 item["value"] = float(value)
-                item.pop("text", None)
             interaction = state["radial"]["interaction"]
             for key in ("selected", "hovered"):
                 target = interaction[key]
@@ -1273,22 +1272,27 @@ class Figure(FigureMethods):
             if state.get("radial") is None:
                 raise ValueError("create a pie or donut before configuring radial properties")
             chart = state["radial"]
-            if expected_slices is not None and len(chart["slices"]) != expected_slices:
-                raise ValueError("radial style replay requires the same slice count")
+            replay = expected_slices is not None
+            if replay:
+                from ._replay_data import preserve_radial_split
+
+                if len(chart["slices"]) != expected_slices:
+                    raise ValueError("radial style replay requires the same slice count")
+                # A detail list is replaced wholesale by _merge. Fill its
+                # values from the destination before resetting any styles.
+                split = copy.deepcopy(properties.get("split"))
+                preserve_radial_split(split, chart.get("split"))
+                properties["split"] = split
             if "slices" in properties or "value" in properties:
                 raise ValueError("use set_values to change radial data")
             if reset:
                 from ._native import default_radial_json
                 baseline = json.loads(default_radial_json())
                 baseline['slices'] = chart['slices']
+                if "split" not in properties:
+                    baseline["split"] = chart.get("split")
                 chart = state['radial'] = baseline
             _merge(chart, properties)
-            if any(k in properties for k in ('label_format','label_decimals','value_suffix')):
-                def clear_text(nodes):
-                    for node in nodes:
-                        node.pop('text', None)
-                        clear_text(node.get('children', []))
-                clear_text(chart['slices'])
             if style is not None:
                 _merge(chart["style"], style)
             if slices is not None:
@@ -1299,21 +1303,7 @@ class Figure(FigureMethods):
                         raise ValueError("use set_values to change radial data")
                     if isinstance(patch.get("style"), dict) and chart["slices"][index]["style"] is None:
                         chart["slices"][index]["style"] = copy.deepcopy(chart["style"])
-                    def merge_node(node, changes):
-                        if 'value' in changes:
-                            raise ValueError('use apply_settings to change hierarchy data')
-                        changes = copy.deepcopy(changes)
-                        children = changes.pop('children', None)
-                        _merge(node, changes)
-                        if 'text' not in changes:
-                            node.pop('text',None)
-                        if children is not None:
-                            if len(children) != len(node.get('children',[])):
-                                raise ValueError('radial style replay requires the same hierarchy')
-                            for child, update in zip(node['children'], children):
-                                merge_node(child, update)
-
-                    merge_node(chart["slices"][index], patch)
+                    _merge_radial_node(chart["slices"][index], patch, replay=replay)
             return self.apply_settings(state)
 
     def configure_bounded(self, kind=None, *, style=None, series=None, expected_categories=None, expected_series=None, reset=False, **properties):
@@ -1405,9 +1395,10 @@ class Figure(FigureMethods):
         original plot at the same DPI before replaying its settings.
         The default emits public Figure/Axes/Axis/Artist setters. Figgy-only
         state without a corresponding object setter remains an explicit advanced
-        block; nothing is silently omitted. ``mode='exact'`` restores the complete
-        document, including identities. ``compact=False`` expands that diagnostic
-        form. These modes require the same panels, source columns, and DPI.
+        block. ``mode='exact'`` restores appearance and identities.
+        ``compact=False`` expands that diagnostic form. These modes require the
+        same panels, source columns and DPI. Radial charts use the destination
+        values and require the same slice hierarchy and detail split.
         ``mode='standalone'`` creates a new Figure and embeds a project snapshot.
         For a displayed Jupyter widget, use :meth:`to_code_async` to export it.
         For a separate binary file, use :meth:`save_project`.
@@ -1702,6 +1693,27 @@ def _axis_key(side):
         return {"bottom": "bottom_x", "top": "top_x", "left": "left_y", "right": "right_y"}[side]
     except KeyError:
         raise ValueError(f"unknown axis side: {side}") from None
+
+
+def _merge_radial_node(node, patch, *, replay):
+    if "value" in patch:
+        raise ValueError("use apply_settings to change hierarchy data")
+    changes = dict(patch)
+    children = changes.pop("children", None)
+    _merge(node, changes)
+    if replay and "text" not in changes:
+        node.pop("text", None)
+    elif "text" in changes and "text_generated" not in changes:
+        node.pop("text_generated", None)
+    # A missing child list means a leaf in an exported recipe, but a
+    # partial edit such as changing one parent's color leaves its tree alone.
+    if children is not None or replay:
+        resident = node.get("children", ())
+        children = () if children is None else children
+        if len(children) != len(resident):
+            raise ValueError("radial style replay requires the same hierarchy")
+        for child, update in zip(resident, children):
+            _merge_radial_node(child, update, replay=replay)
 
 
 def _merge(base, patch):

@@ -216,16 +216,19 @@ outside this block. Concurrent accepted native edits are detected at commit.
 
 `fig.to_code()` and Copy Python prefer public object calls for Cartesian and
 bounded appearance. Replay targets an existing Figure with matching panel
-ownership, stable artist IDs, source bindings and DPI; the destination Figure
-identity is retained. Named Figgy objects cover materials, decorations, palettes, sparse overrides,
+ownership, stable artist IDs, source bindings and DPI. Both forms of
+`mode="api"` preserve the destination Figure ID. Replay applies a named
+renderer theme before restoring individual color and label edits. Named Figgy
+objects cover materials, decorations, palettes, sparse overrides,
 fields, vectors, contours, polar projections, annotations and colorbar axes.
 The library does not claim full Matplotlib API coverage; exact internal state
 that lacks a visual authoring API retains a clearly marked recovery block. Style constants are shortened only
 when they round-trip to the same renderer f32 value. Scientific values and arrays
 are never rounded by export.
 
-`fig.to_code(mode="exact")` is the full recovery form: it restores the complete
-accepted SSOT, including identities, editor metadata and advanced chart state.
+`fig.to_code(mode="exact")` restores accepted appearance settings, including
+identities, editor metadata and advanced chart state. Like default replay,
+it uses the destination's data. Use `mode="standalone"` to include the data.
 `compact=False` expands that form for diagnostics. Exact recovery tests continue
 to compare complete SSOT and arrays; public-API tests separately compare actual
 Matplotlib properties, current native pixels and future automatic/fixed tick
@@ -401,8 +404,25 @@ none/inside/outside, and radar none/values/emphasized.
 
 `chart.set_split(index, values, labels=..., colors=..., inner_radius=...)` creates
 a pie detail chart whose child values must sum to the parent. Existing detail
-slices are edited with `slice(i, detail=True)`. Appearance export retains those
-resident child values. `chart.decoration("title").set_offset((x, y))`, named
+slices are edited with `slice(i, detail=True)`. Replay checks the slice count,
+split parent and child hierarchy before committing any changes. For example,
+with `ax` and `other_ax` on two figures at the same DPI,
+
+```python
+ax.pie([3, 3], label_format="percent")
+ax.chart.set_split(1, [1, 2], labels=["North", "South"])
+other_ax.pie([1, 4])
+other_ax.chart.set_split(1, [3, 1])
+exec(ax.figure.to_code(), {"fig": other_ax.figure})
+# The detail labels are North and South, with shares of 75% and 25%.
+```
+
+Automatic text follows changes to values, names and formatting. These edits
+preserve explicit slice text. A chart-level `reset_style()` returns value
+labels to automatic formatting. Replaying appearance restores the source's
+choice of automatic or explicit text.
+
+`chart.decoration("title").set_offset((x, y))`, named
 axis/value/spoke/slice labels and `chart.set_plot_bounds((left, top, width,
 height))` use points; `set_plot_bounds(None)` restores automatic layout.
 

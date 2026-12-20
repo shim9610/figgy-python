@@ -246,6 +246,35 @@ def assert_public_replay(source, target):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("kind", ["scatter", "pie"])
+@pytest.mark.parametrize("theme", ["dashboard", "midnight", None])
+def test_replay_theme_and_custom_colors_over_an_existing_theme(backend, kind, theme):
+    with fg.Figure(backend=backend) as source, fg.Figure(backend=backend) as target:
+        for fig in (source, target):
+            if kind == "scatter":
+                fig.axes[0].scatter([1, 2, 3], [1, 3, 2], id="points")
+            else:
+                fig.axes[0].pie([1, 2, 3])
+        if theme:
+            source.set_theme(theme)
+        source.set_facecolor("#f4edda")
+        if kind == "scatter":
+            source.artist("points").set_color("#ec3e65")
+        else:
+            source.axes[0].chart.slice(0).set_color("#ec3e65")
+        target.set_theme("dashboard-dark")
+        before, target_id = source.get_settings(), target.id
+        exec(source.to_code(), {"fig": target})
+        replay = target.get_settings()
+        assert target.id == target_id
+        assert replay["identity"].get("theme") == theme
+        for key in ("config", "background", "radial", "series"):
+            assert replay.get(key) == before.get(key), key
+        if backend == "native":
+            np.testing.assert_array_equal(target.render_rgba(), source.render_rgba())
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize(
     "feature",
     [

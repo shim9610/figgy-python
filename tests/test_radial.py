@@ -118,13 +118,168 @@ def test_radial_pick_prepare_and_explicit_value_replacement():
         assert fig.info["allocation_mode"] == "bounded"
 
 
-def test_radial_style_replay_rejects_a_different_slice_count():
-    with make() as source, figgy.Figure(backend="native", figsize=(5, 4)) as destination:
-        destination.axes[0].pie([1, 2, 3])
-        before = destination.get_settings()
-        with pytest.raises(ValueError, match="same slice count"):
-            exec(source.to_code(mode='exact'), {"fig": destination})
-        assert destination.get_settings() == before
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("mode", ["api", "exact"])
+@pytest.mark.parametrize("compact", [True, False])
+def test_radial_replay_matches_the_whole_tree_before_editing(backend, mode, compact):
+    with figgy.Figure(backend=backend) as source, figgy.Figure(
+        backend=backend, figsize=(5, 4)
+    ) as target:
+        source.axes[0].pie([3, 3, 2], labels=list("ABC"), label_format="percent")
+        target.axes[0].pie([7, 7, 6])
+
+        def recipe():
+            code = source.to_code(mode=mode, compact=compact)
+            assert "'value':" not in code
+            return code
+
+        def reject(figure, code, reason):
+            before, revision = figure.get_settings(), figure.revision
+            with pytest.raises(ValueError, match=reason):
+                exec(code, {"fig": figure})
+            assert figure.get_settings() == before
+            assert figure.revision == revision
+
+        flat = recipe()
+        source.axes[0].chart.set_split(1, [1, 2], labels=["one", "two"], inner_radius=0.3)
+        detail = recipe()
+        reject(target, detail, "split")
+        target.axes[0].chart.set_split(0, [4, 3])
+        reject(target, flat, "split")
+        reject(target, detail, "split")
+        target.axes[0].chart.set_split(1, [1, 2, 4])
+        reject(target, detail, "split")
+        target.axes[0].chart.set_split(1, [4, 3])
+        revision = target.revision
+        exec(detail, {"fig": target})
+        assert target.revision == revision + 1
+        chart = target.get_settings()["radial"]
+        assert [s["value"] for s in chart["slices"]] == [7, 7, 6]
+        assert [s["label"] for s in chart["slices"]] == list("ABC")
+        assert chart["split"]["kind"] == source.get_settings()["radial"]["split"]["kind"]
+        children = chart["split"]["children"]
+        assert [s["value"] for s in children] == [4, 3]
+        assert [s["label"] for s in children] == ["one", "two"]
+        assert [s["text"] for s in children] == ["57.1%", "42.9%"]
+        for count in (2, 4):
+            with figgy.Figure(backend=backend, figsize=(5, 4)) as other:
+                other.axes[0].pie([1] * count)
+                reject(other, flat, "same slice count")
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("variable", ["len", "any", "_radial", "ValueError"])
+def test_pie_recipe_accepts_valid_names_and_resets_old_label_text(backend, variable):
+    with figgy.Figure(backend=backend) as source, figgy.Figure(backend=backend) as target:
+        source.axes[0].pie([2, 3], label_format="percent")
+        artist = target.axes[0].pie([9, 1])
+        artist.set_slice(0, text="Old manual label")
+        code = source.to_code(variable)
+        exec(code, {variable: target})
+        assert target.get_settings()["radial"]["slices"][0]["text"] == "90%"
+        with figgy.Figure(backend=backend) as other:
+            other.axes[0].pie([1, 1, 1])
+            with pytest.raises(ValueError, match="same slice count"):
+                exec(code, {variable: other})
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_radial_generated_labels_follow_edits_and_explicit_text_survives(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        artist = ax.pie([3, 3, 2], labels=list("ABC"))
+        artist.set_slice(0, text="A\n37.5%")  # Intentionally identical to the initial label.
+        ax.chart.slice(1).set_label("second")
+        artist.set_values([3, 2, 5])
+        before = fig.get_settings()
+        assert [s["text"] for s in before["radial"]["slices"]] == [
+            "A\n37.5%", "second\n20%", "C\n50%"
+        ]
+        fig.edit_property("bounded/series/slice_0_2", "Slice/value", 3, expected_revision=fig.revision)
+        assert [s["text"] for s in fig.get_settings()["radial"]["slices"]] == [
+            "A\n37.5%", "second\n25%", "C\n37.5%"
+        ]
+        fig.undo()
+        assert fig.get_settings() == before
+        fig.configure_radial(label_format="Percent")
+        for mode in ("api", "exact"):
+            with figgy.Figure(backend=backend) as target:
+                target.axes[0].pie([1, 2, 1])
+                exec(fig.to_code(mode=mode), {"fig": target})
+                slices = target.get_settings()["radial"]["slices"]
+                assert [s["text"] for s in slices] == ["A\n37.5%", "50%", "25%"]
+                assert not slices[0].get("text_generated")
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_radial_document_replay_preserves_values_and_reset_preserves_split(backend):
+    with figgy.Figure(backend=backend) as source, figgy.Figure(backend=backend) as target:
+        source.axes[0].pie([3, 3], label_format="percent")
+        source.axes[0].chart.set_split(1, [1, 2])
+        target.axes[0].pie([1, 4])
+        document = source.get_settings()
+        before = target.get_settings()
+        with pytest.raises(ValueError, match="split"):
+            target.apply_settings(document, preserve_data=True)
+        assert target.get_settings() == before
+        target.axes[0].chart.set_split(1, [3, 1])
+        target.configure_radial(reset=True)
+        target.apply_settings(document, preserve_data=True)
+        assert source.get_settings() == document
+        radial = target.get_settings()["radial"]
+        assert [(s["value"], s["text"]) for s in radial["slices"]] == [(1, "20%"), (4, "80%")]
+        assert [(s["value"], s["text"]) for s in radial["split"]["children"]] == [
+            (3, "75%"), (1, "25%")
+        ]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_sunburst_reset_style_restores_nested_automatic_labels(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.sunburst([{"label": "All", "children": [
+            {"label": "A", "value": 2}, {"label": "B", "value": 3},
+        ]}])
+        state = fig.get_settings()
+        first = state["radial"]["slices"][0]["children"][0]
+        first.update(text="Manual", text_generated=False)
+        fig.apply_settings(state)
+        assert fig.get_settings()["radial"]["slices"][0]["children"][0]["text"] == "Manual"
+        ax.chart.reset_style()
+        children = fig.get_settings()["radial"]["slices"][0]["children"]
+        assert [s["value"] for s in children] == [2, 3]
+        assert all(s["text_generated"] for s in children)
+        assert children[0]["text"] == "A\n40%"
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_radial_replay_detects_added_descendants_and_preserves_nested_values(backend):
+    def tree(a, b, deeper):
+        leaf = {"label": "A", "value": a}
+        if deeper:
+            leaf["children"] = [{"label": "child", "value": a}]
+        return [{"label": "All", "children": [leaf, {"label": "B", "value": b}]}]
+
+    with figgy.Figure(backend=backend) as source, figgy.Figure(backend=backend) as target:
+        source.axes[0].sunburst(tree(2, 3, False))
+        target.axes[0].sunburst(tree(4, 6, True))
+        for mode in ("api", "exact"):
+            for a, b in ((source, target), (target, source)):
+                before, revision = b.get_settings(), b.revision
+                with pytest.raises(ValueError, match="hierarchy"):
+                    exec(a.to_code(mode=mode), {"fig": b})
+                assert (b.get_settings(), b.revision) == (before, revision)
+        with figgy.Figure(backend=backend) as flat:
+            flat.axes[0].pie([1])
+            with pytest.raises(ValueError, match="hierarchy"):
+                exec(flat.to_code(), {"fig": source})
+        with figgy.Figure(backend=backend) as other:
+            other.axes[0].sunburst(tree(9, 8, True))
+            exec(target.to_code(), {"fig": other})
+            root = other.get_settings()["radial"]["slices"][0]
+            assert root["value"] == 17
+            assert [n["value"] for n in root["children"]] == [9, 8]
+            assert root["children"][0]["children"][0]["value"] == 9
 
 
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
