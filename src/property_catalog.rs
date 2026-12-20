@@ -63,6 +63,21 @@ fn control_key(field: &Field) -> &str {
         _ => field.path.rsplit('/').next().unwrap_or(""),
     }
 }
+// Renderer wire names shared by desktop, Python and the notebook inspector.
+pub(crate) const LINE_STYLES: &[&str] = &[
+    "Solid",
+    "Dash",
+    "Dot",
+    "DashDot",
+    "DashDotDot",
+    "ShortDash",
+    "ShortDot",
+    "ShortDashDot",
+    "LongDash",
+    "LongDashDot",
+    "LongDashDotDot",
+];
+
 fn choices(path: &str, value: &Value) -> Vec<Value> {
     let key = path.rsplit('/').next().unwrap_or("");
     let values: &[&str] = match key {
@@ -133,19 +148,7 @@ fn choices(path: &str, value: &Value) -> Vec<Value> {
             &["ColumnsAreY", "ColumnsAreX"]
         }
         "interpolation" if path.contains("/polar/") => &["Chord", "Arc"],
-        "line_style" => &[
-            "Solid",
-            "Dash",
-            "Dot",
-            "DashDot",
-            "DashDotDot",
-            "ShortDash",
-            "ShortDot",
-            "ShortDashDot",
-            "LongDash",
-            "LongDashDot",
-            "LongDashDotDot",
-        ],
+        "line_style" => LINE_STYLES,
         "interpolation" if value.is_string() => &["Linear", "StepPre", "StepPost", "StepMid"],
         "point_shape" => &[
             "Circle",
@@ -177,21 +180,7 @@ fn choices(path: &str, value: &Value) -> Vec<Value> {
         ],
         "pivot" => &["Tail", "Middle", "Tip"],
         "axis" if value == "X" || value == "Y" => &["X", "Y"],
-        "style" if value == "Solid" || value == "Dash" || value == "Dot" || value == "DashDot" => {
-            &[
-                "Solid",
-                "Dash",
-                "Dot",
-                "DashDot",
-                "DashDotDot",
-                "ShortDash",
-                "ShortDot",
-                "ShortDashDot",
-                "LongDash",
-                "LongDashDot",
-                "LongDashDotDot",
-            ]
-        }
+        "style" if value.as_str().is_some_and(|v| LINE_STYLES.contains(&v)) => LINE_STYLES,
         "orientation" | "direction" if value == "Vertical" || value == "Horizontal" => {
             &["Vertical", "Horizontal"]
         }

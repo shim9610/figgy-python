@@ -4,6 +4,7 @@ import math
 import numpy as np
 from . import _style_runtime, _chart_text
 from ._validation import alpha_value, finite_range
+from ._lines import stroke_pattern
 
 
 def family(settings):
@@ -243,7 +244,7 @@ class ChartMethods:
         The center and errors on the other axis remain visible.
         Widths, marker diameter and cap sizes use Python points.
         """
-        from .figure import _array, _color, _line_format, _numeric_array, _COLORS, _MARKERS, _LINES
+        from .figure import _array, _color, _line_format, _numeric_array, _COLORS, _MARKERS
         parsed = _line_format(fmt, 'errorbar') if fmt is not None else {'marker': 'o', 'linestyle': '-'}
         if color is None:
             color = parsed.get('color')
@@ -298,7 +299,7 @@ class ChartMethods:
         )
         prefix = 'ScatterErrorbar'
         if linestyle not in (None, '', 'none', 'None', ' '):
-            style['line'] = dict(line_style=_LINES.get(linestyle, linestyle), line_color=color, line_width=float(linewidth)*px)
+            style['line'] = dict(line_style=stroke_pattern(linestyle), line_color=color, line_width=float(linewidth)*px)
             prefix = 'LineScatterErrorbar'
         suffix = 'XY' if len(errors) == 2 else 'X' if xerr is not None else 'Y'
         return self._add(x, y, {prefix+suffix: style}, label, id, extra_columns=columns,

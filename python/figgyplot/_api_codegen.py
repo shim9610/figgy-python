@@ -11,6 +11,7 @@ import pprint
 import numpy as np
 
 from . import _document
+from ._lines import line_symbol
 
 
 def _points(pixels, dpi):
@@ -354,7 +355,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
             node = cfg[key]
             spine = f"{ax}.spines[{side!r}]"
             emit(
-                f"{spine}.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={dict(Solid='-', Dash='--', Dot=':', DashDot='-.').get(node['line_style'], node['line_style'])!r})"
+                f"{spine}.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={line_symbol(node['line_style'])!r})"
             )
             if node["line_offset"]:
                 emit(
@@ -421,7 +422,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                 grid = cfg["grid"]
                 prefix = which + "_" + dim
                 emit(
-                    f"{ax}.grid({grid['show_' + prefix]!r}, which={which!r}, axis={dim!r}, color={color(grid[prefix + '_color'])!r}, linewidth={_points(grid[prefix + '_width'], dpi)!r}, linestyle={dict(Solid='-', Dash='--', Dot=':', DashDot='-.').get(grid[prefix + '_style'], grid[prefix + '_style'])!r})"
+                    f"{ax}.grid({grid['show_' + prefix]!r}, which={which!r}, axis={dim!r}, color={color(grid[prefix + '_color'])!r}, linewidth={_points(grid[prefix + '_width'], dpi)!r}, linestyle={line_symbol(grid[prefix + '_style'])!r})"
                 )
     # Stable lookup avoids the label-filtering/index association bug in legends.
     for spec in settings["series"]:
@@ -430,7 +431,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
         if "line" in body:
             line = body["line"]
             emit(
-                f"{artist}.set(color={color(line['line_color'])!r}, linewidth={_points(line['line_width'], dpi)!r}, linestyle={dict(Solid='-', Dash='--', Dot=':', DashDot='-.').get(line['line_style'], line['line_style'])!r})",
+                f"{artist}.set(color={color(line['line_color'])!r}, linewidth={_points(line['line_width'], dpi)!r}, linestyle={line_symbol(line['line_style'])!r})",
                 force=True,
             )
             if line.get("fill_color") is not None and line.get("fill") is None:
@@ -553,7 +554,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
             colors = contour.get("per_level_color")
             colors = None if colors is None else [color(v) for v in colors]
             emit(
-                f"{artist}.contours.set_style(color={color(line['line_color'])!r}, linewidth={_points(line['line_width'], dpi)!r}, linestyle={dict(Solid='-', Dash='--', Dot=':', DashDot='-.')[line['line_style']]!r}, colors={colors!r})",
+                f"{artist}.contours.set_style(color={color(line['line_color'])!r}, linewidth={_points(line['line_width'], dpi)!r}, linestyle={line_symbol(line['line_style'])!r}, colors={colors!r})",
                 force=True,
             )
             label = contour.get("labels")
@@ -740,7 +741,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                 force=True,
             )
             emit(
-                f"{axis}.line.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={dict(Solid='-', Dash='--', Dot=':', DashDot='-.')[node['line_style']]!r})",
+                f"{axis}.line.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={line_symbol(node['line_style'])!r})",
                 force=True,
             )
             emit(
@@ -859,7 +860,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
         )
         emit(f"{axis}.set_layout_margin({_points(node['out_margin'], dpi)!r})")
         emit(
-            f"{axis}.line.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={dict(Solid='-', Dash='--', Dot=':', DashDot='-.')[node['line_style']]!r})"
+            f"{axis}.line.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={line_symbol(node['line_style'])!r})"
         )
         emit(
             f"{axis}.line.set_position(('outward', {_points(node['line_offset'], dpi)!r}))"

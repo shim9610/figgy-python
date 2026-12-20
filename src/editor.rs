@@ -1240,19 +1240,7 @@ impl Editor {
                 let r = egui::ComboBox::from_label("Stroke")
                     .selected_text(&value)
                     .show_ui(ui, |ui| {
-                        for name in [
-                            "Solid",
-                            "Dash",
-                            "Dot",
-                            "DashDot",
-                            "DashDotDot",
-                            "ShortDash",
-                            "ShortDot",
-                            "ShortDashDot",
-                            "LongDash",
-                            "LongDashDot",
-                            "LongDashDotDot",
-                        ] {
+                        for &name in property_catalog::LINE_STYLES {
                             ui.selectable_value(&mut value, name.into(), name);
                         }
                     });

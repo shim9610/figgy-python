@@ -3,6 +3,8 @@
 import copy
 from dataclasses import dataclass
 
+from ._lines import stroke_pattern
+
 
 @dataclass(frozen=True)
 class ContourLabel:
@@ -42,7 +44,7 @@ class ContourAppearance:
         return tuple(self._node(self.figure.get_settings())["levels"])
 
     def set_style(self, *, color=None, linewidth=None, linestyle=None, colors=...):
-        from .figure import _color, _LINES
+        from .figure import _color
         from ._validation import number as _number
 
         def edit(node):
@@ -53,9 +55,7 @@ class ContourAppearance:
                     _number(linewidth, "linewidth") * self.figure.dpi / 72
                 )
             if linestyle is not None:
-                if linestyle not in _LINES:
-                    raise ValueError("linestyle must be -, --, : or -.")
-                node["line"]["line_style"] = _LINES[linestyle]
+                node["line"]["line_style"] = stroke_pattern(linestyle)
             if colors is not ...:
                 if colors is None:
                     node.pop("per_level_color", None)

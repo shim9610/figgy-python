@@ -8,6 +8,7 @@ import math
 import numpy as np
 from . import _document, _style_runtime
 from ._validation import finite_range
+from ._lines import stroke_pattern
 from ._native import series_template_json, coordinate_defaults_json
 
 
@@ -379,12 +380,10 @@ class AdvancedMethods:
             baseline=float(bottom), direction=orientation.title(), color=_color(color)
         )
         style["scatter"]["point_color"] = _color(color)
-        from .figure import _LINES, _MARKERS
+        from .figure import _MARKERS
 
         if linefmt is not None:
-            if linefmt not in _LINES:
-                raise ValueError("linefmt must be -, --, : or -.")
-            style["stem"]["line_style"] = _LINES[linefmt]
+            style["stem"]["line_style"] = stroke_pattern(linefmt, "linefmt")
         if markerfmt is not None:
             if markerfmt not in _MARKERS:
                 raise ValueError("unsupported markerfmt")

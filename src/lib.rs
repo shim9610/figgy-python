@@ -2048,6 +2048,7 @@ impl FigureAccess<'_> {
         Ok(PyBytes::new(py, &bytes))
     }
     fn hit_test(&mut self, x: f32, y: f32) -> PyResult<Option<String>> {
+        selection::validate_point(x, y)?;
         if self.data.document.is_some() {
             let frame = self.document_frame()?;
             let map = frame.decorations();
@@ -2272,6 +2273,7 @@ impl FigureAccess<'_> {
         Ok(moved)
     }
     fn pick_json(&mut self, py: Python<'_>, x: f32, y: f32) -> PyResult<String> {
+        selection::validate_point(x, y)?;
         if self.data.document.is_some() {
             return py.detach(|| self.pick_document(x, y));
         }
@@ -2729,6 +2731,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(axis_edit::complete_axis_edit_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::scale_axes_json, m)?)?;
     m.add_function(wrap_pyfunction!(axis_edit::tick_mode_json, m)?)?;
+    m.add(
+        "_LINE_STYLES",
+        pyo3::types::PyTuple::new(m.py(), property_catalog::LINE_STYLES.iter().copied())?,
+    )?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

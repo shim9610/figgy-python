@@ -5,6 +5,7 @@ import uuid
 import numpy as np
 from . import _document
 from . import _style_runtime
+from ._lines import stroke_pattern
 
 
 from ._color_scale import colorbar
@@ -263,7 +264,7 @@ class FeatureMethods:
         allowed={'arrowstyle','color','linewidth','lw','linestyle','ls','head_length','head_width'}
         if set(props)-allowed:raise NotImplementedError('unsupported arrow properties: '+', '.join(sorted(set(props)-allowed)))
         if props.get('arrowstyle','->')!='->':raise NotImplementedError('renderer supports straight -> arrows only')
-        from .figure import _color,_LINES
+        from .figure import _color
         with self.figure.batch_update():
             note=self.text(*position,text,transform=textcoords,id=id,**kwargs)
             if arrowprops is not None:
@@ -271,7 +272,7 @@ class FeatureMethods:
                 note.arrow_patch=self._add_annotation('Arrow',id=note.id+'/arrow',from_=origin,to=destination,text=None,
                     style=dict(line=dict(color=_color(props.get('color','black')),
                         width=float(props.get('linewidth',props.get('lw',1)))*unit,
-                        style=_LINES.get(props.get('linestyle',props.get('ls','-')),props.get('linestyle','-'))),
+                        style=stroke_pattern(props.get('linestyle', props.get('ls', '-')))),
                         head_length=float(props.get('head_length',8))*unit,head_width=float(props.get('head_width',6))*unit))
         return note
 
@@ -299,7 +300,7 @@ class FeatureMethods:
         return self._reference_line('X', x, color, linewidth, linestyle, ls, alpha, label, id)
 
     def _reference_line(self, axis, value, color, width, linestyle, ls, alpha, label, id):
-        from ._annotation_api import annotation_label, stroke_pattern
+        from ._annotation_api import annotation_label
         from ._validation import alpha_value, number
         from .figure import _color
 

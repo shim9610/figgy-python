@@ -9,6 +9,8 @@ import keyword
 import pprint
 from textwrap import indent
 
+from ._lines import line_symbol
+
 
 def editor_code_payload(settings, defaults, dpi=120, variable='fig'):
     """An auxiliary code export must never prevent an accepted chart opening."""
@@ -321,7 +323,7 @@ def settings_to_code(settings, defaults, dpi=120, variable="fig", *, compact=Tru
         if "line" in style:
             line = style["line"]
             properties["linewidth"] = line.pop("line_width") * 72 / dpi
-            properties["linestyle"] = {"Solid": "-", "Dash": "--", "Dot": ":", "DashDot": "-."}.get(line["line_style"], line["line_style"])
+            properties["linestyle"] = line_symbol(line["line_style"])
             del line["line_style"]
         if "scatter" in style:
             properties["markersize"] = style["scatter"].pop("point_size") * 144 / dpi

@@ -10,6 +10,7 @@ from datetime import date
 import numpy as np
 
 from ._validation import number as _number
+from ._lines import line_symbol, stroke_pattern
 
 
 @dataclass(frozen=True)
@@ -404,7 +405,7 @@ class Spine:
         return tuple(c[k] for k in "rgba")
 
     def set(self, **properties):
-        from .figure import _color, _LINES
+        from .figure import _color
 
         fig = self.axes.figure
         state = fig.get_settings()
@@ -417,7 +418,7 @@ class Spine:
             elif key in ("linewidth", "lw"):
                 node["line_width"] = _number(value, "linewidth") * fig.dpi / 72
             elif key in ("linestyle", "ls"):
-                node["line_style"] = _LINES.get(value, value)
+                node["line_style"] = stroke_pattern(value)
             else:
                 raise ValueError(f"unsupported spine property: {key}")
         fig.apply_settings(state)
@@ -1108,10 +1109,8 @@ class ArtistMethods:
         return self
 
     def get_linestyle(self):
-        from .figure import _LINES
-
         value = self._body(self.figure.get_settings())["line"]["line_style"]
-        return {v: k for k, v in _LINES.items()}.get(value, value)
+        return line_symbol(value)
 
     def set_linestyle(self, value):
         self.figure.update(self.id, linestyle=value)

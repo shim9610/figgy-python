@@ -450,3 +450,30 @@ def test_errorbar_fit_keeps_only_drawable_centers_and_finite_endpoints(backend, 
         fig.fit(padding=0)
         assert ax.get_xlim() == pytest.approx([-5, 9])
         assert ax.get_ylim() == pytest.approx([1, 6 if gap else 102])
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_invalid_pointer_cannot_clear_the_previous_selection(bounded):
+    with figgy.Figure(backend="native") as fig:
+        ax = fig.axes[0]
+        if bounded:
+            ax.pie([1, 2, 3])
+            ax.set_title("Selected")
+            fig.select_object("chart_title")
+            selection = fig.selection_bounds()
+        else:
+            ax.plot([0, 1], [0, 0], id="signal")
+            ax.set_xlim(0, 1)
+            ax.set_ylim(-1, 1)
+            fig.render_rgba()
+            x, y, w, h = json_bounds(fig, "data_area")["rect"]
+            assert fig.select(x + w / 2, y + h / 2) == "signal"
+            selection = fig.selection_details()
+        assert selection
+        before = fig.get_settings(), fig.revision
+        for x, y in ((np.nan, 0), (0, np.inf), (-np.inf, 0), (0, 1e100)):
+            for edit_area in (True, False):
+                with pytest.raises(ValueError, match="coordinates must be finite"):
+                    fig.select(x, y, edit_area=edit_area)
+        assert (fig.get_settings(), fig.revision) == before
+        assert (fig.selection_bounds() if bounded else fig.selection_details()) == selection

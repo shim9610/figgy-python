@@ -377,3 +377,47 @@ def test_pyplot_twin_becomes_current_and_empty_artist_lists_are_safe(backend, na
         assert plt.gca() is parent
         exec(code, {"fig": fig})
         assert plt.gca() is twin
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_public_stroke_names_and_editors_roundtrip_all_line_presets(backend):
+    def draw(fig):
+        ax = fig.axes[0]
+        line, = ax.plot([0, 1, 2], [0, 1, 0], ls="dashed", id="line")
+        ax.errorbar([0, 1], [0, 1], yerr=0.25, linestyle="dotted", id="errors")
+        field = ax.contour(
+            np.arange(3.), np.arange(3.), np.arange(9.).reshape(3, 3), levels=[1, 3], id="field"
+        )
+        return ax, line, field
+
+    with fg.Figure(backend=backend) as fig:
+        ax, line, field = draw(fig)
+        assert line.get_linestyle() == "--"
+        line.set_linestyle("dashdot")
+        assert line.get_linestyle() == "-."
+        ax.grid(ls="dotted")
+        ax.spines["bottom"].set_linestyle("solid")
+        field.contours.set_style(linestyle="ShortDashDot")
+        ax.annotate("here", (.3, .5), xytext=(.1, .2), arrowprops={"ls": "LongDash"}, id="note")
+        presets = (
+            "Solid", "Dash", "Dot", "DashDot", "DashDotDot", "ShortDash", "ShortDot",
+            "ShortDashDot", "LongDash", "LongDashDot", "LongDashDotDot",
+        )
+        for index, name in enumerate(presets):
+            ax.axvline(index / 10, ls=name, id=f"rule{index}")
+        state = fig.get_settings()
+        assert state["config"]["grid"]["major_x_style"] == "Dot"
+        assert next(iter(state["series"][1]["render_type"].values()))["line"]["line_style"] == "Dot"
+        items = state["config"]["annotations"]["items"]
+        assert items[1]["kind"]["Arrow"]["style"]["line"]["style"] == "LongDash"
+        assert tuple(i["kind"]["ReferenceLine"]["style"]["style"] for i in items[2:]) == presets
+        if backend == "webgpu":
+            assert tuple(fig.widget(auto_prepare=False).line_styles) == presets
+        code = fig.to_code()
+        with fg.Figure(backend=backend) as replay:
+            draw(replay)
+            exec(code, {"fig": replay})
+            restored = replay.get_settings()
+            assert restored["series"] == state["series"]
+            assert restored["config"]["annotations"] == state["config"]["annotations"]
+            assert restored["config"]["grid"] == state["config"]["grid"]

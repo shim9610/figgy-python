@@ -8,6 +8,7 @@ import copy
 import math
 
 from ._validation import number as _number
+from ._lines import stroke_pattern
 
 _ALLOWED = {
     "direction",
@@ -36,7 +37,7 @@ _ALLOWED = {
 
 def _prepare_options(fig, options):
     """Validate/convert once per call, regardless of the number of axes."""
-    from .figure import _color, _LINES
+    from .figure import _color
 
     result = dict(options)
     unit = fig.dpi / 72
@@ -51,7 +52,7 @@ def _prepare_options(fig, options):
         elif name == "grid_alpha":
             result[name] = _number(value, name)
         elif name == "grid_linestyle":
-            result[name] = _LINES.get(value, value)
+            result[name] = stroke_pattern(value)
         elif name == "labelfontfamily":
             result[name] = fig._check_font(value)
         elif name == "direction":

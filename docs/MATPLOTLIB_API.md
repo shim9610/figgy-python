@@ -88,6 +88,11 @@ The renderer places reference lines in the parent panel. `axhline()` and
 `fmt="none"` for only the error strokes, or `fmt="rs--"` for connected red
 squares. Explicit colors and sizes take priority over style defaults.
 
+Use `linestyle="dashed"` or `linestyle="--"` for the same stroke. The other
+name and symbol pairs are `solid` and `-`, `dotted` and `:`, and `dashdot` and
+`-.`. Editor presets such as `ShortDash` and `LongDashDot` also work in Python.
+For example, `ax.axvline(2, ls="ShortDash")` keeps that preset in `fig.to_code()`.
+
 `savefig()` and `savefig_async()` accept file paths or binary streams.
 SVG can also go to a text stream. `transparent=True` affects a single export.
 `bbox_inches="tight"` issues a warning and keeps the full page. Call

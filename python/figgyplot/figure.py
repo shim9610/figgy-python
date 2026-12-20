@@ -17,12 +17,12 @@ from . import _document
 from . import _style_runtime
 from . import _chart_text
 from ._colors import TAB10, rgba as _color
+from ._lines import stroke_pattern
 from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
 from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 
 _COLORS = TAB10[:6]
 _MARKERS = {"o": "CircleFilled", "s": "SquareFilled", "^": "TriangleFilled", "v": "TriangleDownFilled", "D": "DiamondFilled", "+": "Plus", "x": "Cross", "*": "StarFilled", "<": "TriangleLeftFilled", ">": "TriangleRightFilled", "p": "PentagonFilled", "h": "HexagonFilled", "8": "OctagonFilled", "P": "PlusFilled", "X": "CrossFilled"}
-_LINES = {"-": "Solid", "--": "Dash", ":": "Dot", "-.": "DashDot"}
 _LEGEND_LOCATIONS = {'upper left': 'TopLeft', 'upper right': 'TopRight',
                      'lower left': 'BottomLeft', 'lower right': 'BottomRight'}
 
@@ -874,7 +874,7 @@ class Figure(FigureMethods):
                     elif key == "markersize" and "scatter" in style:
                         style["scatter"]["point_size"] = float(value) * self.dpi / 144
                     elif key == "linestyle" and "line" in style:
-                        style["line"]["line_style"] = _LINES.get(value, value)
+                        style["line"]["line_style"] = stroke_pattern(value)
                     elif key == "label":
                         label = copy.deepcopy(cfg["legend"]["content"])
                         label["segments"] = _segments(value, dpi=self.dpi)
@@ -1364,13 +1364,14 @@ class Figure(FigureMethods):
             self._require_open()
             if self.backend != "native":
                 raise RuntimeError("select requires backend='native'; pick data in the WebGPU widget")
+            x, y = float(x), float(y)
             if not edit_area and self._native._has_document_chart:
-                self._selection = json.loads(self._native.pick_json(float(x), float(y)))
+                self._selection = json.loads(self._native.pick_json(x, y))
                 self._changed()
                 return self._selection
-            hit = self._native.hit_test(float(x), float(y))
+            hit = self._native.hit_test(x, y)
             if hit in (None, "data_area") and not edit_area:
-                picked = json.loads(self._native.pick_json(float(x), float(y)))
+                picked = json.loads(self._native.pick_json(x, y))
                 hit = picked["target"] if picked else None
             else:
                 self._native.clear_data_selection()
@@ -2177,7 +2178,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         if not math.isfinite(float(linewidth)) or linewidth < 0 or not math.isfinite(float(markersize)) or markersize < 0:
             raise ValueError("line and marker sizes must be nonnegative and finite")
         # Python API uses points; renderer uses pixel widths and marker radii.
-        line = {"line_style": _LINES.get(linestyle, linestyle), "line_color": color, "line_width": float(linewidth) * self.figure.dpi / 72}
+        line = {"line_style": "Solid" if marker_only_format else stroke_pattern(linestyle), "line_color": color, "line_width": float(linewidth) * self.figure.dpi / 72}
         if interpolation not in ('Linear', 'StepPre', 'StepPost', 'StepMid'):
             raise ValueError('unsupported line interpolation')
         line['interpolation'] = interpolation

@@ -2,6 +2,13 @@
 use super::*;
 use renderer::config::PickedDataRef;
 
+pub(super) fn validate_point(x: f32, y: f32) -> PyResult<()> {
+    if !x.is_finite() || !y.is_finite() {
+        return Err(invalid("selection coordinates must be finite f32 values"));
+    }
+    Ok(())
+}
+
 impl FigureAccess<'_> {
     pub(super) fn selected_data(&self) -> Option<&PickedDataRef> {
         self.data

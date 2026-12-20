@@ -1979,8 +1979,13 @@ def test_annotation_drawing_editing_and_cancel_in_both_hosts(tmp_path, family):
             if tool=='arrow':
                 assert ('Data' if any(axes) else 'Ratio') in items(page.evaluate(ROOT+'.snapshot()'))[-1]['kind']['Arrow']['from']
                 field=page.locator('[data-property=head_length]');field.fill('14');field.dispatch_event('change');page.evaluate(ROOT+'.flush()')
-                page.locator('[data-property=line_style]').select_option('Dash');page.evaluate(ROOT+'.flush()')
-                assert items(page.evaluate(ROOT+'.snapshot()'))[-1]['kind']['Arrow']['style']['head_length']==14
+                stroke = page.locator('[data-property=line_style]')
+                for pattern in ('Dash', 'ShortDash'):
+                    stroke.select_option(pattern)
+                    page.evaluate(ROOT+'.flush()')
+                    style = items(page.evaluate(ROOT+'.snapshot()'))[-1]['kind']['Arrow']['style']
+                    assert style['head_length'] == 14
+                    assert style['line']['style'] == pattern
         execute('await fig.sync()');state=json.loads(execute('print(json.dumps(fig.get_settings()))'))
         assert items(state)==items(page.evaluate(ROOT+'.snapshot()'))
         count=len(items(state));page.locator('[data-delete-annotation]').click();page.evaluate(ROOT+'.flush()')

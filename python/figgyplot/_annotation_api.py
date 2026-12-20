@@ -2,6 +2,8 @@
 
 import copy
 
+from ._lines import stroke_pattern
+
 
 def anchor(xy, coords):
     from ._validation import number as _number
@@ -37,14 +39,6 @@ def annotation_label(figure, text, *, fontsize=11, color="black", fontfamily=Non
     if fontfamily is not None:
         rich["font"] = figure._check_font(fontfamily)
     return rich
-
-
-def stroke_pattern(linestyle):
-    from .figure import _LINES
-
-    if not isinstance(linestyle, str) or linestyle not in _LINES:
-        raise ValueError("linestyle must be -, --, : or -.")
-    return _LINES[linestyle]
 
 
 class AnnotationEditing:

@@ -1,5 +1,7 @@
 """Public annotation recipes shared by Cartesian and bounded exporters."""
 
+from ._lines import line_symbol
+
 
 def annotation_calls(layer, axes, variable, dpi, rich_arg):
     from ._api_codegen import _color_literal as color, _points
@@ -43,7 +45,7 @@ def annotation_calls(layer, axes, variable, dpi, rich_arg):
             raise ValueError("unknown annotation kind; use exact recovery")
         if kind in ("Arrow", "ReferenceLine"):
             line = body["style"]["line"] if kind == "Arrow" else body["style"]
-            ls = dict(Solid="-", Dash="--", Dot=":", DashDot="-.")[line["style"]]
+            ls = line_symbol(line["style"])
             args = f"color={color(line['color'])!r}, linewidth={points(line['width'])!r}, linestyle={ls!r}"
             if kind == "Arrow":
                 args += f", head_length={points(body['style']['head_length'])!r}, head_width={points(body['style']['head_width'])!r}"
