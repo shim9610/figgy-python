@@ -13,6 +13,20 @@ def number(value, name, *, positive=False):
     return value
 
 
+def group_width(value, name="group width"):
+    width = number(value, name)
+    if not 0.1 <= width <= 0.95:
+        raise ValueError(f"{name} must be between 0.1 and 0.95")
+    return width
+
+
+def group_gap(value, *, units_to_pixels=1.0):
+    gap = number(value, "gap") * units_to_pixels
+    if not 0 <= gap <= 24:
+        raise ValueError("gap must be in [0, 24] logical pixels")
+    return gap
+
+
 def finite_range(values, valid=None):
     """Reduce finite entries without copying all matching data into a new array."""
     values = np.asarray(values)

@@ -4,7 +4,7 @@ import copy
 import json
 
 from ._appearance import edit_style, style_values
-from ._validation import number
+from ._validation import group_gap, group_width, number
 
 
 class CoordinateChartAppearance:
@@ -205,16 +205,10 @@ class CoordinateChartAppearance:
         )
 
     def set_group_width(self, fraction):
-        value = number(fraction, "group width")
-        if not 0.1 <= value <= 0.95:
-            raise ValueError("group width must be in [0.1, 0.95]")
-        return self._groups(group_width=value)
+        return self._groups(group_width=group_width(fraction))
 
     def set_gap(self, points):
-        value = number(points, "gap") * self.figure.dpi / 72
-        if not 0 <= value <= 24:
-            raise ValueError("gap must be in [0, 24] logical pixels")
-        return self._groups(bar_gap=value)
+        return self._groups(bar_gap=group_gap(points, units_to_pixels=self.figure.dpi / 72))
 
     def set_mode(self, mode):
         modes = dict(

@@ -546,6 +546,7 @@ def test_bar_validates_options_before_selecting_decoration_path(backend):
         for options in ({}, {"title": "Example"}):
             for invalid, error in [
                 ({"width": -1}, "width"), ({"bottom": 4}, "range_bars"),
+                ({"bar_gap": 25}, "gap"), ({"bar_gap": np.nan}, "gap"),
                 ({"align": "edge"}, "align"), ({"alpha": np.inf}, "alpha"),
                 ({"color": "#3568"}, "opaque"), ({"alpha": 0.2}, "opaque"),
             ]:
@@ -556,3 +557,19 @@ def test_bar_validates_options_before_selecting_decoration_path(backend):
                     ax.bar(["A"], [1], **invalid, **options)
         assert (fig.get_settings(), fig.revision) == before
         assert fig.info["columns"] == 0
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_bar_gap_constructor_uses_pixels_and_handle_uses_points(backend):
+    with fg.Figure(backend=backend, dpi=144) as fig:
+        ax = fig.axes[0]
+        ax.bar(["A", "B"], [1, 3], bar_gap=12)
+        assert fig.get_settings()["config"]["bar_groups"]["bar_gap"] == 12
+        ax.chart.set_gap(12)
+        before = fig.get_settings()
+        assert before["config"]["bar_groups"]["bar_gap"] == 24
+        with pytest.raises(ValueError, match="gap"):
+            ax.chart.set_gap(12.1)
+        with pytest.raises(ValueError, match="width"):
+            ax.chart.set_group_width(0.96)
+        assert fig.get_settings() == before

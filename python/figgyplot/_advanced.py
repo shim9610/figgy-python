@@ -7,7 +7,7 @@ import json
 import math
 import numpy as np
 from . import _document, _style_runtime
-from ._validation import finite_range
+from ._validation import finite_range, group_gap, group_width
 from ._lines import stroke_pattern
 from ._native import series_template_json, coordinate_defaults_json
 
@@ -1274,7 +1274,7 @@ class AdvancedMethods:
     ):
         from ._charts import _BAR_SPACING, _bar_palette
         from .figure import _float_dtype, _numeric_array
-        from ._chart_artist import _category_format, _group_width
+        from ._chart_artist import _category_format
 
         properties = {} if properties is None else properties
         if label_format is not None:
@@ -1338,11 +1338,11 @@ class AdvancedMethods:
             direction=orientation.title(),
         )
         if width is not None:
-            groups["group_width"] = _group_width(width)
+            groups["group_width"] = group_width(width)
         elif previous:
             groups["group_width"] = previous["group_width"]
         if gap is not None:
-            groups["bar_gap"] = float(gap)
+            groups["bar_gap"] = group_gap(gap)
         elif previous:
             groups["bar_gap"] = previous["bar_gap"]
         if properties:
@@ -1552,8 +1552,7 @@ class AdvancedMethods:
             )
         if not valid_bandwidth:
             raise ValueError("bw_method must be scott, silverman or a positive finite factor")
-        if not 0.1 <= float(widths) <= 0.95:
-            raise ValueError("violinplot() widths must be between 0.1 and 0.95")
+        widths = group_width(widths, "violinplot() widths")
         names = [str(i + 1) for i in range(n)] if labels is None else list(labels)
         if len(names) != n:
             raise ValueError("labels must match the number of distributions")
@@ -1617,7 +1616,7 @@ class AdvancedMethods:
         cfg["bar_groups"] = dict(
             mode="Grouped",
             direction=direction.title(),
-            group_width=float(widths),
+            group_width=widths,
             bar_gap=2.0,
         )
         cfg["bottom_x" if direction == "vertical" else "left_y"]["categories"] = [

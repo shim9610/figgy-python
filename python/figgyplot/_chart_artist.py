@@ -3,7 +3,7 @@
 import copy
 import json
 
-from ._validation import number as _number
+from ._validation import group_gap, group_width, number as _number
 
 _FORMATS = dict(
     value="Value",
@@ -16,13 +16,6 @@ _FORMATS = dict(
     category_value="CategoryValue",
 )
 _CATEGORY_FORMATS = {key: _FORMATS[key] for key in ("value", "percent", "value_percent", "category_value")}
-
-
-def _group_width(value):
-    width = _number(value, "group width")
-    if not 0.1 <= width <= 0.95:
-        raise ValueError("group width must be between 0.1 and 0.95")
-    return width
 
 
 def _category_format(value):
@@ -435,22 +428,15 @@ class ChartAppearance:
     def set_group_width(self, fraction):
         if self.kind not in ("categorical", "boxplot"):
             raise ValueError("group width requires bars or boxes")
-        value = _group_width(fraction)
+        value = group_width(fraction)
         return self._edit(lambda chart: chart.update(group_width=value))
 
     def set_gap(self, points):
-        value = _number(points, "gap")
-        if self.kind not in ("categorical", "boxplot") or value < 0:
-            raise ValueError("gap requires bars/boxes and a nonnegative length")
-        return self._edit(
-            lambda chart: chart.update(
-                **{
-                    "bar_gap" if self.kind == "categorical" else "box_gap": value
-                    * self.figure.dpi
-                    / 72
-                }
-            )
-        )
+        if self.kind not in ("categorical", "boxplot"):
+            raise ValueError("gap requires bars or boxes")
+        key = "bar_gap" if self.kind == "categorical" else "box_gap"
+        value = group_gap(points, units_to_pixels=self.figure.dpi / 72)
+        return self._edit(lambda chart: chart.update({key: value}))
 
 
 class ChartElement:
