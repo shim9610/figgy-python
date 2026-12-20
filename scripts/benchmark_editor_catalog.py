@@ -13,6 +13,10 @@ from figgyplot._native import editor_catalog_json
 
 
 def measure(counts=(10, 50, 200, 500), repeats=5):
+    # The settings stamp describes the schema. The wheel being benchmarked
+    # can also differ from the checkout that provided this script.
+    provenance = Path(fg.__file__).parent / "assets" / "provenance.json"
+    release = json.loads(provenance.read_text(encoding="utf-8"))
     with fg.Figure(backend="webgpu", id="catalog-benchmark") as fig:
         fig.axes[0].scatter([0, 1], [1, 2], id="sample")
         base = fig.get_settings()
@@ -40,8 +44,16 @@ def measure(counts=(10, 50, 200, 500), repeats=5):
             rows.append(dict(series=count, mode=mode, settings_bytes=len(source.encode()),
                              catalog_bytes=len(result.encode()), median_ms=round(statistics.median(timings), 3),
                              samples_ms=[round(v, 3) for v in timings]))
-    return {"renderer": "0.18.1", "python":platform.python_version(), "machine":platform.machine(), "repeats":repeats,
-            "scope": "typed metadata only; no GPU rendering or data uploads", "results": rows}
+    return {
+        "figgyplot": fg.__version__,
+        "renderer": release["renderer_version"],
+        "upstream_revision": release["upstream_revision"],
+        "python": platform.python_version(),
+        "machine": platform.machine(),
+        "repeats": repeats,
+        "scope": "typed metadata only; no GPU rendering or data uploads",
+        "results": rows,
+    }
 
 
 if __name__ == "__main__":

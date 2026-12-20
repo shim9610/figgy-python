@@ -13,6 +13,21 @@ def edit(fig,target,property_id,value):
     return fig.edit_property(owner['id'],property_id,value,expected_revision=fig.revision)
 
 
+def test_editor_benchmark_reports_the_installed_renderer():
+    import json
+    from pathlib import Path
+    import runpy
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_editor_catalog.py"
+    result = runpy.run_path(str(script))["measure"](counts=(2,), repeats=1)
+    path = Path(fg.__file__).parent / "assets" / "provenance.json"
+    release = json.loads(path.read_text(encoding="utf-8"))
+    assert result["figgyplot"] == fg.__version__
+    assert result["renderer"] == release["native_packages"]["figgy-renderer"]["version"]
+    assert result["upstream_revision"] == release["native_packages"]["figgy-renderer"]["upstream_revision"]
+    assert [row["mode"] for row in result["results"]] == ["full", "compact", "selected"]
+
+
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_parallel_lines_offer_only_supported_properties(backend):
     with fg.Figure(backend=backend) as fig:
