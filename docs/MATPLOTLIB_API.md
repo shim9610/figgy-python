@@ -40,6 +40,15 @@ returns a list of artists, while `scatter` and `imshow` return one artist.
 `ax.lines`, `ax.collections`, `get_legend()` and stable `fig.artist(id)` lookup
 edit existing objects without uploading their source columns again.
 
+Each axes lists its own lines and scatter plots, including when you use
+`twinx()` or `twiny()`. The main panel's `ax.legend()` combines labelled
+series from that panel and its twins. For a separate key on a twin, call
+`twin.legend()`. Generated entries follow label changes and new labelled
+series. Use `legend.get_texts()[0].set(text="Revenue", color="red")` to
+edit a series entry, or `artist.set_label(None)` to remove it. A custom key
+set with `legend.content.set(text=...)` keeps its own wording until you
+rebuild it with `ax.legend()`.
+
 ```python
 points = ax.scatter([0, 1], [2, 3], s=[16, 64], c=[10, 20], cmap="viridis")
 bar = fig.colorbar(points, ax=ax, label="Temperature")

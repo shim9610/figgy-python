@@ -867,6 +867,10 @@ impl NotebookFigure {
         });
         if result.is_err() {
             self.series.truncate(start);
+        } else if let Some(chart) =
+            document_fit::extended_chart(self.chart.config(), &self.series, start)
+        {
+            self.chart = chart;
         }
         result
     }
@@ -925,8 +929,12 @@ impl NotebookFigure {
         self.sources
             .validate(&s.series, &self.series, &s.config, self.chart.config())?;
         let series_changed = s.series != self.series;
-        let (chart, _) =
-            document_fit::edited_chart(s.config, self.chart.config(), &s.series, series_changed);
+        let (chart, _) = document_fit::edited_chart(
+            s.config,
+            self.chart.config(),
+            &s.series,
+            series_changed.then_some(self.series.as_slice()),
+        );
         if series_changed
             || chart.config() != self.chart.config()
             || document != self.document

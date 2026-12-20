@@ -142,14 +142,33 @@ pub(super) fn edited_chart(
     mut config: Config,
     previous: &Config,
     series: &[SeriesConfig],
-    series_changed: bool,
+    previous_series: Option<&[SeriesConfig]>,
 ) -> (Chart, bool) {
-    if !series_changed && same_draw_inputs(&mut config, previous) {
+    if previous_series.is_none() && same_draw_inputs(&mut config, previous) {
         return (Chart::as_given(config), true);
     }
-    identity::refresh_legends(&mut config, series);
+    identity::refresh_legends(&mut config, series, previous_series);
     refit_subplots(&mut config);
     (Chart::new(config), false)
+}
+
+/// Constructors bypass the settings transaction. Rebuild an existing
+/// automatic key in the same registration as its new labelled series.
+pub(super) fn extended_chart(
+    config: &Config,
+    series: &[SeriesConfig],
+    start: usize,
+) -> Option<Chart> {
+    if !series[start..].iter().any(|s| s.label.is_some()) || !identity::has_legend(config) {
+        return None;
+    }
+    let mut next = config.clone();
+    identity::refresh_legends(&mut next, series, Some(&series[..start]));
+    if &next == config {
+        return None;
+    }
+    refit_subplots(&mut next);
+    Some(Chart::new(next))
 }
 
 pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {

@@ -1931,7 +1931,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
         self.figure._fit(padding, axes=self)
         return self
 
-    def _owned_series(self, state):
+    def _owned_series(self, state, *, include_overlays=True):
         if self.overlay_id:
             owned = set(self._overlay(state).get('series', ()))
         else:
@@ -1939,6 +1939,9 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
             assigned = {sid for panel in state['config'].get('subplots', []) for sid in panel.get('series', [])}
             owned = set(state['config']['subplots'][index-1].get('series', [])) if index else {
                 spec['series_id'] for spec in state['series'] if spec['series_id'] not in assigned}
+            if not include_overlays:
+                for overlay in self._config(state).get('overlays', ()):
+                    owned.difference_update(overlay.get('series', ()))
         return [spec for spec in state['series'] if spec['series_id'] in owned]
 
     def _bounds_into(self, state, dimension, first, second):

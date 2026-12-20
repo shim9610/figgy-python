@@ -1511,10 +1511,16 @@ impl FigureAccess<'_> {
         let mut next = self.data.series.clone();
         next.push(cfg);
         validate_draw_style(self.data.chart.config(), &next)?;
-        self.renderer
-            .chart_mut(self.data.chart_id)
-            .and_then(|mut chart| chart.set_series(gpu::series(self.data.figure_id, &next)))
-            .map_err(invalid)?;
+        if let Some(chart) =
+            document_fit::extended_chart(self.data.chart.config(), &next, self.data.series.len())
+        {
+            self.register_chart(chart, Some(&next))?;
+        } else {
+            self.renderer
+                .chart_mut(self.data.chart_id)
+                .and_then(|mut chart| chart.set_series(gpu::series(self.data.figure_id, &next)))
+                .map_err(invalid)?;
+        }
         self.data.series = next;
         self.data.revision += 1;
         self.data.history = Default::default();
@@ -1604,7 +1610,8 @@ impl FigureAccess<'_> {
             }
             let stacks = self.format_value_labels(&config, &mut series)?;
             validate_draw_style(&config, &series)?;
-            let chart = Chart::new(config);
+            let chart = document_fit::extended_chart(&config, &series, previous.series.len())
+                .unwrap_or_else(|| Chart::new(config));
             self.renderer
                 .chart_mut(self.data.chart_id)
                 .and_then(|mut target| {
@@ -1720,7 +1727,7 @@ impl FigureAccess<'_> {
             next.config,
             self.data.chart.config(),
             &next.series,
-            series_changed,
+            series_changed.then_some(self.data.series.as_slice()),
         );
         let radial_changed = document.as_ref() != self.data.document.as_ref().map(|r| &r.chart);
         if chart.config() == self.data.chart.config()
@@ -2911,16 +2918,7 @@ fn rebuild_legend_json(series: &str, rich: &str, colormap: Option<&str>) -> PyRe
     let series: Vec<SeriesConfig> = parse(series)?;
     let mut rich: renderer::text::RichText = parse(rich)?;
     let colormap: Option<renderer::colormap::ColorMap> = colormap.map(parse).transpose()?;
-    rich.segments.clear();
-    for spec in series {
-        if let Some(label) = &spec.label {
-            renderer::legend::append_legend_entry_rich(
-                &mut rich,
-                renderer::legend::series_symbol_segments(&spec, colormap.as_ref()),
-                label.segments.clone(),
-            );
-        }
-    }
+    rich.segments = identity::legend_entries(&series, colormap.as_ref());
     serde_json::to_string(&rich).map_err(runtime)
 }
 

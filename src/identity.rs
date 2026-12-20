@@ -87,45 +87,84 @@ pub(super) fn fit_member(config: &Config, id: &str, axis: &str, layer: renderer:
     }
 }
 
-pub(super) fn refresh_legends(config: &mut Config, series: &[SeriesConfig]) {
-    let owned: Vec<_> = series
-        .iter()
-        .filter(|s| !config.subplots.iter().any(|p| p.owns_series(&s.series_id)))
-        .cloned()
-        .collect();
-    // Python legend builders emit entries only for labelled series. The
-    // renderer helper pairs entries positionally with the supplied owners.
-    let labelled: Vec<_> = owned
-        .iter()
-        .filter(|s| s.label.is_some())
-        .cloned()
-        .collect();
-    renderer::legend::update_legend_symbols_preserving_text(
-        &mut config.legend.content,
-        &labelled,
-        config.colorbar.as_ref().map(|c| &c.colormap),
-    );
-    for overlay in &mut config.overlays {
-        if let Some(legend) = overlay.legend.as_mut() {
-            let owned: Vec<_> = owned
-                .iter()
-                .filter(|s| s.label.is_some() && overlay.series.contains(&s.series_id))
-                .cloned()
-                .collect();
+/// Render the automatic key with the renderer's series IDs, rich runs and
+/// tab stops. Both an explicit legend() and an incremental update use this.
+pub(super) fn legend_entries<'a>(
+    series: impl IntoIterator<Item = &'a SeriesConfig>,
+    map: Option<&renderer::colormap::ColorMap>,
+) -> Vec<renderer::text::RichSegment> {
+    let mut segments = Vec::new();
+    for spec in series.into_iter().filter(|s| s.label.is_some()) {
+        if !segments.is_empty() {
+            segments.push(renderer::text::RichSegment::plain('\n'));
+        }
+        segments.extend(renderer::legend::series_legend_entry(spec, map));
+    }
+    segments
+}
+
+pub(super) fn has_legend(config: &Config) -> bool {
+    let present = |cfg: &Config| {
+        cfg.legend.visible
+            || !cfg.legend.content.segments.is_empty()
+            || cfg.overlays.iter().any(|o| o.legend.is_some())
+    };
+    present(config) || config.subplots.iter().any(|p| present(&p.config))
+}
+
+/// Update generated entries only while the key still matches its source.
+/// An explicitly edited key owns its wording, even when it retains symbols.
+pub(super) fn refresh_legends(
+    config: &mut Config,
+    series: &[SeriesConfig],
+    previous: Option<&[SeriesConfig]>,
+) {
+    if !has_legend(config) {
+        return;
+    }
+    let changed = previous.filter(|old| {
+        old.len() != series.len() || old.iter().zip(series).any(|(a, b)| a.label != b.label)
+    });
+    let refresh = |legend: &mut renderer::legend::Legend,
+                   map: Option<&renderer::colormap::ColorMap>,
+                   owns: &dyn Fn(&String) -> bool| {
+        if !legend.visible && legend.content.segments.is_empty() {
+            return;
+        }
+        let member = |s: &&SeriesConfig| s.label.is_some() && owns(&s.series_id);
+        if let Some(old) = changed
+            && legend.content.segments == legend_entries(old.iter().filter(member), map)
+        {
+            legend.content.segments = legend_entries(series.iter().filter(member), map);
+        } else if !legend.content.segments.is_empty() {
+            // The renderer also supports older symbols paired by position.
+            let labelled: Vec<_> = series.iter().filter(member).cloned().collect();
             renderer::legend::update_legend_symbols_preserving_text(
                 &mut legend.content,
-                &owned,
-                config.colorbar.as_ref().map(|c| &c.colormap),
+                &labelled,
+                map,
             );
         }
-    }
-    for subplot in &mut config.subplots {
-        let owned: Vec<_> = series
-            .iter()
-            .filter(|s| subplot.owns_series(&s.series_id))
-            .cloned()
-            .collect();
-        refresh_legends(&mut subplot.config, &owned);
+    };
+    let panel = |cfg: &mut Config, owns: &dyn Fn(&String) -> bool| {
+        let map = cfg.colorbar.as_ref().map(|c| &c.colormap);
+        refresh(&mut cfg.legend, map, owns);
+        for overlay in &mut cfg.overlays {
+            if let Some(legend) = overlay.legend.as_mut() {
+                refresh(legend, map, &|id| owns(id) && overlay.series.contains(id));
+            }
+        }
+    };
+    // A panel key includes its twins. Each optional twin key has its own
+    // entries. Do not clone unrelated series or scan them for an empty key.
+    let assigned: HashSet<_> = config
+        .subplots
+        .iter()
+        .flat_map(|p| p.series.iter().cloned())
+        .collect();
+    panel(config, &|id| !assigned.contains(id));
+    for child in &mut config.subplots {
+        panel(&mut child.config, &|id| child.series.contains(id));
     }
 }
 

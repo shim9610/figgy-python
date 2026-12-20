@@ -376,6 +376,20 @@ class ArtistLabel(Text):
             )
         return super().set(**properties)
 
+    def _set_in_state(self, state, **properties):
+        label = self._node(state)["text"]
+        color, size = label["color"], label["font_size"]
+        super()._set_in_state(state, **properties)
+        # A key has one base font and color. Its entries contribute only
+        # their rich runs, so entry overrides belong on those runs as well.
+        # Keep inherited fields and per-character styling on a no-op replay.
+        if color != label["color"]:
+            for segment in label["segments"]:
+                segment["color"] = label["color"]
+        if not math.isclose(size, label["font_size"], rel_tol=1e-7):
+            for segment in label["segments"]:
+                segment["font_size"] = label["font_size"]
+
     def set_offset(self, *args):
         raise NotImplementedError("individual legend-entry offsets are not supported")
 
@@ -836,7 +850,7 @@ class Legend:
     def get_texts(self):
         state = self.axes.figure.get_settings()
         return [
-            ArtistLabel(self.axes.figure.artist(spec["series_id"]))
+            ArtistLabel(self.axes.figure._artist_for(spec))
             for spec in self.axes._owned_series(state)
             if spec.get("label") is not None
         ]
@@ -1658,7 +1672,7 @@ class AxesMethods:
     def lines(self):
         return [
             self.figure._artist_for(s)
-            for s in self._owned_series(self.figure.get_settings())
+            for s in self._owned_series(self.figure.get_settings(), include_overlays=False)
             if next(iter(s["render_type"])) in ("Line", "ScatterLine")
         ]
 
@@ -1666,7 +1680,7 @@ class AxesMethods:
     def collections(self):
         return [
             self.figure._artist_for(s)
-            for s in self._owned_series(self.figure.get_settings())
+            for s in self._owned_series(self.figure.get_settings(), include_overlays=False)
             if next(iter(s["render_type"])) in ("Scatter", "Vector")
         ]
 
