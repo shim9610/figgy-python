@@ -376,14 +376,12 @@ def worker(args):
                         if not str(e):
                             local_failures.append({"kind": "empty_error", **event})
                     except BaseException as e:
-                        local_failures.append(
-                            {
-                                "kind": "unexpected_exception",
-                                **event,
-                                "exception": str(e),
-                                "type": type(e).__name__,
-                            }
-                        )
+                        detail = {**event, "exception": str(e), "type": type(e).__name__}
+                        local_failures.append({"kind": "unexpected_exception", **detail})
+                        with log_lock:
+                            record({"stage": "unexpected_exception", **detail})
+                        if type(e).__name__ == "PanicException":
+                            break
                     with log_lock:
                         record({"stage": "returned", **event})
                 return local_counts, local_failures
@@ -404,10 +402,18 @@ def worker(args):
         fail("fatal", {"type": type(e).__name__, "exception": str(e)})
         record({"stage": "fatal", "type": type(e).__name__, "error": str(e)})
     finally:
-        fig.close()
-        sentinel.close()
+        # A poisoned native lock can also fail during cleanup. Keep the
+        # original operation and the result artifact even in that case.
+        cleanup = [("figure", fig.close), ("sentinel", sentinel.close)]
         if args.backend == "native":
-            figgy.release_gpu()
+            cleanup.append(("gpu", figgy.release_gpu))
+        for target, close in cleanup:
+            try:
+                close()
+            except BaseException as e:
+                detail = {"target": target, "type": type(e).__name__, "exception": str(e)}
+                fail("cleanup", detail)
+                record({"stage": "cleanup", **detail})
         result = {
             "seed": args.seed,
             "phase": args.phase,

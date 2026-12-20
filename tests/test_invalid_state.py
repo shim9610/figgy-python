@@ -147,7 +147,7 @@ def test_extreme_strokes_rejected_before_rasterization_or_history(backend):
         ax.grid(linewidth=1.5)
         if backend == "native":
             assert fig.render_rgba().shape == (240, 320, 4)
-            for fmt, header in (("svg", b"<?xml"), ("pdf", b"%PDF")):
+            for fmt, header in (("png", b"\x89PNG"), ("svg", b"<?xml"), ("pdf", b"%PDF")):
                 buffer = io.BytesIO()
                 fig.savefig(buffer, format=fmt)
                 assert buffer.getvalue().startswith(header)
@@ -314,6 +314,34 @@ def test_randomized_recovery_restores_renamed_panel_and_skips_noops(backend, mon
         assert not fig.edit_history["can_undo"]
         restore_settings(fig, before)
         assert fig.get_settings() == before
+
+
+def test_randomized_worker_retains_failure_when_cleanup_also_fails(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import check_randomized as checks
+
+    closed = []
+
+    class Dummy:
+        def close(self):
+            closed.append(self)
+            raise RuntimeError("cleanup failed")
+
+    def reject(*args):
+        raise AssertionError("original failure")
+
+    monkeypatch.setattr(checks, "fresh", lambda backend: (Dummy(), None))
+    monkeypatch.setattr(checks, "signature", lambda fig: ())
+    monkeypatch.setattr(checks, "sequential", reject)
+    monkeypatch.setattr(checks, "faulthandler", SimpleNamespace(enable=lambda: None, register=lambda *a, **k: None))
+    args = SimpleNamespace(backend="webgpu", seed=1, phase="api", artifacts=tmp_path)
+    assert checks.worker(args) == 1
+    assert len(set(closed)) == 2
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["failures"][0]["exception"] == "original failure"
+    assert [event["target"] for event in result["failures"][1:]] == ["figure", "sentinel"]
 
 
 def test_small_randomized_campaign_in_subprocess(tmp_path):
