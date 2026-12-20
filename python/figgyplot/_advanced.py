@@ -1232,6 +1232,8 @@ class AdvancedMethods:
         height or a height of None leaves its category cell empty.
         New percent-stacked series label bars with their share of each category.
         Use label_format to choose value, percent, value_percent or category_value.
+        Width is a group fraction (0.1 to 0.95). Omitting it keeps the current
+        panel's spacing. Categorical and calendar bars need opaque colors.
         Pass calendar=True for bars positioned on a continuous date axis.
         """
         with self.figure._lock:
@@ -1245,7 +1247,9 @@ class AdvancedMethods:
                     raise ValueError("calendar bars require date-like positions")
                 if mode != "grouped" or label_format is not None or colors is not None:
                     raise ValueError("bar(calendar=True) uses one color= and grouped mode")
-                _bar_palette(1, self.figure._next_series, color, None)
+                fill, = _bar_palette(1, self.figure._next_series, color, None, properties.pop("alpha", None))
+                if color is not None:
+                    color = tuple(fill[channel] for channel in "rgba")
                 height = _numeric_array(height)
                 if height.dtype.kind == "O":
                     height = height.astype(float)
@@ -1258,19 +1262,19 @@ class AdvancedMethods:
                     calendar=True, **properties,
                 )
             return self._category_bars(
-                x, height, 0.8 if width is None else width, bottom, align=align, label=label, colors=colors,
+                x, height, width, bottom, align=align, label=label, colors=colors,
                 color=color, mode=mode, orientation=orientation, label_format=label_format,
                 properties=properties,
             )
 
     def _category_bars(
-        self, x, height, width=0.8, bottom=None, *, align="center", label=None,
+        self, x, height, width=None, bottom=None, *, align="center", label=None,
         colors=None, color=None, mode="grouped", orientation="vertical",
         label_format=None, projection=None, properties=None,
     ):
-        from ._charts import _bar_palette
+        from ._charts import _BAR_SPACING, _bar_palette
         from .figure import _float_dtype, _numeric_array
-        from ._chart_artist import _category_format
+        from ._chart_artist import _category_format, _group_width
 
         properties = {} if properties is None else properties
         if label_format is not None:
@@ -1278,44 +1282,31 @@ class AdvancedMethods:
         elif mode == "percent_stacked":
             label_format = "Percent"
         style_patch = properties.pop("style", {})
-        if not isinstance(style_patch, dict):raise TypeError("style must be a mapping")
-        if properties:
-            if projection is not None:
-                raise TypeError(f"unsupported rose options: {', '.join(sorted(properties))}")
-            from ._charts import ChartMethods
-
-            return ChartMethods.bar(
-                self,
-                x,
-                height,
-                label=label,
-                colors=colors,
-                color=color,
-                mode=mode,
-                orientation=orientation,
-                label_format=label_format,
-                style=style_patch,
-                **properties,
-            )
+        if not isinstance(style_patch, dict):
+            raise TypeError("style must be a mapping")
+        if bottom is not None:
+            raise ValueError('use range_bars for floating bars or mode="stacked" for stacks')
+        if align != "center":
+            raise ValueError('category bars support align="center"')
+        if "group_width" in properties:
+            if width is not None:
+                raise TypeError("bar() accepts either width= or group_width=")
+            width = properties.pop("group_width")
+        gap = properties.pop("bar_gap", None)
+        alpha = properties.pop("alpha", None)
+        if properties and projection is not None:
+            raise TypeError(f"unsupported rose options: {', '.join(sorted(properties))}")
         values = _numeric_array(height)
-        if values.dtype == object:
-            values = np.asarray(
-                [
-                    [np.nan if v is None else v for v in row]
-                    for row in (values[None, :] if values.ndim == 1 else values)
-                ]
-            )
         if values.ndim == 1:
             values = values[None, :]
         labels = list(x)
-        if values.ndim != 2 or values.shape[1] != len(labels) or not len(labels):
+        if values.ndim != 2 or not len(values) or values.shape[1] != len(labels) or not labels:
             raise ValueError("height must have one value per category")
-        if bottom is not None:
-            raise ValueError(
-                'use range_bars for floating bars or mode="stacked" for stacks'
-            )
-        if align != "center":
-            raise ValueError('category bars support align="center"')
+        if values.dtype == object:
+            # None and masked object entries both represent an empty cell.
+            if np.ma.is_masked(height):
+                values = height.filled(np.nan).reshape(values.shape)
+            values = values.astype(float)
         if orientation not in ("vertical", "horizontal") or mode not in (
             "grouped",
             "stacked",
@@ -1331,7 +1322,7 @@ class AdvancedMethods:
             if isinstance(label, str)
             else list(label) if label is not None else [None] * len(values)
         )
-        palette = _bar_palette(len(values), self.figure._next_series, color, colors)
+        palette = _bar_palette(len(values), self.figure._next_series, color, colors, alpha)
         if len(names) != len(values):
             raise ValueError("bar() expects one label per series")
         state = self.figure.get_settings()
@@ -1339,10 +1330,26 @@ class AdvancedMethods:
         axis = "bottom_x" if orientation == "vertical" else "left_y"
         existing = self.figure.subplots[self.subplot_id].axes._owned_series(state)
         existing_bars = [spec for spec in existing if "CategoryBars" in spec["render_type"]]
-        if existing_bars:
-            previous = cfg.get("bar_groups") or {}
-            if previous.get("direction", "Vertical") != orientation.title():
-                raise ValueError("all category bars on a panel must use the same orientation")
+        previous = cfg.get("bar_groups") if existing_bars else None
+        if previous and previous["direction"] != orientation.title():
+            raise ValueError("all category bars on a panel must use the same orientation")
+        groups = dict(
+            mode={"grouped": "Grouped", "stacked": "Stacked", "percent_stacked": "PercentStacked"}[mode],
+            direction=orientation.title(),
+        )
+        if width is not None:
+            groups["group_width"] = _group_width(width)
+        elif previous:
+            groups["group_width"] = previous["group_width"]
+        if gap is not None:
+            groups["bar_gap"] = float(gap)
+        elif previous:
+            groups["bar_gap"] = previous["bar_gap"]
+        if properties:
+            if label_format is not None:
+                properties["label_format"] = label_format
+            properties["style"] = style_patch
+            return self._legacy_bars(labels, values, names, palette, groups, properties)
         categories = cfg[axis].get("categories")
         labels = [str(value) for value in labels]
         columns = []
@@ -1399,16 +1406,7 @@ class AdvancedMethods:
                 aligned[:, [slots[name] for name in labels]] = values
                 values = aligned
             labels = current
-        cfg["bar_groups"] = dict(
-            mode={
-                "grouped": "Grouped",
-                "stacked": "Stacked",
-                "percent_stacked": "PercentStacked",
-            }[mode],
-            direction=orientation.title(),
-            group_width=float(width),
-            bar_gap=2.0,
-        )
+        cfg["bar_groups"] = {**_BAR_SPACING, **groups}
         specs = []
         for i, row in enumerate(values):
             sid = f"series_{self.figure._next_series+i}"

@@ -18,6 +18,13 @@ _FORMATS = dict(
 _CATEGORY_FORMATS = {key: _FORMATS[key] for key in ("value", "percent", "value_percent", "category_value")}
 
 
+def _group_width(value):
+    width = _number(value, "group width")
+    if not 0.1 <= width <= 0.95:
+        raise ValueError("group width must be between 0.1 and 0.95")
+    return width
+
+
 def _category_format(value):
     if value in _CATEGORY_FORMATS.values():
         return value
@@ -426,9 +433,9 @@ class ChartAppearance:
         return self._edit(lambda chart: chart.update(direction=orientation.title()))
 
     def set_group_width(self, fraction):
-        value = _number(fraction, "group width")
-        if self.kind not in ("categorical", "boxplot") or not 0 < value <= 1:
-            raise ValueError("group width requires bars/boxes and a fraction in (0,1]")
+        if self.kind not in ("categorical", "boxplot"):
+            raise ValueError("group width requires bars or boxes")
+        value = _group_width(fraction)
         return self._edit(lambda chart: chart.update(group_width=value))
 
     def set_gap(self, points):

@@ -505,3 +505,54 @@ def test_line_marker_replay_cannot_rebind_coordinates_or_add_color_data(backend)
         fig.apply_settings(appearance, preserve_data=True)
         assert path.get_marker() == "s"
         assert fig.info["columns"] == 4
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+@pytest.mark.parametrize("decorated", [False, True])
+def test_bars_keep_explicit_spacing_and_missing_values(backend, decorated):
+    token = fg.StyleToken(dict(bounded=dict(categorical=dict(group_width=0.45, bar_gap=4))))
+    options = {"title": "Totals", "label_decimals": 1} if decorated else {}
+    with fg.Figure(backend=backend, style=token, dpi=72) as fig:
+        ax = fig.axes[0]
+        values = np.ma.array([7, 3, 2], mask=[0, 1, 0])
+        ax.bar(list("abc"), values, 0.26, alpha=1, color="red", **options)
+        first = fig.get_settings()
+        assert first["config"]["bar_groups"]["group_width"] == pytest.approx(0.26)
+        assert first["config"]["bar_groups"]["bar_gap"] == pytest.approx(4)
+        spec, = first["series"]
+        assert spec["render_type"]["CategoryBars"]["color"] == dict(r=1, g=0, b=0, a=1)
+        np.testing.assert_allclose(fig._native.category_column_values(spec["y_column"]), [7, np.nan, 2])
+        ax.chart.set_group_width(0.39)
+        ax.chart.set_gap(6)
+        groups = fig.get_settings()["config"]["bar_groups"]
+        for opts in ({}, {"title": "Comparison"}):
+            ax.bar(list("abc"), [4, 1, 2], color="blue", **opts)
+            after = fig.get_settings()
+            assert after["config"]["bar_groups"] == groups
+            assert after["series"][-1]["render_type"]["CategoryBars"]["color"] == dict(r=0, g=0, b=1, a=1)
+        assert after["series"][0]["render_type"] == first["series"][0]["render_type"]
+        assert after["config"]["bar_groups"]["group_width"] == pytest.approx(0.39)
+        assert after["config"]["bar_groups"]["bar_gap"] == pytest.approx(6)
+    with fg.Figure(backend=backend, style=token, dpi=72) as fig:
+        fig.axes[0].barh(["A", "B"], [2, 4], **options)
+        assert fig.get_settings()["config"]["bar_groups"]["group_width"] == pytest.approx(0.45)
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_bar_validates_options_before_selecting_decoration_path(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        before = fig.get_settings(), fig.revision
+        for options in ({}, {"title": "Example"}):
+            for invalid, error in [
+                ({"width": -1}, "width"), ({"bottom": 4}, "range_bars"),
+                ({"align": "edge"}, "align"), ({"alpha": np.inf}, "alpha"),
+                ({"color": "#3568"}, "opaque"), ({"alpha": 0.2}, "opaque"),
+            ]:
+                with pytest.raises(ValueError, match=error):
+                    ax.bar(["A"], [1], **invalid, **options)
+            for invalid in (dict(width=0.2, group_width=0.4), dict(color="red", colors=["blue"]), dict(typo=1)):
+                with pytest.raises(TypeError, match="bar"):
+                    ax.bar(["A"], [1], **invalid, **options)
+        assert (fig.get_settings(), fig.revision) == before
+        assert fig.info["columns"] == 0

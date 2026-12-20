@@ -101,8 +101,11 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
 - The default series color cycle advances across the figure, including across
   subplots. Pass explicit colors such as `color="C0"` to match colors by panel.
 - Histogram bars accept `alpha` and `edgecolor`. In `bar()`, `color` applies
-  to the whole call and `colors` takes one entry per input series. Edit single
-  bars through `ax.chart.cell(category_id, series_id).set_color(...)`.
+  to the whole call and `colors` takes one entry per input series. Category
+  and calendar bars require opaque colors. Edit individual bars through
+  `ax.chart.cell(category_id, series_id).set_color(...)`. Category `width`
+  is a fraction from 0.1 to 0.95. Further series keep the panel's existing
+  width and gap unless you supply a new value.
 - For regular grid data, use `imshow()` or `contourf()`. `semilogx()`, `semilogy()`
   and `loglog()` accept the same 2D data and styles as `plot()`. Use
   `set_xscale("log")` or `set_yscale("log")` to change an existing axis.

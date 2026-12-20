@@ -363,7 +363,10 @@ def series_batch(fig, document, specs, panel_id, *, shared_style=False):
                                 ('bar_gap', 'bar_gap'), ('box_gap', 'box_gap'),
                                 ('label_decimals', 'label_decimals'), ('font_size', 'font_size'),
                                 ('font_family', 'font_family'), ('background', 'background')]:
-            if argument in call['explicit']:patch.pop(field, None)
+            if argument == "width" and call["name"] == "barh":
+                continue  # barh's width argument contains observations.
+            if call["explicit"].get(argument) is not None:
+                patch.pop(field, None)
         styles._coordinate_patch(cfg, copy.deepcopy(next(iter(result[0]['render_type'].values()))), kind, patch)
 
     if cfg.get('colorbar'):

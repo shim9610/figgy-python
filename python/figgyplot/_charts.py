@@ -67,18 +67,23 @@ def _distribution_rows(samples, method):
     return result
 
 
-def _bar_palette(count, index, color, colors):
+_BAR_SPACING = {"group_width": 0.8, "bar_gap": 2.0}
+
+
+def _bar_palette(count, index, color, colors, alpha=None):
     from .figure import _color, _COLORS
 
     if colors is not None:
+        if color is not None:
+            raise TypeError("bar() accepts either color= or colors=")
         palette = list(colors) if not isinstance(colors, str) else []
         if len(palette) != count:
             raise ValueError(
                 f"bar() expects one entry in colors= per series ({count} here). "
                 "Use ax.chart.cell(category_id, series_id).set_color(...) for individual bars."
             )
-        return [_color(value) for value in palette]
-    if color is not None:
+        palette = [_color(value) for value in palette]
+    elif color is not None:
         try:
             shared = _color(color)
         except (TypeError, ValueError) as error:
@@ -87,8 +92,12 @@ def _bar_palette(count, index, color, colors):
                 "Use colors= for series colors or ax.chart.cell(category_id, series_id).set_color(...) "
                 "for individual bars."
             ) from error
-        return [shared] * count
-    return [_color(_COLORS[(index + i) % len(_COLORS)]) for i in range(count)]
+        palette = [shared] * count
+    else:
+        palette = [_color(_COLORS[(index + i) % len(_COLORS)]) for i in range(count)]
+    if alpha_value(alpha, "bar") not in (None, 1.) or any(c["a"] != 1 for c in palette):
+        raise ValueError("bar() requires opaque colors. Use RGB or alpha=1 for bar fills.")
+    return palette
 
 
 class ChartMethods:
@@ -105,6 +114,12 @@ class ChartMethods:
             horizontal = properties.get('direction') == 'Horizontal'
             chart['category_title'] = _text(config['left_y' if horizontal else 'bottom_x']['title_option']['text'])
             chart['value_title'] = _text(config['bottom_x' if horizontal else 'left_y']['title_option']['text'])
+        if kind == "categorical":
+            chart.update(_BAR_SPACING)
+            # The renderer omits optional document fields from its defaults.
+            unknown = properties.keys() - chart.keys() - {"chart_title", "active_layer", "annotations"}
+            if unknown:
+                raise TypeError("bar() does not support " + ", ".join(sorted(unknown)))
         _merge(chart, properties)
         if 'title' in properties and 'chart_title' not in properties:
             _chart_text.set_title_text(chart, properties['title'])
@@ -118,6 +133,11 @@ class ChartMethods:
                 'font_size' in appearance.get('typography', {})
                 or 'font_size' in appearance.get('bounded', {}).get(kind, {})
             )
+        if kind == "categorical":
+            # A new series must not reset the panel's edited group spacing.
+            for key in ("group_width", "bar_gap"):
+                if key in properties:
+                    chart[key] = properties[key]
         if (
             chart.get('text_sizes') is not None
             and 'text_sizes' not in properties
@@ -130,42 +150,19 @@ class ChartMethods:
                                        tick_label=size, legend=size)
         return self._install_legacy_chart(kind, chart)
 
-    @_style_runtime.styled
-    def bar(self, x, height, *, label=None, colors=None, color=None,
-            mode='grouped', orientation='vertical', label_format=None, **properties):
-        """Bounded categorical bars (up to 64 categories / 16 series / 512 bars).
-
-        ``height`` is one value per category or a series-by-category matrix.
-        ``None`` means missing; zero is a real value. Modes are grouped, stacked,
-        percent_stacked. Renderer materials and decoration layout are SSOT fields.
-        """
-        from ._chart_artist import _category_format
-        labels = list(x)
-        values = np.asarray(height, dtype=object)
-        if np.ma.is_masked(height):
-            values = values.copy()
-            values[np.ma.getmaskarray(height)] = None
-        if values.ndim == 1:
-            values = values[None, :]
-        if values.ndim != 2 or values.shape[1] != len(labels):
-            raise ValueError('height must have one value per category, optionally for multiple series')
-        if orientation not in ('vertical', 'horizontal') or mode not in ('grouped', 'stacked', 'percent_stacked'):
-            raise ValueError('unsupported bar orientation or mode')
-        n = values.shape[0]
-        names = [str(label)] if isinstance(label, str) else list(label) if label is not None else [f'Series {i+1}' for i in range(n)]
-        palette = _bar_palette(n, 0, color, colors)
-        if len(names) != n:
-            raise ValueError('bar() expects one label per series')
-        categories = [dict(id=f'category_{i}', label=_chart_text.category_label(v)) for i, v in enumerate(labels)]
-        series = [dict(id=f'series_{i}', label=names[i], values=[None if v is None else float(v) for v in row],
-                       color=palette[i], style=None) for i, row in enumerate(values)]
-        if label_format is not None:
-            properties['label_format'] = _category_format(label_format)
-        elif mode == 'percent_stacked':
-            properties['label_format'] = 'Percent'
-        return self._bounded('categorical', categories, series,
-                             mode={'grouped': 'Grouped', 'stacked': 'Stacked', 'percent_stacked': 'PercentStacked'}[mode],
-                             direction=orientation.title(), **properties)
+    def _legacy_bars(self, labels, values, names, palette, groups, properties):
+        """Import decoration options using the same validated data as plain bars."""
+        categories = [
+            dict(id=f"category_{i}", label=_chart_text.category_label(value))
+            for i, value in enumerate(labels)
+        ]
+        series = [
+            dict(id=f"series_{i}", label=name if name is not None else f"Series {i+1}",
+                 values=[None if np.isnan(v) else float(v) for v in row],
+                 color=color, style=None)
+            for i, (row, name, color) in enumerate(zip(values, names, palette))
+        ]
+        return self._bounded("categorical", categories, series, **groups, **properties)
 
     @_style_runtime.styled
     def barh(self, y, width, **kwargs):
