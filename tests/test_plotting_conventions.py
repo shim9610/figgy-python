@@ -49,6 +49,27 @@ def test_pyplot_resolves_active_panel_and_colorbar_from_the_document(backend):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_subplot_indices_accept_numpy_integers_and_validate_before_allocation(backend):
+    plt.close("all")
+    for invalid in (True, np.bool_(True), 1.0, 0):
+        with pytest.raises(ValueError, match="positive integers"):
+            plt.subplots(invalid, 1, backend=backend)
+        with pytest.raises(ValueError, match="one-based"):
+            plt.subplot(1, 1, invalid)
+    assert not plt._figures
+    fig, (first, second) = plt.subplots(np.int32(1), np.uint64(2), backend=backend, sharex="none")
+    with fig:
+        assert plt.subplot(np.int16(1), np.uint8(2), np.int64(2)) is second
+        assert plt.subplot(1, 2, np.uint64(1)) is first
+        original = second.get_xlim()
+        first.set_xlim(10, 20)
+        assert second.get_xlim() == original
+    with pytest.raises(ValueError, match="grid panels"):
+        plt.subplots(np.uint64(2**63), 2, backend=backend)
+    assert not plt._figures
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_pyplot_limits_are_read_only_and_check_tick_count_before_allocation(backend):
     with plt.figure(backend=backend) as fig:
         plt.plot([1, 2, 3])

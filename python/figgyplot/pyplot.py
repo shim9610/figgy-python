@@ -1,4 +1,6 @@
 """A small stateful interface familiar to matplotlib.pyplot users."""
+from numbers import Integral as _Integral
+
 from . import _document
 from ._matplotlib import canvas_size as _canvas_size
 from .figure import Figure, subplots as _subplots
@@ -30,8 +32,10 @@ def gca():
 
 def subplot(nrows, ncols, index):
     """Select a one-based, row-major cell in a regular grid, creating it once."""
-    if not all(type(n) is int and n > 0 for n in (nrows, ncols, index)) or index > nrows * ncols:
-        raise ValueError("subplot() needs positive integer rows, columns and a one-based index within the grid")
+    nrows, ncols = _document.grid_dimensions(nrows, ncols)
+    if isinstance(index, bool) or not isinstance(index, _Integral) or not 1 <= index <= nrows * ncols:
+        raise ValueError("subplot() needs a one-based integer index within the grid")
+    index = int(index)
     fig = gcf()
     with fig._lock:
         state = fig.get_settings()

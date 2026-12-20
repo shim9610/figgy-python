@@ -2647,8 +2647,7 @@ def figure(*args, **kwargs):
 
 def subplots(nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subplot_kw=None, **kwargs):
     """Construct a grid; panels are also addressable through fig.subplots[id]."""
-    if not isinstance(nrows, int) or not isinstance(ncols, int) or nrows < 1 or ncols < 1:
-        raise ValueError('nrows and ncols must be positive integers')
+    nrows, ncols = _document.grid_dimensions(nrows, ncols)
     fig = Figure(**kwargs)
     try:
         if nrows*ncols > 1:
@@ -2661,9 +2660,9 @@ def subplots(nrows=1, ncols=1, *, sharex=False, sharey=False, squeeze=True, subp
             for ax in axes.flat:
                 ax.set_projection(projection)
         for dimension, sharing in [('x', sharex), ('y', sharey)]:
-            if sharing not in (False, True, 'all', 'row', 'col'):
-                raise ValueError('shared axes must be bool, all, row or col')
-            if sharing and nrows*ncols > 1:
+            if sharing not in (False, True, 'none', 'all', 'row', 'col'):
+                raise ValueError('shared axes must be bool, none, all, row or col')
+            if sharing not in (False, 'none') and nrows*ncols > 1:
                 groups = [list(axes.flat)] if sharing in (True, 'all') else (list(axes) if sharing == 'row' else list(axes.T))
                 for i, group in enumerate(groups):
                     if len(group) > 1:

@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import copy
 import json
 import math
+from numbers import Integral
 import uuid
 
 
@@ -330,6 +331,13 @@ def validate_features(state):
 
 
 _MIN_PANEL_SIZE = 100
+
+
+def grid_dimensions(rows, cols):
+    # Normalize NumPy indices before arithmetic to avoid fixed-width overflow.
+    if any(isinstance(n, bool) or not isinstance(n, Integral) or n < 1 for n in (rows, cols)):
+        raise ValueError("nrows and ncols must be positive integers")
+    return int(rows), int(cols)
 
 
 def regular_grid(rows, cols, size, *, first=None):

@@ -62,7 +62,10 @@ belong to the parent panel; subplot annotations are rejected.
 ## Supported subset and extensions
 
 Use `import figgyplot.pyplot as plt` for stateful calls. `plt.subplot(rows, cols, index)`
-selects a grid cell in row-major order, starting at 1. `plt.gca()` follows the
+selects a grid cell in row-major order, starting at 1. Grid dimensions and
+indices accept Python and NumPy integers. `subplots(sharex="none")` keeps
+each panel's x limits independent, as does the default `sharex=False`.
+`plt.gca()` follows the
 active panel or overlay in the figure document. `plt.twinx()` and `plt.twiny()`
 make the new axes current. `plt.colorbar()` selects the last
 scalar-mapped series on that panel. Pass an artist for an explicit choice.
