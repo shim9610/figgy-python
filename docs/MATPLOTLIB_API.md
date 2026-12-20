@@ -30,7 +30,8 @@ select Figgy's optional data-to-size mapping instead.
 
 `scatter(c=...)` accepts a single color, explicit color lists/RGB(A) rows, or
 numeric values for a scalar map. Explicit colors do not create a colorbar. CSS
-named colors, grayscale strings, `C0` cycle references and short colors are
+named colors, grayscale strings, `C0` cycle references, short colors and hex
+colors (`#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`) are
 supported. Independent opacity for scalar-mapped points requires renderer
 support and raises explicitly; uniform/explicit-color opacity is supported.
 

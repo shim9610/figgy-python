@@ -16,12 +16,11 @@ import numpy as np
 from . import _document
 from . import _style_runtime
 from . import _chart_text
-from ._colors import CSS4_COLORS
+from ._colors import TAB10, rgba as _color
 from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
 from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 
-_COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
-_NAMED = dict(CSS4_COLORS, b="#0000ff", r="#ff0000", g="#008000", k="#000000", w="#ffffff")
+_COLORS = TAB10[:6]
 _MARKERS = {"o": "CircleFilled", "s": "SquareFilled", "^": "TriangleFilled", "v": "TriangleDownFilled", "D": "DiamondFilled", "+": "Plus", "x": "Cross", "*": "StarFilled", "<": "TriangleLeftFilled", ">": "TriangleRightFilled", "p": "PentagonFilled", "h": "HexagonFilled", "8": "OctagonFilled", "P": "PlusFilled", "X": "CrossFilled"}
 _LINES = {"-": "Solid", "--": "Dash", ":": "Dot", "-.": "DashDot"}
 _LEGEND_LOCATIONS = {'upper left': 'TopLeft', 'upper right': 'TopRight',
@@ -61,35 +60,6 @@ def _legend_corner(value):
     if corner not in _LEGEND_LOCATIONS.values():
         raise ValueError('legend location must be upper/lower left/right or TopLeft/TopRight/BottomLeft/BottomRight')
     return corner
-
-
-def _color(value):
-    if isinstance(value, str):
-        short={'g':(0.,.5,0.),'c':(0.,.75,.75),'m':(.75,0.,.75),'y':(.75,.75,0.)}
-        if value in short:return dict(zip('rgba',(*short[value],1.)))
-        tab10=['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf']
-        if value.lower() in ('none','transparent'):
-            return dict(r=0.,g=0.,b=0.,a=0.)
-        if re.fullmatch(r'C\d+',value):value=tab10[int(value[1:])%len(tab10)]
-        tabs=dict(zip(['blue','orange','green','red','purple','brown','pink','gray','olive','cyan'],tab10))
-        if value.startswith('tab:') and value[4:] in tabs:value=tabs[value[4:]]
-        value = _NAMED.get(value.lower(), value)
-        if not value.startswith('#'):
-            try:shade=float(value)
-            except ValueError:shade=float('nan')
-            if math.isfinite(shade) and 0<=shade<=1:return dict(r=shade,g=shade,b=shade,a=1.)
-        if re.fullmatch(r"#[0-9a-fA-F]{3}", value):
-            value = "#" + "".join(c * 2 for c in value[1:])
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", value):
-            raise ValueError("color must be a named color, #RGB/#RRGGBB/#RRGGBBAA, or an RGB(A) tuple")
-        values = [int(value[i:i+2], 16) / 255 for i in range(1, len(value), 2)]
-    else:
-        values = list(value)
-    if len(values) == 3:
-        values.append(1.0)
-    if len(values) != 4 or any(not math.isfinite(float(v)) or not 0 <= v <= 1 for v in values):
-        raise ValueError("RGB(A) channels must be finite values in [0, 1]")
-    return dict(zip("rgba", map(float, values)))
 
 
 def _float_dtype(dtype):

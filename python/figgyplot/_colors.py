@@ -3,6 +3,9 @@
 https://www.w3.org/TR/css-color-4/#named-colors
 """
 
+import math
+import re
+
 CSS4_COLORS = {
     "aliceblue": "#F0F8FF",
     "antiquewhite": "#FAEBD7",
@@ -153,3 +156,66 @@ CSS4_COLORS = {
     "yellow": "#FFFF00",
     "yellowgreen": "#9ACD32",
 }
+
+TAB10 = (
+    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+    "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+)
+_NAMED = dict(CSS4_COLORS, b="#0000ff", r="#ff0000", g="#008000", k="#000000", w="#ffffff")
+_NAMED.update(zip(
+    ("tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple",
+     "tab:brown", "tab:pink", "tab:gray", "tab:olive", "tab:cyan"),
+    TAB10,
+))
+_SHORT = {
+    "g": (0., .5, 0.), "c": (0., .75, .75), "m": (.75, 0., .75), "y": (.75, .75, 0.),
+}
+_COLOR_ERROR = "color must be a named color, #RGB, #RGBA, #RRGGBB, #RRGGBBAA, or an RGB(A) tuple"
+_CHANNEL_ERROR = "RGB(A) channels must be finite numbers in [0, 1]"
+
+
+def _parse_string(value):
+    if value in _SHORT:
+        return _SHORT[value]
+    if value.lower() in ("none", "transparent"):
+        return (0., 0., 0., 0.)
+    if re.fullmatch(r"C[0-9]+", value):
+        # TAB10 repeats every ten entries, including multi-digit cycle indices.
+        value = TAB10[int(value[-1])]
+    value = _NAMED.get(value.lower(), value)
+    if not value.startswith("#"):
+        try:
+            shade = float(value)
+        except ValueError:
+            raise ValueError(_COLOR_ERROR) from None
+        return (shade,) * 3
+    digits = value[1:]
+    if len(digits) not in (3, 4, 6, 8) or not re.fullmatch("[0-9a-fA-F]+", digits):
+        raise ValueError(_COLOR_ERROR)
+    if len(digits) <= 4:
+        digits = "".join(c * 2 for c in digits)
+    return tuple(int(digits[i:i + 2], 16) / 255 for i in range(0, len(digits), 2))
+
+
+def rgba(value):
+    """Resolve one public color to a fresh renderer RGBA object."""
+    if isinstance(value, str):
+        channels = _parse_string(value)
+    else:
+        try:
+            channels = tuple(value)
+        except TypeError:
+            raise ValueError(_COLOR_ERROR) from None
+        if len(channels) not in (3, 4):
+            raise ValueError(_COLOR_ERROR)
+        try:
+            if any(isinstance(v, (str, bytes)) for v in channels):
+                raise ValueError(_CHANNEL_ERROR)
+            channels = tuple(map(float, channels))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(_CHANNEL_ERROR) from None
+    if any(not math.isfinite(v) or not 0 <= v <= 1 for v in channels):
+        raise ValueError(_CHANNEL_ERROR)
+    if len(channels) == 3:
+        channels += (1.,)
+    return dict(zip("rgba", channels))

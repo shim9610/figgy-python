@@ -51,6 +51,7 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
         invalid(message)
     }
 
+    let raw = serde_json::from_str::<Value>(json).map_err(invalid_json)?;
     // Internally tagged serde enums buffer their fields before deserialization;
     // serde_ignored cannot observe unknown draw-style parameters inside them.
     if json.contains("\"draw_style\"") {
@@ -84,7 +85,7 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
             }
             Ok(())
         }
-        styles(&serde_json::from_str::<Value>(json).map_err(invalid_json)?)?;
+        styles(&raw)?;
     }
     fn check_config_keys(value: &Value) -> PyResult<()> {
         if let Some(obj) = value.as_object() {
@@ -134,7 +135,8 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> PyResult<T> {
         }
         Ok(())
     }
-    check_config_keys(&serde_json::from_str::<Value>(json).map_err(invalid_json)?)?;
+    check_config_keys(&raw)?;
+    drop(raw);
     let mut de = serde_json::Deserializer::from_str(json);
     let mut unknown = Vec::new();
     let value = serde_ignored::deserialize(&mut de, |path| unknown.push(path.to_string()))
@@ -1124,27 +1126,33 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
     model: &T,
     name: &str,
 ) -> PyResult<()> {
-    let value = serde_json::to_value(model).map_err(invalid)?;
-    let restored: T = serde_json::from_value(value.clone()).map_err(|_| {
-        invalid(format!(
-            "{name} contains a non-finite or out-of-range floating-point property"
-        ))
-    })?;
-    if &restored != model {
-        return Err(invalid(format!(
-            "{name} contains a non-finite or out-of-range floating-point property"
-        )));
-    }
-    fn visit(value: &Value, path: &str) -> PyResult<()> {
+    fn visit(value: &Value, path: &mut String) -> PyResult<()> {
+        use std::fmt::Write;
+        let prefix = path.len();
         match value {
             Value::Object(fields) => {
+                // Only inspect renderer models, never arbitrary input dictionaries.
+                // Out-of-gamut channels would produce invalid hex in to_code().
+                const RGBA: [&str; 4] = ["r", "g", "b", "a"];
+                if fields.len() == RGBA.len() && RGBA.iter().all(|key| fields.contains_key(*key)) {
+                    for key in RGBA {
+                        if fields[key]
+                            .as_f64()
+                            .is_some_and(|v| !(0.0..=1.0).contains(&v))
+                        {
+                            return Err(invalid(format!("{path}.{key} must be in [0, 1]")));
+                        }
+                    }
+                    return Ok(());
+                }
                 for (key, value) in fields {
-                    let path = format!("{path}.{key}");
                     if key == "font_size"
                         && let Some(size) = value.as_f64()
                         && size <= 0.
                     {
-                        return Err(invalid(format!("{path} must be greater than 0 pixels")));
+                        return Err(invalid(format!(
+                            "{path}.{key} must be greater than 0 pixels"
+                        )));
                     }
                     if [
                         "line_width",
@@ -1158,21 +1166,41 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
                         && let Some(size) = value.as_f64()
                         && size < 0.
                     {
-                        return Err(invalid(format!("{path} must be nonnegative")));
+                        return Err(invalid(format!("{path}.{key} must be nonnegative")));
                     }
-                    visit(value, &path)?;
+                    if value.is_object() || value.is_array() {
+                        path.push('.');
+                        path.push_str(key);
+                        visit(value, path)?;
+                        path.truncate(prefix);
+                    }
                 }
             }
             Value::Array(values) => {
                 for (index, value) in values.iter().enumerate() {
-                    visit(value, &format!("{path}[{index}]"))?;
+                    if value.is_object() || value.is_array() {
+                        write!(path, "[{index}]").unwrap();
+                        visit(value, path)?;
+                        path.truncate(prefix);
+                    }
                 }
             }
             _ => {}
         }
         Ok(())
     }
-    visit(&value, name)
+    let value = serde_json::to_value(model).map_err(invalid)?;
+    visit(&value, &mut name.to_owned())?;
+    let bad_number = || {
+        invalid(format!(
+            "{name} contains a non-finite or out-of-range floating-point property"
+        ))
+    };
+    let restored: T = serde_json::from_value(value).map_err(|_| bad_number())?;
+    if &restored != model {
+        return Err(bad_number());
+    }
+    Ok(())
 }
 
 impl FigureCore {

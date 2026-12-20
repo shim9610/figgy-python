@@ -52,6 +52,28 @@ def test_finite_json_cannot_overflow_renderer_float_fields(backend):
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_invalid_color_edits_leave_document_and_code_replayable(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.plot([1., 2., 3.], id="line", color="#fd80")
+        before, revision, history = fig.get_settings(), fig.revision, fig.edit_history
+        code = fig.to_code()
+        bad = copy.deepcopy(before)
+        bad["config"]["grid"]["major_y_color"]["g"] = -6519
+        with pytest.raises(ValueError, match=r"grid\.major_y_color\.g.*\[0, 1\]"):
+            fig.apply_settings(bad)
+        bad = copy.deepcopy(before)
+        bad["series"][0]["render_type"]["Line"]["line"]["line_color"]["a"] = 1.25
+        with pytest.raises(ValueError, match=r"line_color\.a.*\[0, 1\]"):
+            fig.apply_settings(bad)
+        for invalid_color in (1, ["red", "green", "blue"], (1.25, 0, 0), (0, 0, np.nan)):
+            with pytest.raises(ValueError, match=r"RGB\(A\)"):
+                ax.plot([1., 2., 3.], color=invalid_color)
+        assert fig.get_settings() == before and fig.revision == revision
+        assert fig.edit_history == history and fig.to_code() == code
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_negative_title_margin_cannot_expand_colorbar_raster_outside_canvas(backend):
     with figgy.Figure(backend=backend) as figure:
         figure.axes[0].imshow(np.ones((2, 2), dtype=np.float32))
