@@ -324,3 +324,65 @@ def test_empty_font_lists_fail_without_committing_text_or_style(backend):
         if backend == "native":
             title.set_fontfamily(["Uninstalled figgyplot fixture", "Liberation Sans"])
             assert title.get_fontfamily() == ["Liberation Sans"]
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_oversize_visible_text_fails_before_committing_a_broken_title(backend):
+    with figgy.Figure(backend=backend) as figure:
+        ax = figure.axes[0]
+        title = ax.set_title("Keep this", fontsize=14)
+        before = figure.get_settings(), figure.revision
+        oversized = copy.deepcopy(before[0])
+        oversized["config"]["chart_title"]["text"]["font_size"] = 4097
+        for change in (
+            lambda: ax.set_title("Too big", fontsize=1e38),
+            lambda: title.set_fontsize(5000),
+            lambda: figure.apply_settings(oversized),
+        ):
+            with pytest.raises(ValueError, match="font_size.*4096"):
+                change()
+            assert (figure.get_settings(), figure.revision) == before
+        if backend == "native":
+            assert figure.render_rgba().size
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_appearance_edits_cannot_redirect_scientific_inputs(backend):
+    with figgy.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.errorbar([1, 2], [3, 4], xerr=[0.1, 0.4], yerr=[[1, 2], [3, 4]], id="errors")
+        ax.quiver([0, 1], [0, 1], [1, 1], [2, 2], id="arrows")
+        ax.plot([0, 1], [1, 21], id="other")
+        original = fig.get_settings()
+        if backend == "webgpu":
+            fig._native.acknowledged()
+
+        def body(state):
+            return next(iter(state["series"][0]["render_type"].values()))
+
+        def reject(candidate):
+            before = fig.get_settings(), fig.revision
+            with pytest.raises(ValueError, match="source columns"):
+                fig.apply_settings(candidate)
+            assert (fig.get_settings(), fig.revision) == before
+
+        bad = copy.deepcopy(original)
+        bad["series"][1]["render_type"]["Vector"]["components"]["Points"]["u"] = "other/y"
+        reject(bad)
+        for key, kind, column in (
+            ("err_x", "Symmetric", "column"),
+            ("err_y", "Asymmetric", "lower"),
+            ("err_y", "Asymmetric", "upper"),
+        ):
+            bad = copy.deepcopy(original)
+            body(bad)[key][kind][column] = "other/y"
+            reject(bad)
+        hidden = copy.deepcopy(original)
+        hidden["series"][0]["render_type"] = {"Scatter": {"scatter": body(hidden)["scatter"]}}
+        fig.apply_settings(hidden)
+        reject(bad)
+        fig.apply_settings(original)
+        fig.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx((0, 2.4))
+        assert ax.get_ylim() == pytest.approx((0, 21))
+        assert fig.get_settings()["series"] == original["series"]

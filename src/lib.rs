@@ -294,6 +294,7 @@ struct FigureCore {
     hitmap: HitMap,
     elements: Vec<(String, HitId)>,
     columns: HashMap<String, ColumnMetadata>,
+    sources: identity::SeriesSources,
     xy_bounds: HashMap<String, document_fit::XyBounds>,
     single_precision: HashMap<String, Vec<String>>,
     revision: u64,
@@ -1149,11 +1150,30 @@ fn validate_model_numbers<T: Serialize + serde::de::DeserializeOwned + PartialEq
                 for (key, value) in fields {
                     if key == "font_size"
                         && let Some(size) = value.as_f64()
-                        && size <= 0.
                     {
-                        return Err(invalid(format!(
-                            "{path}.{key} must be greater than 0 pixels"
-                        )));
+                        if size <= 0. {
+                            return Err(invalid(format!(
+                                "{path}.{key} must be greater than 0 pixels"
+                            )));
+                        }
+                        // figgy-renderer 0.19.8 rejects glyph masks above this
+                        // size (RuleKind::GlyphTooLarge). Empty text is a style
+                        // template, so it does not request a glyph mask yet.
+                        const MAX_GLYPH_PX: f64 = 4096.;
+                        if size > MAX_GLYPH_PX
+                            && fields
+                                .get("segments")
+                                .and_then(Value::as_array)
+                                .is_some_and(|runs| {
+                                    runs.iter().any(|run| {
+                                        run["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+                                    })
+                                })
+                        {
+                            return Err(invalid(format!(
+                                "{path}.{key} exceeds the renderer glyph limit of {MAX_GLYPH_PX} pixels"
+                            )));
+                        }
                     }
                     if [
                         "line_width",
@@ -1294,6 +1314,7 @@ impl FigureCore {
                 hitmap,
                 elements,
                 columns: HashMap::new(),
+                sources: Default::default(),
                 xy_bounds: HashMap::new(),
                 single_precision: HashMap::new(),
                 revision: 0,
@@ -1595,15 +1616,12 @@ impl FigureAccess<'_> {
         }
         chart_api::hide_fill_boundaries(&mut next.series);
         // Settings cannot introduce, remove or silently reconnect source arrays.
-        if next.series.len() != self.data.series.len()
-            || next.series.iter().zip(&self.data.series).any(|(a, b)| {
-                !value_labels::same_sources(a, b, &next.config, self.data.chart.config())
-            })
-        {
-            return Err(invalid(
-                "settings must address the same ordered series and source columns",
-            ));
-        }
+        self.data.sources.validate(
+            &next.series,
+            &self.data.series,
+            &next.config,
+            self.data.chart.config(),
+        )?;
         let old = self.data.series.clone();
         let series_changed = next.series != old;
         if series_changed

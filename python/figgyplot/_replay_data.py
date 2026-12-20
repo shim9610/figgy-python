@@ -14,7 +14,7 @@ def _bindings(spec):
                     key == "column"
                     or key == "columns"
                     or key.endswith("_column")
-                    or key in ("triangles", "densities", "raw")
+                    or key in ("triangles", "densities", "raw", "components", "err_x", "err_y")
                 ):
                     result[path + (key,)] = item
                 else:

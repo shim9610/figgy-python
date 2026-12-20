@@ -259,26 +259,3 @@ pub(super) fn format_value_labels_json(
     })?;
     serde_json::to_string(&state).map_err(runtime)
 }
-
-/// Settings may swap a categorical series' two existing columns only when
-/// rotating its owning group. This never reconnects a different source.
-pub(super) fn same_sources(
-    a: &SeriesConfig,
-    b: &SeriesConfig,
-    next: &Config,
-    old: &Config,
-) -> bool {
-    if a.series_id != b.series_id {
-        return false;
-    }
-    if a.x_column == b.x_column && a.y_column == b.y_column {
-        return true;
-    }
-    let layer = next.layer_of_series(&a.series_id);
-    a.render_type.category_bars().is_some()
-        && b.render_type.category_bars().is_some()
-        && layer == old.layer_of_series(&b.series_id)
-        && next.bar_groups_of(layer).direction != old.bar_groups_of(layer).direction
-        && a.x_column == b.y_column
-        && a.y_column == b.x_column
-}

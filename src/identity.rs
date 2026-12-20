@@ -129,6 +129,102 @@ pub(super) fn refresh_legends(config: &mut Config, series: &[SeriesConfig]) {
     }
 }
 
+/// Scientific inputs are fixed for a document. Visual mappings (for example
+/// a scatter colour column) can still be edited. Removing error strokes must
+/// not grant permission to substitute different error data on a later edit.
+#[derive(Default)]
+pub(super) struct SeriesSources {
+    hidden_errors: HashMap<String, [Option<renderer::data_config::ErrorRef>; 2]>,
+}
+
+impl SeriesSources {
+    pub fn validate(
+        &mut self,
+        next: &[SeriesConfig],
+        previous: &[SeriesConfig],
+        config: &Config,
+        old: &Config,
+    ) -> PyResult<()> {
+        if next.len() != previous.len()
+            || !next
+                .iter()
+                .zip(previous)
+                .all(|(a, b)| self.same(a, b, config, old))
+        {
+            return Err(invalid(
+                "settings must address the same ordered series and source columns",
+            ));
+        }
+        Ok(())
+    }
+
+    fn same(&mut self, a: &SeriesConfig, b: &SeriesConfig, config: &Config, old: &Config) -> bool {
+        use renderer::DataRenderType as Kind;
+        if a.series_id != b.series_id || a.z_column != b.z_column {
+            return false;
+        }
+        if a.x_column != b.x_column || a.y_column != b.y_column {
+            // A category rotation swaps the two columns of the same group.
+            let layer = config.layer_of_series(&a.series_id);
+            return a.render_type.category_bars().is_some()
+                && b.render_type.category_bars().is_some()
+                && layer == old.layer_of_series(&b.series_id)
+                && config.bar_groups_of(layer).direction != old.bar_groups_of(layer).direction
+                && a.x_column == b.y_column
+                && a.y_column == b.x_column;
+        }
+        match (&a.render_type, &b.render_type) {
+            (Kind::Xy(next), Kind::Xy(previous)) => {
+                fn errors(
+                    xy: &renderer::data_config::XySeries,
+                ) -> [Option<&renderer::data_config::ErrorRef>; 2] {
+                    xy.errors
+                        .as_ref()
+                        .map_or([None, None], |e| [e.x.as_ref(), e.y.as_ref()])
+                }
+                let new = errors(next);
+                let current = errors(previous);
+                if new == current {
+                    return true;
+                }
+                // Record only the previously accepted bindings, never the candidate.
+                if current != [None, None] && !self.hidden_errors.contains_key(&a.series_id) {
+                    self.hidden_errors
+                        .insert(a.series_id.clone(), current.map(|e| e.cloned()));
+                }
+                self.hidden_errors
+                    .get(&a.series_id)
+                    .is_some_and(|original| {
+                        new.into_iter()
+                            .zip(original)
+                            .all(|(n, o)| n.is_none() || n == o.as_ref())
+                    })
+            }
+            (Kind::Vector(a), Kind::Vector(b)) => a.components == b.components,
+            (Kind::Field(a), Kind::Field(b)) => a.matrix.columns == b.matrix.columns,
+            (Kind::RgbImage(a), Kind::RgbImage(b)) => {
+                a.red.columns == b.red.columns
+                    && a.green.columns == b.green.columns
+                    && a.blue.columns == b.blue.columns
+            }
+            (Kind::Ternary(a), Kind::Ternary(b)) => a.c_column == b.c_column,
+            (Kind::Parallel(a), Kind::Parallel(b)) => a.columns == b.columns,
+            (Kind::TriMesh(a), Kind::TriMesh(b)) => {
+                a.triangles == b.triangles && a.values.column == b.values.column
+            }
+            (Kind::RangeBars(a), Kind::RangeBars(b)) => {
+                a.start == b.start
+                    && a.whiskers.as_ref().map(|w| (&w.low, &w.high))
+                        == b.whiskers.as_ref().map(|w| (&w.low, &w.high))
+            }
+            (Kind::BoxPlot(a), Kind::BoxPlot(b)) => {
+                a.plain_columns().eq(b.plain_columns()) && a.ragged_columns().eq(b.ragged_columns())
+            }
+            (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+        }
+    }
+}
+
 pub(super) fn validate_columns(series: &[SeriesConfig], names: &HashSet<String>) -> PyResult<()> {
     for series in series {
         let mut missing = None;

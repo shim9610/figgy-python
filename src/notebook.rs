@@ -32,6 +32,7 @@ pub struct NotebookFigure {
     history: edit_history::History,
     fit_extents: HashMap<String, [renderer::FitExtent; 2]>,
     paired_extents: HashMap<String, HashMap<String, PairedExtents>>,
+    sources: identity::SeriesSources,
     errorbar_extents: HashMap<String, document_fit::XyBounds>,
 }
 #[pymethods]
@@ -63,6 +64,7 @@ impl NotebookFigure {
             history: Default::default(),
             fit_extents: HashMap::new(),
             paired_extents: HashMap::new(),
+            sources: Default::default(),
             errorbar_extents: HashMap::new(),
         })
     }
@@ -302,15 +304,12 @@ impl NotebookFigure {
             }
             if let Some(formatted) = formatted {
                 let all: Vec<SeriesConfig> = parse(formatted)?;
-                if all.len() != self.series.len()
-                    || all.iter().zip(&self.series).any(|(a, b)| {
-                        a.series_id != b.series_id
-                            || a.x_column != b.x_column
-                            || a.y_column != b.y_column
-                    })
-                {
-                    return Err(invalid("formatted labels cannot replace source bindings"));
-                }
+                self.sources.validate(
+                    &all,
+                    &self.series,
+                    self.chart.config(),
+                    self.chart.config(),
+                )?;
                 validate_draw_style(self.chart.config(), &all)?;
                 self.series = all;
             }
@@ -373,16 +372,8 @@ impl NotebookFigure {
             validate_model_numbers(series, "series")?;
         }
         chart_api::hide_fill_boundaries(&mut s.series);
-        if s.series.len() != self.series.len()
-            || s.series
-                .iter()
-                .zip(&self.series)
-                .any(|(a, b)| !value_labels::same_sources(a, b, &s.config, self.chart.config()))
-        {
-            return Err(invalid(
-                "settings must address the same ordered series and source columns",
-            ));
-        }
+        self.sources
+            .validate(&s.series, &self.series, &s.config, self.chart.config())?;
         if s.series != self.series
             || s.config != *self.chart.config()
             || s.config.colorbar.as_ref().map(|bar| &bar.colormap)
