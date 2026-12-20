@@ -140,7 +140,7 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                 import random
                 rng=random.Random(9610)
                 rejected=accepted=0
-                page.locator('.figgy-properties details').first.evaluate('(el)=>el.open=true')
+                page.locator('[data-advanced]').evaluate('(el)=>el.open=true')
                 before_stats=page.evaluate(root+'.stats')
                 for index in range(300):
                     original=page.evaluate(root+'.snapshot()')
@@ -160,6 +160,7 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                     page.locator('[data-settings]').fill(json.dumps(original));page.locator('[data-apply]').click()
                     page.evaluate('''async()=>{const f=document.querySelector('.figgy-editor').figgy;await Promise.race([f.flush(),new Promise((_,reject)=>setTimeout(()=>reject(Error('fuzz restore timed out')),5000))]);}''')
                     assert page.locator('.figgy-error').inner_text()=='',(index,detail,'error survived a successful restore')
+                    assert page.evaluate(root+'.snapshot()')==original,(index,detail,'restore changed the document')
                     assert not errors,(index,detail,errors)
                 after_stats=page.evaluate(root+'.stats')
                 assert rejected>200 and accepted>0
