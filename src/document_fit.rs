@@ -2,27 +2,31 @@
 use super::*;
 use renderer::FitExtent;
 
-/// Bounds for one immutable pair of source columns, before axis transforms,
-/// offsets or padding. A change of primitive can make an isolated point visible.
-pub(super) struct XyBounds {
+/// One reduced domain per immutable series. Markers can expose an isolated
+/// point, shading changes the cell lattice, and vector scale changes tips.
+/// Offsets, stems, fill baselines and padding are applied after lookup.
+pub(super) struct DrawnBounds {
     columns: [String; 2],
     mode: renderer::GpuSeriesFitMode,
+    hexagonal: bool,
+    factors: Option<VectorFactors>,
     pub errors: [Option<renderer::data_config::ErrorRef>; 2],
     pub bounds: [FitExtent; 2],
 }
 
-impl XyBounds {
+impl DrawnBounds {
+    fn is_hexagonal(spec: &SeriesConfig) -> bool {
+        matches!(&spec.render_type, renderer::DataRenderType::Field(field)
+            if field.matrix.grid_layout == renderer::data_config::GridLayout::Hexagonal)
+    }
+
     pub fn new(spec: &SeriesConfig, bounds: [FitExtent; 2]) -> Option<Self> {
-        let renderer::DataRenderType::Xy(xy) = &spec.render_type else {
-            return None;
-        };
         Some(Self {
             columns: [spec.x_column.clone(), spec.y_column.clone()],
             mode: renderer::GpuSeriesFitMode::from_render_type(&spec.render_type)?,
-            errors: xy
-                .errors
-                .as_ref()
-                .map_or([None, None], |e| [e.x.clone(), e.y.clone()]),
+            hexagonal: Self::is_hexagonal(spec),
+            factors: VectorFactors::for_series(spec),
+            errors: identity::error_columns(spec).map(|e| e.cloned()),
             bounds,
         })
     }
@@ -31,16 +35,13 @@ impl XyBounds {
         self.columns[0] == spec.x_column && self.columns[1] == spec.y_column
     }
 
-    pub fn matches(&self, spec: &SeriesConfig) -> bool {
-        let renderer::DataRenderType::Xy(xy) = &spec.render_type else {
-            return false;
-        };
-        self.same_pair(spec)
+    pub fn get(&self, spec: &SeriesConfig) -> Option<[FitExtent; 2]> {
+        (self.same_pair(spec)
             && Some(self.mode) == renderer::GpuSeriesFitMode::from_render_type(&spec.render_type)
-            && match &xy.errors {
-                None => self.errors == [None, None],
-                Some(e) => self.errors[0] == e.x && self.errors[1] == e.y,
-            }
+            && self.hexagonal == Self::is_hexagonal(spec)
+            && self.factors == VectorFactors::for_series(spec)
+            && self.errors.each_ref().map(Option::as_ref) == identity::error_columns(spec))
+        .then_some(self.bounds)
     }
 }
 
@@ -82,32 +83,6 @@ impl VectorFactors {
             vector.style.scale = VectorScale::Data { factor };
         }
         Some(other)
-    }
-}
-
-/// Each series owns immutable input columns. Only one reduction is retained,
-/// so changing the scale repeatedly does not grow the cache.
-pub(super) enum DrawnBounds {
-    Xy(XyBounds),
-    Vector(VectorFactors, [FitExtent; 2]),
-}
-
-impl DrawnBounds {
-    pub fn new(spec: &SeriesConfig, bounds: [FitExtent; 2]) -> Option<Self> {
-        if let Some(factors) = VectorFactors::for_series(spec) {
-            return Some(Self::Vector(factors, bounds));
-        }
-        XyBounds::new(spec, bounds).map(Self::Xy)
-    }
-
-    pub fn get(&self, spec: &SeriesConfig) -> Option<[FitExtent; 2]> {
-        match self {
-            Self::Xy(xy) if xy.matches(spec) => Some(xy.bounds),
-            Self::Vector(factors, bounds) if Some(*factors) == VectorFactors::for_series(spec) => {
-                Some(*bounds)
-            }
-            _ => None,
-        }
     }
 }
 
@@ -289,7 +264,15 @@ impl FigureAccess<'_> {
         }
         // The renderer owns 3-D heights, parallel axes and the text layout
         // of Feynman diagrams. Limit those operations to their own layers.
-        let (_, specs) = scoped.unwrap();
+        let (_, mut specs) = scoped.unwrap();
+        // Use the same projection for the renderer's conservative Z bounds.
+        // Neither query registers the additional half of a centred arrow.
+        let extra: Vec<_> = specs
+            .iter_mut()
+            .filter(|s| s.z_column.is_some())
+            .filter_map(|s| VectorFactors::for_series(s)?.project(s))
+            .collect();
+        specs.extend(extra);
         let mut chart = Chart::as_given(gpu::config(id, &result));
         for layer in layers(&result, active_only) {
             chart
@@ -333,6 +316,13 @@ impl FigureAccess<'_> {
         }
         Ok(gpu::local_config(id, chart.config()))
     }
+}
+
+pub(super) fn uses_paired_xy(spec: &SeriesConfig) -> bool {
+    matches!(
+        renderer::GpuSeriesFitMode::from_render_type(&spec.render_type),
+        Some(renderer::GpuSeriesFitMode::Paired(_))
+    ) && !matches!(spec.render_type, renderer::DataRenderType::Vector(_))
 }
 
 pub(super) fn in_scope(config: &Config, series: &SeriesConfig, active_only: bool) -> bool {

@@ -122,7 +122,7 @@ class NotebookData:
         spec = json.loads(spec_json)
         kind, style = next(iter(spec["render_type"].items()))
         has_errors = "err_x" in style or "err_y" in style
-        if kind in ("Line", "Scatter", "ScatterLine", "Stem") or has_errors:
+        if kind in ("Line", "Scatter", "ScatterLine", "Stem", "Streamlines", "Radar", "MonotonicLine") or has_errors:
             x_column, y_column = spec["x_column"], spec["y_column"]
             # Upload already reduced complete pairs. Missing rows and isolated
             # line endpoints require distinct point and segment bounds.

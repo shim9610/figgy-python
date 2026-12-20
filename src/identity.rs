@@ -129,6 +129,16 @@ pub(super) fn refresh_legends(config: &mut Config, series: &[SeriesConfig]) {
     }
 }
 
+pub(super) fn error_columns(spec: &SeriesConfig) -> [Option<&renderer::data_config::ErrorRef>; 2] {
+    if let renderer::DataRenderType::Xy(xy) = &spec.render_type
+        && let Some(errors) = &xy.errors
+    {
+        [errors.x.as_ref(), errors.y.as_ref()]
+    } else {
+        [None, None]
+    }
+}
+
 /// Scientific inputs are fixed for a document. Visual mappings (for example
 /// a scatter colour column) can still be edited. Removing error strokes must
 /// not grant permission to substitute different error data on a later edit.
@@ -174,16 +184,9 @@ impl SeriesSources {
                 && a.y_column == b.x_column;
         }
         match (&a.render_type, &b.render_type) {
-            (Kind::Xy(next), Kind::Xy(previous)) => {
-                fn errors(
-                    xy: &renderer::data_config::XySeries,
-                ) -> [Option<&renderer::data_config::ErrorRef>; 2] {
-                    xy.errors
-                        .as_ref()
-                        .map_or([None, None], |e| [e.x.as_ref(), e.y.as_ref()])
-                }
-                let new = errors(next);
-                let current = errors(previous);
+            (Kind::Xy(_), Kind::Xy(_)) => {
+                let new = error_columns(a);
+                let current = error_columns(b);
                 if new == current {
                     return true;
                 }

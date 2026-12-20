@@ -128,7 +128,7 @@ pub struct NotebookFigure {
     paired_extents: HashMap<String, HashMap<String, PairedExtents>>,
     sources: identity::SeriesSources,
     vector_extents: HashMap<String, VectorExtents>,
-    errorbar_extents: HashMap<String, document_fit::XyBounds>,
+    errorbar_extents: HashMap<String, document_fit::DrawnBounds>,
 }
 #[pymethods]
 impl NotebookFigure {
@@ -575,7 +575,21 @@ impl NotebookFigure {
             if self.series.iter().any(|s| s.series_id == series.series_id) {
                 return Err(invalid("series IDs must be unique"));
             }
-            let extents = VectorExtents::reduce(&series, snapshots)?;
+            let extents = if document_fit::VectorFactors::for_series(&series).is_none()
+                && self
+                    ._complete_pair_bounds(&series.x_column, &series.y_column)
+                    .is_some()
+            {
+                VectorExtents {
+                    anchors: [
+                        self.columns[&series.x_column].raw,
+                        self.columns[&series.y_column].raw,
+                    ],
+                    tips: None,
+                }
+            } else {
+                VectorExtents::reduce(&series, snapshots)?
+            };
             self.vector_extents.insert(series.series_id, extents);
         } else if !self.vector_extents.is_empty() {
             for series in &self.series {
@@ -668,7 +682,7 @@ impl NotebookFigure {
         y: Option<ExtentInput>,
     ) -> PyResult<()> {
         let series: SeriesConfig = parse(spec)?;
-        let bounds = document_fit::XyBounds::new(&series, [fit_extent(x)?, fit_extent(y)?])
+        let bounds = document_fit::DrawnBounds::new(&series, [fit_extent(x)?, fit_extent(y)?])
             .filter(|entry| entry.errors != [None, None])
             .ok_or_else(|| invalid("expected a series with error bars"))?;
         self.errorbar_extents.insert(series.series_id, bounds);
@@ -692,9 +706,7 @@ impl NotebookFigure {
             axis,
             &selected,
             |spec| {
-                if !matches!(axis, "x" | "y")
-                    || !matches!(spec.render_type, renderer::DataRenderType::Xy(_))
-                {
+                if !matches!(axis, "x" | "y") || !document_fit::uses_paired_xy(spec) {
                     return None;
                 }
                 self.geometry_extent(spec)
@@ -932,10 +944,10 @@ impl NotebookFigure {
         if let Some(vector) = self.vector_extents.get(&spec.series_id) {
             return Some(vector.current(spec).unwrap_or(vector.anchors));
         }
-        let renderer::DataRenderType::Xy(style) = &spec.render_type else {
-            return self.fit_extents.get(&spec.series_id).copied();
-        };
         let points = self.paired_extent(spec).copied();
+        let renderer::DataRenderType::Xy(style) = &spec.render_type else {
+            return points.or_else(|| self.fit_extents.get(&spec.series_id).copied());
+        };
         let Some(errors) = &style.errors else {
             return points;
         };
@@ -964,25 +976,22 @@ impl NotebookFigure {
     }
 
     fn paired_extent(&self, spec: &SeriesConfig) -> Option<&[AxisExtent; 2]> {
-        let renderer::DataRenderType::Xy(style) = &spec.render_type else {
-            return None;
-        };
         let extents = self
             .paired_extents
             .get(&spec.x_column)?
             .get(&spec.y_column)?;
-        if style.scatter.is_some() {
-            Some(&extents.points)
-        } else if style.line.is_some() {
-            Some(&extents.segments)
-        } else {
-            None
+        match renderer::GpuSeriesFitMode::from_render_type(&spec.render_type)? {
+            renderer::GpuSeriesFitMode::Paired(renderer::GpuSeriesExtentMode::Line) => {
+                Some(&extents.segments)
+            }
+            renderer::GpuSeriesFitMode::Paired(_) => Some(&extents.points),
+            renderer::GpuSeriesFitMode::Field(_) => None,
         }
     }
 
     fn fit_extra_axes(&self, config: &mut Config, padding: f64, active_only: bool) {
         use renderer::FitExtent;
-        use renderer::data_config::{VectorComponents, VectorScale};
+        use renderer::data_config::VectorComponents;
         let original = config.clone();
         let axis_fit = |axis: &renderer::config::AxisOptions, extent: &FitExtent| {
             let mut cfg = default::default_config();
@@ -1033,21 +1042,22 @@ impl NotebookFigure {
                         if let renderer::DataRenderType::Vector(
                             renderer::data_config::VectorSeries {
                                 components: VectorComponents::Points { w: Some(w), .. },
-                                style,
                                 ..
                             },
                         ) = &series.render_type
-                            && let (VectorScale::Data { factor }, Some(w)) =
-                                (&style.scale, self.column_extent(w))
+                            && let Some(factors) = document_fit::VectorFactors::for_series(series)
+                            && let Some(w) = self.column_extent(w)
                         {
-                            let (low, high) = if *factor >= 0. {
-                                (w.min, w.max)
-                            } else {
-                                (w.max, w.min)
-                            };
-                            for value in [anchors.min + factor * low, anchors.max + factor * high] {
-                                if value.is_finite() {
-                                    z.union(&FitExtent::point(value));
+                            for scale in [Some(factors.0), factors.1].into_iter().flatten() {
+                                let (lo, hi) = if scale > 0. {
+                                    (w.min, w.max)
+                                } else {
+                                    (w.max, w.min)
+                                };
+                                for value in [anchors.min + scale * lo, anchors.max + scale * hi] {
+                                    if value.is_finite() {
+                                        z.union(&FitExtent::point(value));
+                                    }
                                 }
                             }
                         }

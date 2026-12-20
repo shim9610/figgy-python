@@ -1242,16 +1242,6 @@ impl FigureCore {
         let Some(mode) = GpuSeriesFitMode::from_render_type(&spec.render_type) else {
             return false;
         };
-        if !matches!(
-            spec.render_type,
-            renderer::DataRenderType::Xy(_)
-                | renderer::DataRenderType::Vector(renderer::data_config::VectorSeries {
-                    components: renderer::data_config::VectorComponents::Points { .. },
-                    ..
-                })
-        ) {
-            return true;
-        }
         let min_rows = match mode {
             GpuSeriesFitMode::Paired(GpuSeriesExtentMode::Line) => 2,
             GpuSeriesFitMode::Paired(GpuSeriesExtentMode::Points) => 1,
@@ -1716,7 +1706,7 @@ impl FigureAccess<'_> {
         if matches!(axis, "x" | "y") {
             let xy: Vec<_> = selected
                 .iter()
-                .filter(|s| matches!(s.render_type, renderer::DataRenderType::Xy(_)))
+                .filter(|s| document_fit::uses_paired_xy(s))
                 .cloned()
                 .collect();
             if !xy.is_empty() {

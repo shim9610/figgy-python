@@ -866,3 +866,64 @@ def test_missing_vector_component_keeps_its_finite_anchor(backend):
             fig._native.acknowledged()
         fig.fit(padding=0)
         assert (*ax.get_xlim(), *ax.get_ylim()) == pytest.approx((1, 20, 1, 30))
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_streamline_fit_ignores_isolated_finite_endpoints_and_reuses_bounds(backend, monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        ax.streamlines([1., 2., np.nan, 20.], [3., 4., np.nan, 21.])
+        if backend == "webgpu":
+            fig._native.acknowledged()
+        for _ in range(2):
+            fig.fit(padding=0)
+            assert (*ax.get_xlim(), *ax.get_ylim()) == pytest.approx((1, 2, 3, 4))
+        ax.set_yscale("log")
+        assert ax.get_ylim() == pytest.approx((3, 4))
+        if backend == "native":
+            assert fig.info["host_work"]["native_fit_reduction"]["count"] == 1
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_vector_fit_applies_the_same_pivot_to_height(backend):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        q = ax.quiver3D([0, 1], [0, 1], [0, 1], [1, 1], [2, 2], [3, 3], scale=2)
+        for pivot, bounds in [
+            ("tail", (0, 3, 0, 5, 0, 7)),
+            ("middle", (-1, 2, -2, 3, -3, 4)),
+            ("tip", (-2, 1, -4, 1, -6, 1)),
+        ]:
+            q.vectors.set(pivot=pivot)
+            fig.fit(padding=0)
+            z = fig.get_settings()["config"]["right_y"]
+            assert (*ax.get_xlim(), *ax.get_ylim(), z["min"], z["max"]) == pytest.approx(bounds)
+
+
+def test_field_refits_cache_by_visible_lattice_and_skip_unrelated_panel(monkeypatch):
+    monkeypatch.setenv("FIGGY_PROFILE_HOST", "1")
+    with fg.subplots(1, 2, backend="native")[0] as fig:
+        ax, other = fig.axes
+        other.plot([0, 1], [1, 2])
+        ax.imshow(np.arange(4).reshape(2, 2), extent=(0, 2, 0, 2), origin="lower")
+
+        def reductions():
+            return fig.info["host_work"].get("native_fit_reduction", {}).get("count", 0)
+
+        fig.fit(padding=0)
+        assert ax.get_xlim() == (0., 2.)
+        count = reductions()
+        for _ in range(2):
+            fig.fit(padding=0)
+        assert reductions() == count
+        settings = fig.get_settings()
+        settings["series"][1]["render_type"]["Heatmap"]["fill"]["shading"] = "Interpolated"
+        fig.apply_settings(settings)
+        other.fit(padding=0)
+        assert reductions() == count
+        ax.fit(padding=0)
+        assert ax.get_xlim() == pytest.approx((0.5, 1.5))
+        assert reductions() == count + 1
+        fig.fit(padding=0)
+        assert reductions() == count + 1
