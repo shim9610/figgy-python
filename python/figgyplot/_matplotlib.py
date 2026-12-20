@@ -1605,21 +1605,38 @@ class AxesMethods:
     def spines(self):
         return {side: Spine(self, side) for side in ["left", "right", "bottom", "top"]}
 
+    def _line_and_collection_handles(self):
+        # A batch and the offline code generator can change the view without
+        # advancing an accepted revision. Only cache handles for live revisions.
+        figure = self.figure
+        with figure._lock:
+            revision = (
+                getattr(figure._native, "revision", None)
+                if figure._style_batch is None else None
+            )
+            if revision is not None and self._artist_groups is not None:
+                previous, groups = self._artist_groups
+                if previous == revision:
+                    return groups
+            lines, collections = [], []
+            for spec in self._owned_series(figure.get_settings(), include_overlays=False):
+                kind = next(iter(spec["render_type"]))
+                if kind in ("Line", "ScatterLine"):
+                    lines.append(figure._artist_for(spec))
+                elif kind in ("Scatter", "Vector"):
+                    collections.append(figure._artist_for(spec))
+            groups = (tuple(lines), tuple(collections))
+            if revision is not None:
+                self._artist_groups = (revision, groups)
+            return groups
+
     @property
     def lines(self):
-        return [
-            self.figure._artist_for(s)
-            for s in self._owned_series(self.figure.get_settings(), include_overlays=False)
-            if next(iter(s["render_type"])) in ("Line", "ScatterLine")
-        ]
+        return list(self._line_and_collection_handles()[0])
 
     @property
     def collections(self):
-        return [
-            self.figure._artist_for(s)
-            for s in self._owned_series(self.figure.get_settings(), include_overlays=False)
-            if next(iter(s["render_type"])) in ("Scatter", "Vector")
-        ]
+        return list(self._line_and_collection_handles()[1])
 
     def get_lines(self):
         return self.lines

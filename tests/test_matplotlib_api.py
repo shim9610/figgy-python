@@ -520,6 +520,46 @@ def test_css_named_cycle_grayscale_and_short_colors_match_matplotlib():
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_artist_lists_share_one_read_and_follow_staged_and_accepted_edits(backend, monkeypatch):
+    with fg.Figure(backend=backend) as fig:
+        ax = fig.axes[0]
+        twin = ax.twinx()
+        (line,) = ax.plot([1, 2], [3, 4], marker="o", id="signal")
+        point = twin.scatter([1, 2], [4, 3], id="other")
+        read, calls = fig.get_settings, []
+
+        def snapshot():
+            calls.append(fig.revision)
+            return read()
+
+        monkeypatch.setattr(fig, "get_settings", snapshot)
+        ax.lines.clear()
+        assert ax.get_lines() == [line] and not ax.collections
+        assert len(calls) == 1
+        assert twin.collections == [point] and not twin.lines
+        state = read()
+        series = next(s for s in state["series"] if s["series_id"] == "signal")
+        style = series["render_type"]["ScatterLine"]["scatter"]
+        series["render_type"] = {"Scatter": {"scatter": style}}
+        with pytest.raises(RuntimeError, match="cancel"):
+            with fig.batch_update():
+                fig.apply_settings(state)
+                assert not ax.lines and ax.collections == [line]
+                raise RuntimeError("cancel")
+        assert ax.lines == [line] and not ax.collections
+        fig.apply_settings(state)
+        assert ax.collections == [line] and not ax.lines
+        fig.undo()
+        assert ax.lines == [line] and not ax.collections
+        fig.redo()
+        assert not ax.lines and ax.collections == [line]
+        (added,) = ax.plot([1, 2], [5, 6])
+        assert ax.lines == [added] and twin.collections == [point]
+    with pytest.raises(RuntimeError, match="closed"):
+        ax.get_lines()
+
+
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
 def test_markers_can_be_added_to_a_resident_line_through_artist_set(backend):
     from matplotlib.figure import Figure
 

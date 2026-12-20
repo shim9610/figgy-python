@@ -1842,6 +1842,7 @@ class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def __init__(self, figure, panel_id='main', overlay_id=None):
         self.figure = figure
         self.subplot_id, self.overlay_id = panel_id, overlay_id
+        self._artist_groups = None
 
     @property
     def id(self):
