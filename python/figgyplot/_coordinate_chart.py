@@ -2,6 +2,7 @@
 
 import copy
 import json
+from typing import ClassVar
 
 from ._appearance import edit_style, style_values
 from ._document import COORDINATE_FAMILIES
@@ -386,7 +387,7 @@ class CoordinateElement:
     def get_style(self):
         state = self.chart.figure.get_settings()
         cfg = self.chart.axes._config(state)
-        spec, item = self._node(cfg, self.chart._members(state), False)
+        _, item = self._node(cfg, self.chart._members(state), False)
         style = item.get("style")
         if style is None or not any(v is not None for v in style.values()):
             return None
@@ -403,7 +404,7 @@ class CoordinateElement:
             }
         return style_values(self.chart.kind, style, self.chart.figure.dpi)
 
-    _radar_fields = dict(
+    _radar_fields: ClassVar[dict] = dict(
         linewidth=("line_width_px", "length"),
         facecolor=("fill", "color"),
         marker=("marker", "shape"),

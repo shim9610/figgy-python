@@ -49,10 +49,10 @@ def records(value, name, rich, *, dpi=120):
         iterator = iter(value)
     except TypeError:
         raise TypeError(f"{name} must be a table or iterable of records") from None
-    for index, row in enumerate(iterator):
-        raw_label = row.get("label") if isinstance(row, Mapping) else None
-        raw_momentum = row.get("momentum") if isinstance(row, Mapping) else None
-        row = plain(row)
+    for index, record in enumerate(iterator):
+        raw_label = record.get("label") if isinstance(record, Mapping) else None
+        raw_momentum = record.get("momentum") if isinstance(record, Mapping) else None
+        row = plain(record)
         if not isinstance(row, dict):
             raise TypeError(f"{name}[{index}] must be a record mapping")
         if name == "propagators":

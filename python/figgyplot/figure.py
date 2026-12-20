@@ -22,6 +22,9 @@ from ._markers import _MARKERS, point_shape
 from ._validation import alpha_value, number
 from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
 from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
+from ._charts import ChartMethods, family as _family
+from ._features import FeatureMethods
+from ._advanced import AdvancedMethods
 
 _COLORS = TAB10[:6]
 _LEGEND_LOCATIONS = {'upper left': 'TopLeft', 'upper right': 'TopRight',
@@ -943,23 +946,21 @@ class Figure(FigureMethods):
                             raise ValueError("align must be 'left', 'center' or 'right'")
                         rich["align"] = _ALIGN[value.lower()]
                     elif key in ("color", "fontsize", "font"):
-                        field = {"color": "color", "fontsize": "font_size", "font": "font"}[key]
-                        if key == "font":
-                            value = self._check_font(value)
-                            if rich is None and "label_font" in node:
-                                field = "label_font"
-                        if key == "fontsize":
-                            value = float(value) * self.dpi / 72
-                            if not math.isfinite(value) or value <= 0:
-                                raise ValueError("fontsize must be positive and finite")
-                        if rich is not None:
-                            rich[field] = _color(value) if key == "color" else value
-                        elif key == "color" and "line_color" in node:
-                            node["line_color"] = _color(value)
-                        elif field in node:
-                            node[field] = _color(value) if key == "color" else value
+                        if key == "color":
+                            field = "line_color" if rich is None and "line_color" in node else "color"
+                            converted = _color(value)
+                        elif key == "font":
+                            field = "label_font" if rich is None and "label_font" in node else "font"
+                            converted = self._check_font(value)
                         else:
+                            field = "font_size"
+                            converted = float(value) * self.dpi / 72
+                            if not math.isfinite(converted) or converted <= 0:
+                                raise ValueError("fontsize must be positive and finite")
+                        if rich is None and field not in node:
                             raise ValueError(f"unsupported property for {target}: {key}")
+                        destination = rich if rich is not None else node
+                        destination[field] = converted
                     elif key == "offset" and "offset_x" in node:
                         node["offset_x"], node["offset_y"] = map(float, value)
                     elif target == 'legend' and key in ('corner', 'loc'):
@@ -1836,14 +1837,6 @@ def _material(value):
         raise ValueError("unknown radial material; choose " + ", ".join(names))
     return names[value.lower().replace("-", "_")]
 
-
-from ._charts import ChartMethods, family as _family
-
-
-from ._features import FeatureMethods
-
-
-from ._advanced import AdvancedMethods
 
 class Axes(AdvancedMethods, AxesMethods, FeatureMethods, ChartMethods):
     def __init__(self, figure, panel_id='main', overlay_id=None):

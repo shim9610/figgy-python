@@ -550,10 +550,10 @@ class VectorAppearance:
             (min_length, "min_length_px"),
         ]:
             if value is not None:
-                value = _number(value, key)
-                if value < 0:
+                size = _number(value, key)
+                if size < 0:
                     raise ValueError("vector sizes must be nonnegative")
-                style[key] = value * fig.dpi / 72
+                style[key] = size * fig.dpi / 72
         if pivot is not None:
             if pivot not in ("tail", "middle", "tip"):
                 raise ValueError("vector pivot must be tail, middle or tip")

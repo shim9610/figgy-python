@@ -502,11 +502,11 @@ def _axis_apply(axis,patch,limits):
 
 def _render_patch(body, patch):
     """Appearance defaults can style existing components, never introduce kinds."""
-    for key,value in patch.items():
-        if key in body and isinstance(body[key],dict):
-            if key == 'style':
-                value = {k: v for k, v in value.items() if k in body[key]}
-            _merge(body[key],value)
+    for key, value in patch.items():
+        if not isinstance(body.get(key), dict):
+            continue
+        allowed = {k: v for k, v in value.items() if k in body[key]} if key == "style" else value
+        _merge(body[key], allowed)
 
 
 def _encode_series(body, appearance, index, role=None):

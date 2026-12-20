@@ -244,11 +244,19 @@ def layout_options(fig,state,grid,row_weights,column_weights,gap):
     defaults=fig._style_defaults.appearance.get('layout',{}) if fig._style_defaults is not None else {}
     previous=state['identity'].get('layout') or {}
     result={}
-    for key,value,count in [('row_weights',row_weights,len(grid)),
-                            ('column_weights',column_weights,len(grid[0]))]:
-        if value is None:
-            value=next((v for v in (previous.get(key),defaults.get(key)) if v is not None and len(v)==count),[1]*count)
-        result[key]=list(value)
+    for key, supplied, count in (
+        ("row_weights", row_weights, len(grid)),
+        ("column_weights", column_weights, len(grid[0])),
+    ):
+        if supplied is not None:
+            result[key] = list(supplied)
+            continue
+        for weights in (previous.get(key), defaults.get(key)):
+            if weights is not None and len(weights) == count:
+                result[key] = list(weights)
+                break
+        else:
+            result[key] = [1] * count
     if gap is None:
         if 'gap' in previous:
             gap = previous['gap']

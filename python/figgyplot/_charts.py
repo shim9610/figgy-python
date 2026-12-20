@@ -51,9 +51,8 @@ def _distribution_rows(samples, method):
         rows = [rows]
     result = []
     for row in rows:
-        if np.ma.isMaskedArray(row) and row.ndim == 1:
-            row = row.compressed()
-        data = np.asarray(row)
+        masked = np.ma.isMaskedArray(row) and row.ndim == 1
+        data = np.asarray(row.compressed() if masked else row)
         if data.ndim != 1 or not data.size:
             raise ValueError(f'each {method} sample must be a nonempty finite one-dimensional vector')
         if data.dtype.kind not in 'fiub':

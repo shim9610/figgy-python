@@ -943,7 +943,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
                     advanced.pop(part)
         if "matrix" in body:
             advanced.pop("fill", None)
-        for part, (key, _, _, prefix) in _PARTS.items():
+        for key, _, _, prefix in _PARTS.values():
             if key not in advanced:
                 continue
             for name in (

@@ -963,8 +963,10 @@ class Session:
             candidate = Session(candidate_path, source=source, backend=old['backend'])
             candidate._validation = True
             try:
-                result=subprocess.run([sys.executable,'-m','figgyplot._review_runner',candidate_path],
-                                      capture_output=True,text=True,timeout=timeout)
+                result = subprocess.run(
+                    [sys.executable, "-m", "figgyplot._review_runner", candidate_path],
+                    capture_output=True, text=True, timeout=timeout, check=False,
+                )
                 if result.returncode:
                     raise RuntimeError('Candidate execution/render failed:\n'+result.stderr[-4000:])
                 current=candidate.snapshot()['rounds'][-1]
