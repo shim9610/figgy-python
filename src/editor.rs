@@ -261,21 +261,16 @@ pub fn theme(ctx: &egui::Context) {
 }
 
 pub fn object_name(id: &str, data: &FigureCore) -> String {
-    if let Some((prefix, element)) = id.split_once(':') {
-        if let Some(index) = prefix
-            .strip_prefix("subplot_")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            let panel = data
-                .identity
-                .as_ref()
-                .and_then(|v| v["panels"][index + 1]["id"].as_str())
-                .unwrap_or("Panel");
-            return format!("{} · {}", panel, object_name(element, data));
-        }
-        if prefix.starts_with("overlay_") {
-            return object_name(element, data);
-        }
+    if let Some((index, element)) = identity::subplot_element(id) {
+        let panel = data
+            .identity
+            .as_ref()
+            .and_then(|v| v["panels"][index + 1]["id"].as_str())
+            .unwrap_or("Panel");
+        return format!("{} · {}", panel, object_name(element, data));
+    }
+    if let Some((_, element)) = id.strip_prefix("overlay_").and_then(|v| v.split_once(':')) {
+        return object_name(element, data);
     }
     let name = match id {
         "chart_title" => "Chart title",

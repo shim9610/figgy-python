@@ -936,6 +936,7 @@ impl NotebookFigure {
         {
             identity::refresh_legends(&mut s.config, &s.series);
         }
+        document_fit::refit_subplots(&mut s.config);
         if s.series != self.series
             || s.config != *self.chart.config()
             || document != self.document

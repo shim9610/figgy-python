@@ -1613,7 +1613,45 @@ export function render({model,el}) {
     }
     else if(!gesture.choices){chart.setSnapModifier(e.altKey);chart.onMove(next[0]-old[0],next[1]-old[1]);}dirty=true;
   });});
-  function release(e){if(drawingGesture){const g=drawingGesture;if(e.type==='pointercancel'){cancelDrawing();return;}g.end=localPoint(e);g.released=true;enqueue(()=>finishDrawing(g));return;}if(!pointer)return;const gesture=pointer;pointer=null;enqueue(()=>{if(gesture.focusOnly)return;if(!kind){chart.onRelease();dirty=true;}if(gesture.choices&&!gesture.moved&&e.type!=='pointercancel'){openChooser(gesture.choices,gesture.origin);return;}if(selected&&!gesture.moved&&!selectedAnnotation()?.kind.Text)showProperties();commit();});}
+  function finishDecorationMove(){
+    // The renderer fixes the document on a drag. Only a subplot that
+    // actually moved should also leave its independent fitted layout.
+    const index=/^subplot_(\d+):/.exec(selected??'')?.[1];
+    const before=local.config.subplots?.[index]?.config;
+    if(before?.layout_state!=='fitted')return;
+    const config=JSON.parse(chart.getConfigJson());
+    const panel=config.subplots[index].config;
+    if(equalValue(panel,before))return;
+    delete panel.layout_state;
+    chart.setConfigJson(JSON.stringify(config));
+  }
+  function release(e){
+    if(drawingGesture){
+      const g=drawingGesture;
+      if(e.type==='pointercancel'){cancelDrawing();return;}
+      g.end=localPoint(e);
+      g.released=true;
+      enqueue(()=>finishDrawing(g));
+      return;
+    }
+    if(!pointer)return;
+    const gesture=pointer;
+    pointer=null;
+    enqueue(()=>{
+      if(gesture.focusOnly)return;
+      if(!kind){
+        chart.onRelease();
+        if(!gesture.pan&&!gesture.diagram&&!gesture.choices)finishDecorationMove();
+        dirty=true;
+      }
+      if(gesture.choices&&!gesture.moved&&e.type!=='pointercancel'){
+        openChooser(gesture.choices,gesture.origin);
+        return;
+      }
+      if(selected&&!gesture.moved&&!selectedAnnotation()?.kind.Text)showProperties();
+      commit();
+    });
+  }
   root.querySelector('.figgy-stage').addEventListener('pointerdown',e=>{if(e.target===e.currentTarget&&hasPanels())enqueue(()=>selectPanelAt([-100,-100]));});
   canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);canvas.addEventListener('pointerleave',()=>{hoverPoint=null;});
   function snapModifier(e){
@@ -1649,7 +1687,26 @@ export function render({model,el}) {
     if(e.key==='Escape'){selected=null;focusedPanel=null;observedLayer=clone(local.config.active_layer??'Base');wheelArea=null;if(kind)chart.clearSelection();else{chart.setPickedData(null);chart.onPress(-100,-100);chart.onRelease();}}
     else{const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,dy=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
       if(kind){if(selected&&!selected.startsWith('slice_')&&!local[kind].series?.some(s=>s.id===selected))chart.dragDecoration(selected,dx,dy,undefined);else if(dx!==0)chart.stepSelection(dx,0);}
-      else{const cfg=JSON.parse(chart.getConfigJson()),scale=panelRect(0)[2]/local.config.chart_area.width;if(cfg.picked_data)chart.stepSelection(cfg.picked_data.refs[0]?.kind==='matrix_cell'&&cfg.bottom_x.inverted?-dx:dx,cfg.picked_data.refs[0]?.kind==='matrix_cell'&&cfg.left_y.inverted?dy:-dy);else if(selected?.startsWith('annotation:')){chart.dragAnnotation(selected.slice('annotation:'.length),dx*scale,dy*scale,undefined);}else if(selected){const b=chart.decorationBounds(rendererTarget(selected));if(b){chart.setSnapModifier(true);try{chart.onPress(b.rect[0]+b.rect[2]/2,b.rect[1]+b.rect[3]/2);chart.onMove(dx*scale,dy*scale);chart.onRelease();}finally{chart.setSnapModifier(false);}}}}
+      else{
+        const cfg=JSON.parse(chart.getConfigJson()),scale=panelRect(0)[2]/local.config.chart_area.width;
+        if(cfg.picked_data){
+          const matrix=cfg.picked_data.refs[0]?.kind==='matrix_cell';
+          chart.stepSelection(matrix&&cfg.bottom_x.inverted?-dx:dx,matrix&&cfg.left_y.inverted?dy:-dy);
+        }else if(selected?.startsWith('annotation:')){
+          chart.dragAnnotation(selected.slice('annotation:'.length),dx*scale,dy*scale,undefined);
+        }else if(selected){
+          const b=chart.decorationBounds(rendererTarget(selected));
+          if(b){
+            chart.setSnapModifier(true);
+            try{
+              chart.onPress(b.rect[0]+b.rect[2]/2,b.rect[1]+b.rect[3]/2);
+              chart.onMove(dx*scale,dy*scale);
+              chart.onRelease();
+              finishDecorationMove();
+            }finally{chart.setSnapModifier(false);}
+          }
+        }
+      }
     }dirty=true;commit();
   });});
   layoutMode(false);

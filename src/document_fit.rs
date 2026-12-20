@@ -92,7 +92,35 @@ pub(super) fn addition_config(json: &str, previous: &Config) -> PyResult<Config>
     let mut config: Config = parse(json)?;
     config.sync_subplot_links(Some(previous));
     validate_config(&config)?;
+    refit_subplots(&mut config);
     Ok(config)
+}
+
+/// Chart::new fits the whole document when the root is fitted. A fixed
+/// document can still have panels opted into fitting by set_plot_bounds().
+/// Measure them in context so the renderer uses the drawn subplot text scale
+/// and linked axes. Keep the stored frames and all manually placed panels.
+pub(super) fn refit_subplots(config: &mut Config) {
+    if config.layout_state.is_fitted()
+        || !config
+            .subplots
+            .iter()
+            .any(|p| p.config.layout_state.is_fitted())
+    {
+        return;
+    }
+    let measure = CpuTextMeasure::for_style(&config.draw_style);
+    let fitted = renderer::layout::auto_layout(config, &measure);
+    let before = config.has_insets().then(|| config.clone());
+    for (panel, mut measured) in config.subplots.iter_mut().zip(fitted.subplots) {
+        if panel.config.layout_state.is_fitted() {
+            measured.config.chart_area = panel.config.chart_area.clone();
+            panel.config = measured.config;
+        }
+    }
+    if let Some(before) = before {
+        config.follow_parent_areas(&before, None);
+    }
 }
 
 pub(super) fn fit_added_panel(config: &Config, added: &[SeriesConfig]) -> bool {

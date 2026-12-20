@@ -298,6 +298,11 @@ pub(super) fn rebind_category_columns(
     Ok(())
 }
 
+pub(super) fn subplot_element(target: &str) -> Option<(usize, &str)> {
+    let (index, element) = target.strip_prefix("subplot_")?.split_once(':')?;
+    Some((index.parse().ok()?, element))
+}
+
 pub(super) fn validate_range_rows(
     series: &[SeriesConfig],
     count: impl Fn(&str) -> Option<usize>,

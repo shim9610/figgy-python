@@ -271,25 +271,14 @@ class CoordinateChartAppearance:
         )
 
     def set_plot_bounds(self, bounds=None):
-        """Set a fixed plot rectangle in points, or return to fitted layout."""
+        """Set a fixed plot rectangle in points or restore automatic layout.
+
+        The first panel owns document-wide fitting. Configure it before
+        placing other panels manually. On a later panel, omitting the
+        bounds keeps that panel fitted even in a fixed document.
+        """
         if bounds is None:
-            from ._native import transform_settings_json
-
-            def edit(cfg, members):
-                state = self.figure.get_settings()
-                fitted = json.loads(
-                    transform_settings_json(json.dumps(state), "layout", "")
-                )
-                result = self.axes._config(fitted)
-                cfg["layout_state"] = "fitted"
-                for side in ("bottom_x", "top_x", "left_y", "right_y"):
-                    cfg[side]["out_margin"] = result[side]["out_margin"]
-                for old, new in zip(
-                    cfg.get("overlays", []), result.get("overlays", [])
-                ):
-                    old["y_axis"]["out_margin"] = new["y_axis"]["out_margin"]
-
-            return self._edit(edit)
+            return self._edit(lambda cfg, _: cfg.update(layout_state="fitted"))
         values = [number(v, "plot bounds") * self.figure.dpi / 72 for v in bounds]
         if len(values) != 4 or min(values[2:]) <= 0:
             raise ValueError("bounds require left, top and positive width/height")

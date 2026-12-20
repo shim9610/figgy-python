@@ -118,10 +118,17 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
 - `ax.plot(x, y, z, marker="D", ls="--", alpha=0.6)` draws a 3D line with
   markers and returns a one-item list. Set `ls="none"` for markers alone.
   3D lines use linear interpolation and do not accept area fills.
-- `tight_layout()` fits the margins inside each panel for its decorations.
-  Use `Figure.set_layout(..., gap=...)` to control the grid gutters. Category bar
-  labels use automatic placement, which can put a label inside a tall bar.
-  Hide value labels with `ax.chart.set_value_labels(position="none")`.
+- `fig.tight_layout()` measures the current labels and fits the margins inside
+  each panel. On a fixed layout, call it after setting the final labels.
+  Use `Figure.set_layout(..., gap=...)` to control the grid gutters.
+- For horizontal bars with long category names, call `ax.chart.set_plot_bounds()`
+  after `ax.barh(...)` to keep fitting that panel as you rename or add categories.
+  In a grid, restoring automatic layout on the first panel refits the whole
+  document. Do that before placing other panels manually. Other panels can
+  keep fitting independently in a fixed document. Dragging the plot, setting
+  an axis margin or setting the title band height fixes its placement.
+- Value labels can appear inside a tall bar. Hide them with
+  `ax.chart.set_value_labels(position="none")`.
 - Tuple, partial and descending Cartesian limits are accepted. With
   `sharex` or `sharey`, changing a member's limits also updates the group's
   direction. `twinx()` shares X and keeps its own Y. `twiny()` shares Y and

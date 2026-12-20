@@ -1678,6 +1678,7 @@ impl FigureAccess<'_> {
         {
             identity::refresh_legends(&mut next.config, &next.series);
         }
+        document_fit::refit_subplots(&mut next.config);
         let radial_changed = document.as_ref() != self.data.document.as_ref().map(|r| &r.chart);
         let chart = Chart::new(next.config);
         if chart.config() == self.data.chart.config()
@@ -2160,6 +2161,14 @@ impl FigureAccess<'_> {
                 .drag_by(&mut cfg, &CpuTextMeasure::default(), dx, dy)
         };
         if result == renderer::layout::NudgeResult::Moved {
+            // The renderer fixes the document on a drag. A subplot opted
+            // into fitting independently must also keep its new placement.
+            if !cfg.subplots.is_empty()
+                && let Some((index, _)) = identity::subplot_element(&el.element_id())
+                && let Some(panel) = cfg.subplots.get_mut(index)
+            {
+                panel.config.layout_state = renderer::LayoutState::Fixed;
+            }
             self.commit_config(cfg)?;
             Ok(true)
         } else {

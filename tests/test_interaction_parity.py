@@ -3493,6 +3493,88 @@ display(fig.widget())
             execute("svg=await fig.export_async('svg');pdf=await fig.export_async('pdf');assert '<svg' in svg and pdf.startswith(b'%PDF-')")
 
 
+@pytest.mark.skipif(NEEDS_UI, reason="requires native and real Jupyter input")
+@pytest.mark.parametrize("backend", ["native", "webgpu"])
+def test_fitted_bar_subplot_preserves_a_manual_drag(tmp_path, backend):
+    setup = """
+fig = fg.Figure(backend=backend, grid=[['left', 'right']])
+ax = fig.subplots['right'].axes
+ax.barh(['A', 'B'], [1, 2])
+ax.chart.set_plot_bounds()
+"""
+    rename = "ax.chart.set_category_label('category_0', 'Yearly production')"
+
+    def panel(settings):
+        return settings["config"]["subplots"][0]["config"]
+
+    def check(before, fitted, moved):
+        assert fitted["layout_state"] == "fitted"
+        assert fitted["left_y"]["out_margin"] > before["left_y"]["out_margin"]
+        assert moved.get("layout_state", "fixed") == "fixed"
+        assert moved["left_y"]["out_margin"] < fitted["left_y"]["out_margin"]
+        assert moved["chart_area"] == fitted["chart_area"]
+
+    target = "subplot_0:data_area"
+    if backend == "native":
+        scope = {"fg": figgy, "backend": backend}
+        exec(setup, scope)
+        with scope["fig"] as fig:
+            handle = fig.show(block=False)
+            try:
+                inputs = Inputs(handle)
+                before = panel(fig.get_settings())
+                exec(rename, scope)
+                inputs.pump()
+                inputs.click("layout_mode")
+                inputs.click_rect([*native_point(inputs.info(), (720, 300)), 0, 0])
+                fitted = panel(fig.get_settings())
+                x, y, w, h = inputs.info()["decorations"][target]
+                drag_native(inputs, (x + w / 2, y + h / 2), (-14, 0))
+                moved = panel(fig.get_settings())
+                check(before, fitted, moved)
+                inputs.click("undo")
+                assert panel(fig.get_settings()) == fitted
+                inputs.click("redo")
+                assert panel(fig.get_settings()) == moved
+                assert not inputs.info()["error"]
+            finally:
+                handle.close()
+                Inputs.pump()
+        return
+
+    source = "import json, figgyplot as fg\nbackend = 'webgpu'\n" + setup + "\ndisplay(fig.widget())"
+    with notebook(tmp_path, source) as (page, execute):
+        def accepted():
+            settings = json.loads(execute("await fig.sync(); print(json.dumps(fig.get_settings()))"))
+            browser = panel(page.evaluate(ROOT + ".snapshot()"))
+            assert browser["left_y"]["out_margin"] == pytest.approx(panel(settings)["left_y"]["out_margin"])
+            return panel(settings)
+
+        before = accepted()
+        uploads = page.evaluate(ROOT + ".stats.column_uploads")
+        execute(rename)
+        fitted = accepted()
+        click_button(page, "[data-layout]")
+        page.mouse.click(*browser_point(page, (720, 300)))
+        page.evaluate(ROOT + ".flush()")
+        check_display_frame_ready(page, after_layout_change=True)
+        x, y, w, h = page.evaluate(ROOT + ".decorations()")[target]["rect"]
+        px, py = browser_surface_point(page, (x + w / 2, y + h / 2))
+        page.mouse.move(px, py)
+        page.mouse.down()
+        page.mouse.move(px - 14, py, steps=4)
+        page.mouse.up()
+        page.evaluate(ROOT + ".flush()")
+        moved = accepted()
+        check(before, fitted, moved)
+        execute("fig.undo()")
+        assert accepted() == fitted
+        execute("fig.redo()")
+        assert accepted() == moved
+        assert page.evaluate(ROOT + ".stats.column_uploads") == uploads
+        assert not page.locator(".figgy-error").inner_text()
+
+
 @pytest.mark.skipif(NEEDS_UI, reason='requires native and real Jupyter input')
 def test_layout_selects_plot_on_first_click_and_exposes_real_geometry(tmp_path):
     from PIL import ImageGrab

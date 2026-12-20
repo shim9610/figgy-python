@@ -13,6 +13,12 @@ from ._validation import number as _number
 from ._lines import line_symbol, stroke_pattern
 
 
+def _fix_layout(axes, state):
+    """Keep explicit margins through the document and subplot fitters."""
+    state["config"].pop("layout_state", None)
+    axes._config(state).pop("layout_state", None)
+
+
 @dataclass(frozen=True)
 class Bbox:
     x0: float
@@ -343,6 +349,7 @@ class Text:
         if value < 0:
             raise ValueError("title band height must be nonnegative")
         node["top_margin"] = value
+        _fix_layout(self.axes, state)
         fig.apply_settings(state)
 
 
@@ -613,8 +620,12 @@ class Axis:
         """Figgy extension: outer axis margin in points."""
         fig = self.axes.figure
         state = fig.get_settings()
+        margin = _number(value, "axis margin") * fig.dpi / 72
+        if margin < 0:
+            raise ValueError("axis margin must be nonnegative")
         for node in self._nodes(state):
-            node["out_margin"] = _number(value, "axis margin") * fig.dpi / 72
+            node["out_margin"] = margin
+        _fix_layout(self.axes, state)
         fig.apply_settings(state)
 
     def set_ticklabel_offset(self, offset):
