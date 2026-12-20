@@ -2,13 +2,12 @@
 
 import copy
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO
-from xml.etree import ElementTree
 
 import numpy as np
 import pytest
-from pypdf import PdfReader
+
 import figgyplot as fg
+from export_assertions import assert_page_size
 
 
 def body(fig):
@@ -315,16 +314,8 @@ def test_native_vector_pages_keep_figure_inches_at_every_resolution(dpi, kind):
         else:
             fig.axes[0].plot([0, 1], [1, 2])
         for scale in (1, 2):
-            root = ElementTree.fromstring(fig.export("svg", scale=scale))
-            assert float(root.attrib["width"].removesuffix("pt")) == pytest.approx(
-                size[0] * 72
-            )
-            assert float(root.attrib["height"].removesuffix("pt")) == pytest.approx(
-                size[1] * 72
-            )
-            page = PdfReader(BytesIO(fig.export("pdf", scale=scale))).pages[0]
-            assert float(page.mediabox.width) == pytest.approx(size[0] * 72)
-            assert float(page.mediabox.height) == pytest.approx(size[1] * 72)
+            for extension in ("svg", "pdf"):
+                assert_page_size(fig.export(extension, scale=scale), extension, inches=size)
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])

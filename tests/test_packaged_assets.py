@@ -21,8 +21,8 @@ def test_runtime_asset_check_does_not_require_tomllib(monkeypatch):
     original = builtins.__import__
 
     def without_tomllib(name, *args, **kwargs):
-        if name == "tomllib":
-            raise ImportError("tomllib is unavailable on Python 3.8")
+        if name in {"tomllib", "tomli"}:
+            raise ModuleNotFoundError("No TOML reader on the runtime path")
         return original(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", without_tomllib)

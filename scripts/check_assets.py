@@ -63,13 +63,21 @@ def host_patch_record(root):
                                for source in SHARED_HOST_SOURCES}}
 
 
+def read_toml(path):
+    # Only source checks need a TOML reader. The installed-wheel integrity
+    # check also runs on Python 3.8 without the test dependencies.
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
+    with path.open("rb") as source:
+        return tomllib.load(source)
+
+
 def native_registry_packages(root):
-    # Source/release tooling uses Python 3.12. Keep this lazy: installed-wheel
-    # hash checks import this module on supported Python 3.8 installations.
-    import tomllib
     root = Path(root)
-    cargo = tomllib.loads((root / "Cargo.toml").read_text())
-    lock = tomllib.loads((root / "Cargo.lock").read_text())
+    cargo = read_toml(root / "Cargo.toml")
+    lock = read_toml(root / "Cargo.lock")
     for overrides in cargo.get("patch", {}).values():
         for alias, value in overrides.items():
             if alias in NATIVE_PACKAGES or isinstance(value, dict) and value.get("package") in NATIVE_PACKAGES:

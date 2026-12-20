@@ -6,10 +6,9 @@ import json
 from pathlib import Path
 import subprocess
 import tarfile
-import tomllib
 from urllib.request import urlopen
 
-from check_assets import NATIVE_PACKAGES, host_patch_record, native_registry_packages
+from check_assets import NATIVE_PACKAGES, host_patch_record, native_registry_packages, read_toml
 
 
 def verify_archive(data, name, package, upstream, revision):
@@ -76,7 +75,7 @@ def verify_registry_sources(root, upstream, revision, *, model_revision=None):
             data = response.read()
         published = model_revision if name == "figgy-model" else revision
         records[name] = verify_archive(data, name, package, upstream, published)
-    web = tomllib.loads((upstream / "crates/web/Cargo.toml").read_text())
+    web = read_toml(upstream / "crates/web/Cargo.toml")
     return {
         "upstream_repository": "https://github.com/shim9610/figgy",
         "upstream_revision": revision,

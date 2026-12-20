@@ -1,9 +1,10 @@
-from object_navigation import ObjectNavigator
 """Real JupyterLab/comm/WASM/WebGPU integration. Opt in with FIGGY_TEST_JUPYTER=1."""
 import json,os,shutil,socket,subprocess,sys,time,urllib.request,uuid,io
 import numpy as np
 import pytest
+from export_assertions import assert_page_size
 from jupyter_harness import chromium_webgpu_args
+from object_navigation import ObjectNavigator
 
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER')!='1',reason='set FIGGY_TEST_JUPYTER=1 for real JupyterLab/WebGPU integration')
 @pytest.mark.parametrize('auto_prepare', [True, False])
@@ -193,9 +194,6 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             page.screenshot(path=str(tmp_path/'webgpu.png'));assert not errors
             assert page.locator('.figgy-error').inner_text()==''
             if auto_prepare and os.environ.get('FIGGY_FUZZ_BROWSER') != '1':
-                from pypdf import PdfReader
-                from xml.etree import ElementTree
-
                 formats = page.get_by_role('combobox', name='Export format', exact=True)
                 scale = page.get_by_role('combobox', name='Export resolution scale', exact=True)
                 scale.select_option('2')
@@ -209,14 +207,7 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                     assert download.value.suggested_filename == f'figure.{extension}'
                     data = download.value.path().read_bytes()
                     assert signature in data[:1024]
-                    if extension == 'svg':
-                        svg = ElementTree.fromstring(data)
-                        assert float(svg.attrib['width'].removesuffix('pt')) == pytest.approx(576)
-                        assert float(svg.attrib['height'].removesuffix('pt')) == pytest.approx(360)
-                    else:
-                        pdf_page = PdfReader(io.BytesIO(data)).pages[0]
-                        assert float(pdf_page.mediabox.width) == pytest.approx(576)
-                        assert float(pdf_page.mediabox.height) == pytest.approx(360)
+                    assert_page_size(data, extension, inches=(8, 5))
                 formats.select_option('png')
                 assert page.get_by_role('button', name='Save PNG', exact=True).get_attribute('title') == 'Save PNG'
                 full = json.loads(execute("print(json.dumps(await fig.prepare_async(full=True)))"))

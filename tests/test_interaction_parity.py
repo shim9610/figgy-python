@@ -1,4 +1,3 @@
-from object_navigation import ObjectNavigator
 """Same input scenarios must work on native surfaces and real notebook WebGPU."""
 import json
 import base64
@@ -9,6 +8,8 @@ import time
 import numpy as np
 import pytest
 import figgyplot as figgy
+from export_assertions import assert_page_size
+from object_navigation import ObjectNavigator
 from test_radial_desktop import Inputs
 from native_input import set_clipboard
 from jupyter_harness import notebook, button_point_without_frames, click_button
@@ -3241,7 +3242,8 @@ def test_native_review_long_comments_keep_approval_controls_reachable(tmp_path,f
             assert 0<=x<x+w<=width and 0<=y<y+h<=height,(key,info['controls'][key],info['surface_size'])
         assert info['review']['comments']==comments
         inputs.click('review_changes');session.poll();assert handle.closed
-        with pytest.raises(RuntimeError,match='approved|sealed'):fig.show(block=False)
+        with pytest.raises(RuntimeError, match=r"approved|sealed"):
+            fig.show(block=False)
         feedback=session.feedback(session.events()[0]['work_id'])['round']['documents'][fig.id]
         assert [c['text'] for c in feedback['comments']]==['Preserve the original data',comments]
 
@@ -4286,17 +4288,9 @@ def test_renderer_019_native_diagram_layout_and_editor_exports(tmp_path, kind):
 @pytest.mark.skipif(NEEDS_UI, reason='requires native and real Jupyter input')
 @pytest.mark.parametrize('backend', ['native', 'webgpu'])
 def test_renderer_019_label_edits_and_physical_pages_in_both_hosts(tmp_path, backend):
-    from io import BytesIO
-    from xml.etree import ElementTree
-    from pypdf import PdfReader
-
     def check(svg, pdf):
-        root = ElementTree.fromstring(svg)
-        assert float(root.attrib['width'][:-2]) == pytest.approx(288)
-        assert float(root.attrib['height'][:-2]) == pytest.approx(216)
-        page = PdfReader(BytesIO(pdf)).pages[0]
-        assert float(page.mediabox.width) == pytest.approx(288)
-        assert float(page.mediabox.height) == pytest.approx(216)
+        assert_page_size(svg, 'svg', inches=(4, 3))
+        assert_page_size(pdf, 'pdf', inches=(4, 3))
 
     if backend == 'native':
         with figgy.Figure(backend='native', figsize=(4, 3), dpi=72) as fig:
@@ -4308,9 +4302,13 @@ def test_renderer_019_label_edits_and_physical_pages_in_both_hosts(tmp_path, bac
                 inputs.pump()
                 assert fig.get_settings()['series'][0]['render_type']['CategoryBars']['labels']['text'] == ['25%','75%']
                 paths={ext:tmp_path/('physical-page.'+ext) for ext in ('svg','pdf')}
-                for ext,path in paths.items():
-                    inputs.click('save');inputs.click('save_path');inputs.key('ctrl+a')
-                    inputs.xdo('type','--clearmodifiers',str(path));inputs.pump();inputs.click('save_confirm')
+                for path in paths.values():
+                    inputs.click('save')
+                    inputs.click('save_path')
+                    inputs.key('ctrl+a')
+                    inputs.xdo('type', '--clearmodifiers', str(path))
+                    inputs.pump()
+                    inputs.click('save_confirm')
                     assert not inputs.info()['error'] and path.exists()
                 check(paths['svg'].read_text(), paths['pdf'].read_bytes())
             finally:handle.close();Inputs.pump()
