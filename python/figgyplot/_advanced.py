@@ -2090,26 +2090,40 @@ class AdvancedMethods:
         return _text(self._config(self.figure.get_settings())["right_y"]["title_option"]["text"])
 
     def _axis_node(self, state, axis):
-        return self._axis_nodes(state, axis)[0]
+        return self._axis_items(state, axis)[0][1]
 
     def _axis_nodes(self, state, axis):
+        return tuple(node for _, node in self._axis_items(state, axis))
+
+    def _axis_items(self, state, axis):
+        """Resolve the renderer keys and nodes that own a data dimension."""
         cfg = self._config(state)
         if axis == "z":
             if cfg.get("view_3d") is None:
                 raise ValueError("z scaling requires a 3D projection")
-            return (cfg["right_y"],)
+            return (("right_y", cfg["right_y"]),)
         if self.overlay_id:
-            o = self._overlay(state)
-            if axis == "x" and not o.get("link_x", True):
-                return (o["x_axis"],)
-            if axis == "y" and not o.get("link_y", False):
-                return (o["y_axis"],)
+            layer = self._overlay(state)
+            if _document.overlay_owns_axis(layer, axis):
+                key = axis + "_axis"
+                return ((key, layer[key]),)
         if axis == "x":
-            return cfg["bottom_x"], cfg["top_x"]
+            return ("bottom_x", cfg["bottom_x"]), ("top_x", cfg["top_x"])
         # The right boundary holds Z in 3D and component C in ternary charts.
         if cfg.get("view_3d") is not None or cfg.get("ternary") is not None:
-            return (cfg["left_y"],)
-        return cfg["left_y"], cfg["right_y"]
+            return (("left_y", cfg["left_y"]),)
+        return ("left_y", cfg["left_y"]), ("right_y", cfg["right_y"])
+
+    def _boundary_item(self, state, side):
+        """Address an explicit side, including a twin's top or right spine."""
+        from .figure import _axis_key
+
+        if self.overlay_id and side in ("top", "right"):
+            key, node = self._axis_items(state, "x" if side == "top" else "y")[0]
+            if key in ("x_axis", "y_axis"):
+                return key, node
+        key = _axis_key(side)
+        return key, self._config(state)[key]
 
 
 # Preserve the same execution-local style and explicit-argument handling as the

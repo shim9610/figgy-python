@@ -688,6 +688,71 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
             emit(
                 f"{ax}.legend_handle.set_offset({(_points(legend['offset_x'], dpi), _points(legend['offset_y'], dpi))!r})"
             )
+
+    def emit_overlay_axis(target, dimension, node):
+        axis = f"{target}.{dimension}axis"
+        side = "top" if dimension == "x" else "right"
+        low, high = node["min"], node["max"]
+        emit(f"{axis}.set_view_interval({low!r}, {high!r})", force=True)
+        emit(
+            f"{axis}.set_scale({'log' if node['scale'] == 'Logarithmic' else 'linear'!r})",
+            force=True,
+        )
+        emit(f"{axis}.set_inverted({node['inverted']!r})", force=True)
+        locator = (
+            f"{ticker_names['MultipleLocator']}({node['major_spacing']!r})"
+            if node["scale"] == "Linear"
+            else f"{ticker_names['LogLocator']}(base={10 ** node['major_spacing']!r})"
+        )
+        emit(f"{axis}.set_major_locator({locator})", force=True)
+        emit(
+            f"{axis}.set_minor_locator({ticker_names['AutoMinorLocator']}({node['minor_count'] + 1}))",
+            force=True,
+        )
+        label = node["label_style"]
+        emit(
+            f"{axis}.set_major_formatter({_formatter_expression(label, ticker_names)})",
+            force=True,
+        )
+        direction = dict(Inside="in", Outside="out", Both="inout", None_="in").get(
+            node["tick"], "in"
+        )
+        emit(
+            f"{axis}.set_tick_params(which='major', direction={direction!r}, length={_points(node['major_tick_length'], dpi)!r}, labelsize={_points(label['font_size'], dpi)!r}, labelcolor={color(label['color'])!r}, labelfontfamily={label['label_font']!r}, {side}={node['tick'] != 'None'!r}, label{side}={label['label_visible']!r})",
+            force=True,
+        )
+        emit(
+            f"{axis}.set_tick_params(which='minor', length={_points(node['minor_tick_length'], dpi)!r})",
+            force=True,
+        )
+        emit(f"{axis}.set_ticklabels_enabled({label['visible']!r})", force=True)
+        emit(
+            f"{axis}.set_layout_margin({_points(node['out_margin'], dpi)!r})",
+            force=True,
+        )
+        emit(
+            f"{axis}.set_ticklabel_offset({(_points(label['label_offset_x'], dpi), _points(label['label_offset_y'], dpi))!r})",
+            force=True,
+        )
+        emit(
+            f"{axis}.line.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={line_symbol(node['line_style'])!r})",
+            force=True,
+        )
+        emit(
+            f"{axis}.line.set_position(('outward', {_points(node['line_offset'], dpi)!r}))",
+            force=True,
+        )
+        title = node["title_option"]
+        rich = title["text"]
+        emit(
+            f"{target}.set_{dimension}label({rich_arg(rich)}, fontsize={_points(rich['font_size'], dpi)!r}, color={color(rich['color'])!r}, fontfamily={rich['font']!r}, visible={title['visible']!r}, multialignment={rich.get('align', 'Left').lower()!r})",
+            force=True,
+        )
+        emit(
+            f"{axis}.label.set_offset({(_points(title['offset_x'], dpi), _points(title['offset_y'], dpi))!r})",
+            force=True,
+        )
+
     for index, cfg in enumerate(panels):
         parent = (
             f"{variable}.subplots[{settings['identity']['panels'][index]['id']!r}].axes"
@@ -696,68 +761,9 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
             settings["identity"]["panels"][index]["overlays"], cfg.get("overlays", [])
         ):
             target = f"{parent}.get_overlay({oid!r})"
-            node = layer["y_axis"]
-            axis = target + ".yaxis"
-            low, high = node["min"], node["max"]
-            emit(f"{axis}.set_view_interval({low!r}, {high!r})", force=True)
-            emit(
-                f"{axis}.set_scale({'log' if node['scale'] == 'Logarithmic' else 'linear'!r})",
-                force=True,
-            )
-            emit(f"{axis}.set_inverted({node['inverted']!r})", force=True)
-            locator = (
-                f"{ticker_names['MultipleLocator']}({node['major_spacing']!r})"
-                if node["scale"] == "Linear"
-                else f"{ticker_names['LogLocator']}(base={10 ** node['major_spacing']!r})"
-            )
-            emit(f"{axis}.set_major_locator({locator})", force=True)
-            emit(
-                f"{axis}.set_minor_locator({ticker_names['AutoMinorLocator']}({node['minor_count'] + 1}))",
-                force=True,
-            )
-            label = node["label_style"]
-            emit(
-                f"{axis}.set_major_formatter({_formatter_expression(label, ticker_names)})",
-                force=True,
-            )
-            direction = dict(Inside="in", Outside="out", Both="inout", None_="in").get(
-                node["tick"], "in"
-            )
-            emit(
-                f"{axis}.set_tick_params(which='major', direction={direction!r}, length={_points(node['major_tick_length'], dpi)!r}, labelsize={_points(label['font_size'], dpi)!r}, labelcolor={color(label['color'])!r}, labelfontfamily={label['label_font']!r}, right={node['tick'] != 'None'!r}, labelright={label['label_visible']!r})",
-                force=True,
-            )
-            emit(
-                f"{axis}.set_tick_params(which='minor', length={_points(node['minor_tick_length'], dpi)!r})",
-                force=True,
-            )
-            emit(f"{axis}.set_ticklabels_enabled({label['visible']!r})", force=True)
-            emit(
-                f"{axis}.set_layout_margin({_points(node['out_margin'], dpi)!r})",
-                force=True,
-            )
-            emit(
-                f"{axis}.set_ticklabel_offset({(_points(label['label_offset_x'], dpi), _points(label['label_offset_y'], dpi))!r})",
-                force=True,
-            )
-            emit(
-                f"{axis}.line.set(visible={node['line_visible']!r}, color={color(node['line_color'])!r}, linewidth={_points(node['line_width'], dpi)!r}, linestyle={line_symbol(node['line_style'])!r})",
-                force=True,
-            )
-            emit(
-                f"{axis}.line.set_position(('outward', {_points(node['line_offset'], dpi)!r}))",
-                force=True,
-            )
-            title = node["title_option"]
-            rich = title["text"]
-            emit(
-                f"{target}.set_ylabel({rich_arg(rich)}, fontsize={_points(rich['font_size'], dpi)!r}, color={color(rich['color'])!r}, fontfamily={rich['font']!r}, visible={title['visible']!r}, multialignment={rich.get('align', 'Left').lower()!r})",
-                force=True,
-            )
-            emit(
-                f"{axis}.label.set_offset({(_points(title['offset_x'], dpi), _points(title['offset_y'], dpi))!r})",
-                force=True,
-            )
+            for dim in ("x", "y"):
+                if _document.overlay_owns_axis(layer, dim):
+                    emit_overlay_axis(target, dim, layer[dim + "_axis"])
             legend = layer.get("legend")
             if legend is None:
                 emit(f"{target}.clear_legend()", force=True)
@@ -1015,7 +1021,7 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
     # fixed future ticks. Restore the source policy last, after residual
     # spacing patches, using the public policy setter that does not re-fit.
     modes = settings['identity'].get('tick_modes', {})
-    for panel in settings['identity']['panels']:
+    for panel, cfg in zip(settings['identity']['panels'], panels):
         owner = panel['id']
         target = f"{variable}.subplots[{owner!r}].axes"
         for side, key, dimension in [('bottom', 'bottom_x', 'x'), ('top', 'top_x', 'x'),
@@ -1023,10 +1029,12 @@ def settings_to_api_code(settings, defaults, dpi=120, variable="fig"):
             policy = modes.get(owner, {}).get(key)
             value = None if policy is None else policy == 'Auto'
             emit(f"{target}.secondary_{dimension}axis({side!r}).{dimension}axis.set_tick_auto({value!r})")
-        for overlay in panel['overlays']:
-            policy = modes.get(overlay, {}).get('y_axis')
-            value = None if policy is None else policy == 'Auto'
-            emit(f"{target}.get_overlay({overlay!r}).yaxis.set_tick_auto({value!r})")
+        for overlay, layer in zip(panel["overlays"], cfg.get("overlays", [])):
+            for dim in ("x", "y"):
+                if _document.overlay_owns_axis(layer, dim):
+                    policy = modes.get(overlay, {}).get(dim + "_axis")
+                    value = None if policy is None else policy == "Auto"
+                    emit(f"{target}.get_overlay({overlay!r}).{dim}axis.set_tick_auto({value!r})")
     used = [
         name + (" as " + ticker_names[name] if ticker_names[name] != name else "")
         for name in ticker_classes

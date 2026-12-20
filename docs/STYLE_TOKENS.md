@@ -171,6 +171,13 @@ other.apply_scales(template.scales, limits=False)
 Scale payloads include linear/log, inversion, bounds, major tick spacing and its
 Auto/Fixed mode for all four axes and secondary axes; colorbar normalization;
 and available box/radar value ranges. They do not carry shared-axis group IDs.
+Secondary axes match in creation order within each panel. A token uses the
+right Y of `twinx()` or the top X of `twiny()` for that slot. Use the same
+ordering when copying limits or titles between figures. The v1 appearance
+format keeps the historical `y_axis` field name for this slot. A custom
+overlay with two independent axes uses Y for the slot. Use `fig.to_code()`
+to reproduce both axes on a matching figure.
+
 `limits=False` copies only linear/log and inversion on coordinate/color axes;
 it preserves target bounds and ticks, and leaves bounded value ranges alone.
 Nonpositive log domains and conflicts with destination shared-axis groups fail

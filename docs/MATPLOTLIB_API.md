@@ -153,6 +153,10 @@ SVG can also go to a text stream. `transparent=True` affects a single export.
   untouched. Set manual limits after adding the last series that uses
   those axes. To keep existing ticks and direction, pass increasing
   bounds to `set_xlim_without_tick_auto()` or `set_ylim_without_tick_auto()`.
+  The axis handles follow the same links. For example, after
+  `top = ax.twiny()`, `top.xaxis.set_major_locator(MultipleLocator(50))`
+  edits the top axis and `top.yaxis.set_view_interval(10, 40)` updates
+  the shared Y range. Use `top.spines["top"]` to style its line.
 - Bars, boxes and radar plots expose their numeric limits. For example, use
   `ax.set_ylim(0, 10)` on vertical bars and `ax.set_xlim(0, 10)` on horizontal
   bars. Pie, donut and sunburst charts have no adjustable numeric axes.
@@ -260,7 +264,7 @@ These APIs use the same accepted document edits as the native and notebook UI.
 | `artist.set_grid(...)` | Registered scalar matrix, orientation and center/edge coordinates |
 | `artist.legend_label` | One series' legend typography |
 | `ax.legend_handle.content` | Custom rich legend keys, including hidden legends |
-| `ax.get_overlay(id)` | Existing secondary Y axis and its independent legend |
+| `ax.get_overlay(id)` | Existing secondary X or Y axis and its optional independent legend |
 | `ax.get_colorbar()` | Shared color scale, placement, outline, NaN color and independent axis |
 | `ax.chart` | Materials, camera, labels, series/cell/slice styles and decoration placement |
 | `fig.annotation(id)` | Existing text, line, span or arrow, retaining its ID |

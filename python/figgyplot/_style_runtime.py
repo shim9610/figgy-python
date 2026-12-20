@@ -13,6 +13,7 @@ import threading
 import warnings
 
 from . import styles
+from ._document import overlay_config, overlay_style_axis, panel_config
 
 INHERIT = object()
 
@@ -201,10 +202,9 @@ def containers(fig,state,panel_ids=(),overlays=(),initial=False):
     if fig._style_defaults is None:
         return state
     for pid,oid in overlays:
-        from ._document import overlay_config
         overlay = overlay_config(state, pid, oid)
-        independent_x = overlay.get('link_y') and not overlay.get('link_x', True)
-        target, source = ('x_axis', 'top_x') if independent_x else ('y_axis', 'right_y')
+        target = overlay_style_axis(overlay)
+        source = 'top_x' if target == 'x_axis' else 'right_y'
         panel = fig._style_defaults.appearance.get('panel', {})
         patch = styles._units(panel.get(source, {}), fig.dpi / 72)
         # Top/right labels suppressed in a base frame must become readable
@@ -226,14 +226,10 @@ def containers(fig,state,panel_ids=(),overlays=(),initial=False):
             state['background'] = candidate['background']
         return state
     for pid in panel_ids:
-        from ._document import panel_config
-
         original = panel_config(state, pid)
         original.clear()
         original.update(copy.deepcopy(panel_config(candidate, pid)))
     for pid,oid in overlays:
-        from ._document import overlay_config
-
         original = overlay_config(state, pid, oid)
         original.clear()
         original.update(copy.deepcopy(overlay_config(candidate, pid, oid)))
@@ -347,8 +343,6 @@ def series_batch(fig, document, specs, panel_id, *, shared_style=False):
     """Style the pending series together without reapplying edits to existing ones."""
     if fig._style_defaults is None or not specs:
         return specs
-    from ._document import panel_config
-
     call = _construction(fig)
     if not shared_style and len(specs) > 1 and call['key'] is not None:
         raise ValueError('style_key identifies one series; supply explicit colors for a multi-series chart')

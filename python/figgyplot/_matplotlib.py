@@ -123,22 +123,13 @@ class Text:
             from ._chart_text import title_options
 
             return title_options(state[kind])
-        if self.axes.overlay_id:
-            dimension = 'x' if self.role == 'xlabel' else 'y' if self.role == 'ylabel' else None
-            if dimension is not None:
-                return self.axes._axis_node(state, dimension)["title_option"]
-        cfg = self.axes._config(state)
-        sides = {
-            "xlabel": "bottom_x",
-            "ylabel": "left_y",
-            "toplabel": "top_x",
-            "rightlabel": "right_y",
-        }
-        return (
-            cfg["chart_title"]
-            if self.role == "title"
-            else cfg[sides[self.role]]["title_option"]
-        )
+        if self.role == "title":
+            return self.axes._config(state)["chart_title"]
+        if self.role in ("xlabel", "ylabel"):
+            axis = self.axes._axis_node(state, self.role[0])
+        else:
+            _, axis = self.axes._boundary_item(state, "top" if self.role == "toplabel" else "right")
+        return axis["title_option"]
 
     def get_text(self):
         from .figure import _text
@@ -404,17 +395,8 @@ class Spine:
         self.axes, self.side = axes, side
 
     def _node(self, state):
-        self.axes.figure._require_cartesian()
-        if self.side == "right" and self.axes.overlay_id:
-            return self.axes._overlay(state)["y_axis"]
-        return self.axes._config(state)[
-            {
-                "bottom": "bottom_x",
-                "top": "top_x",
-                "left": "left_y",
-                "right": "right_y",
-            }[self.side]
-        ]
+        self.axes.figure._require_cartesian(state)
+        return self.axes._boundary_item(state, self.side)[1]
 
     def get_visible(self):
         return self._node(self.axes.figure.get_settings())["line_visible"]
@@ -547,7 +529,7 @@ class Axis:
             state = fig.get_settings()
             config = self.axes._config(state)
             if (self.side in ("top", "right")
-                    or (self.axes.overlay_id and self.dimension == "y")
+                    or self._items(state)[0][0] in ("x_axis", "y_axis")
                     or any(config.get(key) is not None for key in ("polar", "ternary", "view_3d", "parallel"))):
                 raise ValueError("category bands require a rectangular chart's bottom or left axis")
             axis = self._nodes(state)[0]
@@ -569,65 +551,38 @@ class Axis:
             **kwargs,
         )
 
-    def _nodes(self, state):
-        self.axes.figure._require_cartesian()
-        cfg = self.axes._config(state)
+    def _items(self, state):
+        self.axes.figure._require_cartesian(state)
         if self.side:
-            key = {
-                "bottom": "bottom_x",
-                "top": "top_x",
-                "left": "left_y",
-                "right": "right_y",
-            }[self.side]
-            return [
-                self.axes._overlay(state)["y_axis"]
-                if self.axes.overlay_id and self.side == "right"
-                else cfg[key]
-            ]
-        if self.dimension == "y" and self.axes.overlay_id:
-            return [self.axes._overlay(state)["y_axis"]]
-        primary, peer = (
-            (cfg["bottom_x"], cfg["top_x"])
-            if self.dimension == "x"
-            else (cfg["left_y"], cfg["right_y"])
-        )
-        matching = all(
-            primary[k] == peer[k] for k in ("min", "max", "scale", "inverted")
-        )
-        return [primary, peer] if matching else [primary]
+            return (self.axes._boundary_item(state, self.side),)
+        items = self.axes._axis_items(state, self.dimension)
+        if len(items) == 2:
+            primary, peer = items[0][1], items[1][1]
+            if any(primary[k] != peer[k] for k in ("min", "max", "scale", "inverted")):
+                return items[:1]
+        return items
+
+    def _nodes(self, state):
+        return [node for _, node in self._items(state)]
+
+    def _set_tick_mode(self, state, key, automatic, **options):
+        from . import _document
+
+        owner = self.axes.overlay_id if key in ("x_axis", "y_axis") else None
+        _document.set_tick_mode(state, self.axes.subplot_id, owner, key, automatic, **options)
 
     def set_major_locator(self, locator):
         from .ticker import AutoLocator
-        from . import _document
 
         fig = self.axes.figure
         state = fig.get_settings()
-        nodes = self._nodes(state)
-        step = _locator_spacing(locator, nodes[0], self)
-        for node in nodes:
+        items = self._items(state)
+        key, primary = items[0]
+        step = _locator_spacing(locator, primary, self)
+        for _, node in items:
             node["major_spacing"] = step
-        key = (
-            {
-                "bottom": "bottom_x",
-                "top": "top_x",
-                "left": "left_y",
-                "right": "right_y",
-            }[self.side]
-            if self.side
-            else "bottom_x"
-            if self.dimension == "x"
-            else "left_y"
-        )
-        if self.axes.overlay_id and self.dimension == "y":
-            key = "y_axis"
-        _document.set_tick_mode(
-            state,
-            self.axes.subplot_id,
-            self.axes.overlay_id,
-            key,
-            isinstance(locator, AutoLocator),
-            paired=self.side is None,
-            spacing=step,
+        self._set_tick_mode(
+            state, key, isinstance(locator, AutoLocator), paired=len(items) == 2, spacing=step,
         )
         fig.apply_settings(state)
 
@@ -673,34 +628,11 @@ class Axis:
         ``None`` removes an explicit policy and restores the implicit automatic
         default. It also removes the override from the document snapshot.
         """
-        from . import _document
-
         fig = self.axes.figure
         state = fig.get_settings()
-        sides = (
-            [self.side]
-            if self.side
-            else ["bottom", "top"]
-            if self.dimension == "x"
-            else ["left", "right"]
-        )
-        for side in sides:
-            key = {
-                "bottom": "bottom_x",
-                "top": "top_x",
-                "left": "left_y",
-                "right": "right_y",
-            }[side]
-            if self.axes.overlay_id and self.dimension == "y":
-                key = "y_axis"
-            _document.set_tick_mode(
-                state,
-                self.axes.subplot_id,
-                self.axes.overlay_id,
-                key,
-                None if automatic is None else bool(automatic),
-                paired=False,
-            )
+        mode = None if automatic is None else bool(automatic)
+        for key, _ in self._items(state):
+            self._set_tick_mode(state, key, mode, paired=False)
         fig.apply_settings(state)
 
     def set_minor_locator(self, locator):
@@ -1834,17 +1766,18 @@ class AxesMethods:
         if family(state) is not None:
             raise ValueError("bounded charts have no Cartesian axes; use their chart properties or data selection")
         cfg = self._config(state)
-        sides = sides or [
-            side for side in ("bottom", "top", "left", "right")
-            if axis == "both" or (axis == "x") == (side in ("bottom", "top"))
-        ]
+        if sides is None:
+            entries = [
+                item for dim in ("x", "y") if axis in ("both", dim)
+                for item in self._axis_items(state, dim)
+            ]
+        else:
+            entries = [self._boundary_item(state, side) for side in sides]
         targets = []
-        for side in sides:
-            if self.overlay_id and axis == "y" and side == "left":
-                continue
-            key = {"bottom": "bottom_x", "top": "top_x", "left": "left_y", "right": "right_y"}[side]
-            node = self._overlay(state)["y_axis"] if self.overlay_id and side == "right" else cfg[key]
-            targets.append((side, node, fig._default_config[key]))
+        for key, node in entries:
+            boundary = {"x_axis": "top_x", "y_axis": "right_y"}.get(key, key)
+            side = boundary.split("_")[0]
+            targets.append((side, node, fig._default_config[boundary]))
         apply_tick_params(fig, targets, grid=cfg["grid"], axis=axis, which=which, reset=reset, **kwargs)
         fig.apply_settings(state)
 
@@ -2124,8 +2057,10 @@ class FigureMethods:
         This Figgy extension is intended for replaying an exported style recipe.
         Data mappings, ranges, layout rectangles and projection remain resident.
         """
-        self._require_cartesian()
+        from ._document import overlay_owns_axis
+
         state = self.get_settings()
+        self._require_cartesian(state)
         state.pop("background", None)
         for spec in state["series"]:
             body = next(iter(spec["render_type"].values()))
@@ -2162,10 +2097,14 @@ class FigureMethods:
                     for field in ("min", "max", "scale", "inverted", "major_spacing"):
                         cfg[key][field] = old[field]
             for overlay in cfg.get("overlays", []):
-                old = overlay["y_axis"]
-                overlay["y_axis"] = copy.deepcopy(self._default_config["right_y"])
-                for field in ("min", "max", "scale", "inverted", "major_spacing"):
-                    overlay["y_axis"][field] = old[field]
+                for dimension, source in (("x", "top_x"), ("y", "right_y")):
+                    if not overlay_owns_axis(overlay, dimension):
+                        continue
+                    key = dimension + "_axis"
+                    old = overlay[key]
+                    axis = overlay[key] = copy.deepcopy(self._default_config[source])
+                    for field in ("min", "max", "scale", "inverted", "major_spacing"):
+                        axis[field] = old[field]
                 if overlay.get("legend") is not None:
                     overlay["legend"] = copy.deepcopy(self._default_config["legend"])
             if cfg.get("colorbar") is not None:

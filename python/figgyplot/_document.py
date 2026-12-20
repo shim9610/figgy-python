@@ -94,6 +94,18 @@ def overlay_config(state, panel_id, overlay_id):
     return _panel_at(state, index)['overlays'][overlay]
 
 
+def overlay_owns_axis(layer, dimension):
+    """Unspecified overlays share X and draw an independent right Y."""
+    return not layer.get("link_" + dimension, dimension == "x")
+
+
+def overlay_style_axis(layer):
+    """V1 style tokens hold one positional secondary axis per overlay."""
+    if overlay_owns_axis(layer, "x") and not overlay_owns_axis(layer, "y"):
+        return "x_axis"
+    return "y_axis"
+
+
 def target_layer(state, panel_id, overlay_id=None):
     index = panel_index(state, panel_id)
     if overlay_id is None:
@@ -279,7 +291,13 @@ def manual_tick_patch(state, patch, panel_id=None, overlay_id=None, _claimed=Non
         _claimed = set()
     for key in ('bottom_x','top_x','left_y','right_y','x_axis','y_axis'):
         if isinstance(patch.get(key),dict) and 'major_spacing' in patch[key]:
-            owner=overlay_id if overlay_id and key in ('right_y','y_axis') else panel_id
+            # Full overlay snapshots include an unused y_axis on twiny().
+            # Its saved defaults must not change the linked panel's ticks.
+            if overlay_id is not None and key in ('x_axis', 'y_axis'):
+                layer = overlay_config(state, panel_id, overlay_id)
+                if not overlay_owns_axis(layer, key[0]):
+                    continue
+            owner = overlay_id or panel_id
             claim=(tuple(sorted(tick_owners(state['identity'],owner,key))),key)
             if claim in _claimed:
                 continue

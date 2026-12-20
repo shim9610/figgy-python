@@ -13,7 +13,7 @@ from pathlib import Path
 import warnings
 
 from . import _document
-from ._document import COORDINATE_FAMILIES, family
+from ._document import COORDINATE_FAMILIES, family, overlay_style_axis
 from ._native import _LINE_STYLES
 from ._markers import _SHAPES
 
@@ -238,7 +238,7 @@ def _panel_text(cfg):
         axis_titles={key:_rich_text(cfg[key]['title_option']['text'])
                      for key in ('bottom_x','top_x','left_y','right_y')},
         colorbar_title=_rich_text(cfg['colorbar']['axis']['title_option']['text']) if cfg.get('colorbar') else None,
-        overlays=[_rich_text(o['y_axis']['title_option']['text']) for o in cfg.get('overlays',[])])
+        overlays=[_rich_text(o[overlay_style_axis(o)]['title_option']['text']) for o in cfg.get('overlays',[])])
 
 
 @dataclass
@@ -387,7 +387,7 @@ def extract(figure, *, scales=False, text=False):
         appearance=dict(panels=[])
         for cfg in panels:
             p=dict(config=_units(_project(cfg,PANEL),unit),overlays=[
-                dict(y_axis=_units(_project(o['y_axis'],AXIS),unit)) for o in cfg.get('overlays',[])])
+                dict(y_axis=_units(_project(o[overlay_style_axis(o)],AXIS),unit)) for o in cfg.get('overlays',[])])
             if not kind:
                 p['config'].setdefault('draw_style', dict(mode='precise'))
             appearance['panels'].append(p)
@@ -419,8 +419,12 @@ def extract(figure, *, scales=False, text=False):
                 def axis_scale(axis,owner,key):
                     return dict(_project(axis,dict.fromkeys(SCALE_KEYS,True)),
                         tick_mode=state['identity'].get('tick_modes',{}).get(owner,{}).get(key,'Auto'))
-                p=dict(axes={key:axis_scale(cfg[key],pid,key) for key in ('bottom_x','top_x','left_y','right_y')},
-                    overlays=[axis_scale(o['y_axis'],state['identity']['panels'][i]['overlays'][j],'y_axis') for j,o in enumerate(cfg.get('overlays',[]))])
+                p = dict(axes={key: axis_scale(cfg[key], pid, key)
+                               for key in ('bottom_x', 'top_x', 'left_y', 'right_y')}, overlays=[])
+                for j, layer in enumerate(cfg.get('overlays', [])):
+                    key = overlay_style_axis(layer)
+                    owner = state['identity']['panels'][i]['overlays'][j]
+                    p['overlays'].append(axis_scale(layer[key], owner, key))
                 if cfg.get('colorbar'):
                     p['colorbar'] = _project(
                         cfg['colorbar']['axis'], dict.fromkeys(SCALE_KEYS, True)
@@ -465,8 +469,14 @@ def _typography(cfg, typo):
 
     rich(cfg['chart_title']['text'], 'title_size')
     rich(cfg['legend']['content'], 'legend_size')
-    for key in ('bottom_x','top_x','left_y','right_y'):
-        axis = cfg[key]
+    axes = [cfg[key] for key in ('bottom_x', 'top_x', 'left_y', 'right_y')]
+    if cfg.get('colorbar'):
+        axes.append(cfg['colorbar']['axis'])
+    for layer in cfg.get('overlays', []):
+        for dimension in ('x', 'y'):
+            if _document.overlay_owns_axis(layer, dimension):
+                axes.append(layer[dimension + '_axis'])
+    for axis in axes:
         rich(axis['title_option']['text'], 'label_size')
         label=axis['label_style']
         for src,dst in [('font','label_font'),('color','color')]:
@@ -475,20 +485,6 @@ def _typography(cfg, typo):
         value=_font_size(typo,'label_size')
         if value is not None:
             label['font_size'] = value
-    if cfg.get('colorbar'):
-        # Same axis typography without requiring another chart model.
-        temp=dict(cfg,bottom_x=cfg['colorbar']['axis'])
-        for key in ('top_x', 'left_y', 'right_y'):
-            temp[key] = cfg['colorbar']['axis']
-        temp.pop('colorbar', None)
-        _typography(temp, typo)
-    for overlay in cfg.get('overlays',[]):
-        temp = dict(cfg, bottom_x=overlay['y_axis'])
-        temp.pop('overlays', None)
-        temp.pop('colorbar', None)
-        for key in ('top_x', 'left_y', 'right_y'):
-            temp[key] = overlay['y_axis']
-        _typography(temp,typo)
 
 
 def _axis_apply(axis,patch,limits):
@@ -629,7 +625,10 @@ def apply(figure, token, *, scales=False, text=False, size_scale=1.0,
             _panel_patch(cfg,spec.get('config',{}),kind,skipped)
             for j,overlay in enumerate(spec.get('overlays',[])):
                 if j < len(cfg.get('overlays', [])):
-                    _merge(cfg['overlays'][j], overlay)
+                    target = cfg['overlays'][j]
+                    # Preserve the v1 wire name while resolving the destination
+                    # from its actual link flags, including a top X axis.
+                    _merge(target[overlay_style_axis(target)], overlay.get('y_axis', {}))
                 else:
                     skipped.append('overlay style: no corresponding overlay')
         if a.get('layout'):
@@ -777,10 +776,12 @@ def apply(figure, token, *, scales=False, text=False, size_scale=1.0,
                         skipped.append('color scale: no target colorbar')
                 for j,patch in enumerate(p.get('overlays',[])):
                     if j<len(cfg.get('overlays',[])):
-                        _axis_apply(cfg['overlays'][j]['y_axis'],patch,limits)
+                        layer = cfg['overlays'][j]
+                        key = overlay_style_axis(layer)
+                        _axis_apply(layer[key],patch,limits)
                         if limits and 'tick_mode' in patch:
                             oid=state['identity']['panels'][dst]['overlays'][j]
-                            state['identity'].setdefault('tick_modes',{}).setdefault(oid,{})['y_axis']=patch['tick_mode']
+                            state['identity'].setdefault('tick_modes',{}).setdefault(oid,{})[key]=patch['tick_mode']
                     else:
                         skipped.append('overlay scale: no target overlay')
             if payload.get('family'):
@@ -816,9 +817,8 @@ def apply(figure, token, *, scales=False, text=False, size_scale=1.0,
                         )
                     for j,segments in enumerate(p.get('overlays',[])):
                         if j < len(cfg.get('overlays', [])):
-                            cfg['overlays'][j]['y_axis']['title_option']['text']['segments'] = (
-                                copy.deepcopy(segments)
-                            )
+                            layer = cfg['overlays'][j]
+                            layer[overlay_style_axis(layer)]['title_option']['text']['segments'] = copy.deepcopy(segments)
             if 'legend_labels' in groups:
                 labels=payload.get('series',[])
                 if series_map is None:
