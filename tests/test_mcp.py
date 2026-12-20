@@ -1,11 +1,40 @@
 """Speak the actual MCP stdio protocol, including discovery and file export."""
 
 import asyncio
+import builtins
 import json
 import os
 import sys
+
 import pytest
+
 from figgyplot import text_segments
+from figgyplot.mcp import create_server
+
+
+@pytest.mark.parametrize("error, hint", [
+    (ModuleNotFoundError("No module named 'mcp'", name="mcp"), "pip install 'figgyplot[mcp]'"),
+    (ModuleNotFoundError("No module named 'pydantic'", name="pydantic"), "pydantic"),
+    (ImportError("cannot import name 'eval_type_backport'"), "eval_type_backport"),
+], ids=["missing-sdk", "missing-dependency", "incompatible-dependency"])
+def test_server_startup_identifies_missing_or_incompatible_dependencies(monkeypatch, error, hint):
+    original = builtins.__import__
+
+    def import_module(name, *args, **kwargs):
+        if name == "mcp.server.fastmcp":
+            raise error
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_module)
+    with pytest.raises(RuntimeError) as caught:
+        create_server()
+    if sys.version_info < (3, 10):
+        assert "Python 3.10" in str(caught.value)
+    else:
+        assert caught.value.__cause__ is error
+        assert hint in str(caught.value)
+        if error.name != "mcp":
+            assert "--upgrade" in str(caught.value)
 
 
 def test_stdio_chart_edit_layout_and_export(tmp_path):

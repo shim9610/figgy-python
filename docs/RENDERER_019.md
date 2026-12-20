@@ -281,31 +281,61 @@ uncertainties to a common unit before adding the datasets.
 For dense spectra, the default keeps automatic wavelength labels off. Use
 `set_transition_labels()` to label the transitions you want to highlight.
 
-Run this from the repository root with the included He I exports.
-The files supply the energy-axis unit and the original transition wavelengths.
-The label suffix uses the parsed wavelength unit.
+Run this example from the repository root with the included He I exports.
+Several fine-structure components share a displayed wavelength. To keep the
+arrows legible, the example takes one component per pair of upper and lower
+terms, including the electron configurations, and shows the six highest
+transition probabilities (`Aki`). The colorbar gives their rank by `Aki`.
+The arrows and their automatic wavelength labels share each color. The
+wavelengths are in air, in the unit read from the file.
 
 ```python
+from dataclasses import replace
 from pathlib import Path
 import figgyplot as fg
 
 data_dir = Path("tests/data/nist")
 data = fg.read_nist(data_dir / "he_i_levels.csv", data_dir / "he_i_lines.csv")
-with fg.Figure(backend="native") as fig:
+terms = {r["id"]: (r["configuration"], r["term"]) for r in data.levels}
+ranked = sorted(
+    (t for t in data.transitions if t.get("aki") and t.get("wavelength")),
+    key=lambda t: t["aki"], reverse=True,
+)
+choices = {}
+for row in ranked:
+    pair = terms[row["upper"]], terms[row["lower"]]
+    choices.setdefault(pair, row)
+    if len(choices) == 6:
+        break
+
+lines = list(choices.values())
+used = {row[end] for row in lines for end in ("upper", "lower")}
+columns = ("3S", "3P*", "3D", "1D", "1P*", "1S")
+levels = sorted(
+    (r for r in data.levels if r["id"] in used),
+    key=lambda r: columns.index(r["column"]),
+)
+selected = replace(data, levels=levels, transitions=lines, limits=[])
+with fg.Figure(backend="native", figsize=(11, 5.8), dpi=110) as fig:
     ax = fig.axes[0]
-    diagram = ax.energy_levels(data)
-    strongest = sorted(
-        (row for row in data.transitions if row.get("wavelength") is not None),
-        key=lambda row: row.get("aki") or 0,
-        reverse=True,
-    )[:5]
-    diagram.set_transition_labels({
-        row["id"]: f"{row['wavelength']:.1f} {data.wavelength_unit}"
-        for row in strongest
-    })
-    fig.set_theme("warm-paper").tight_layout()
+    diagram = ax.energy_levels(
+        selected, id="helium",
+        wavelength_labels={"unit": data.wavelength_unit, "decimals": 2},
+    )
+    fig.set_theme("warm-paper")
+    diagram.number_transitions(
+        palette=["#006B65", "#9B3677", "#4D48A5", "#B14F09", "#18749D", "#C0273E"],
+        label="Rank by Aki",
+    )
+    ax.set_title("He I emission   /   Air wavelengths of selected multiplets")
+    ax.set_ylabel(f"Energy above ground ({data.energy_unit})")
+    fig.tight_layout()
     fig.savefig("helium.pdf")
+    fig.save_project("helium.figgy")
 ```
+
+The column order above is specific to the six selected He I transitions.
+Use `ax.energy_levels(data)` to draw the full export without filtering.
 
 Use `inspect.signature` or MCP `capabilities` for supported chart arguments.
 Advanced appearance remains editable through `fig.configure(series={id: patch})`.
@@ -333,8 +363,11 @@ readable appearance code for an existing Figure.
 
 Native projects read the renderer's resident values when saved, retaining
 single-precision columns and integer indices. The file also preserves inline
-diagram and hierarchy data. GPU-seeded details such as raincloud jitter can
-vary when a new renderer instance draws the same data.
+diagram and hierarchy data. The renderer stores a `float64` sample as a pair
+of `float32` values. Recombining them can change the last digits of the
+original number. Keep the input file for a bit-exact archive. Material grain
+and raincloud point jitter can vary when a new renderer instance draws the
+same data.
 
 In Jupyter, save with the widget still displayed so Figgy can include browser
 edits and read the plotted data from WebGPU on demand.
@@ -449,8 +482,8 @@ conversion. Their size is reported by `fig.info["range_endpoint_bytes"]`.
 
 ## Input precision and memory
 
-Contiguous NumPy `float32` and `float64` arrays retain their input precision and
-are borrowed during native upload. Strided arrays require a temporary contiguous
+Native upload borrows contiguous NumPy `float32` and `float64` arrays in their
+original dtype. Strided arrays require a temporary contiguous
 conversion. `float16`, booleans and integers of up to 16 bits convert to
 `float32`; wider integers convert to `float64` to preserve their larger exact
 integer range. The renderer's floating-point representation still limits values
@@ -485,6 +518,11 @@ writing direct configuration patches.
 Install `pip install 'figgyplot[mcp]'` with Python 3.10 or newer and start
 `figgyplot-mcp` (or `python -m figgyplot.mcp`). The Model Context Protocol (MCP)
 server uses stdio and holds its figures in that process.
+
+The extra requires MCP SDK 1.21.1 or later in the 1.x series. Earlier
+releases can fail at import time with recent Pydantic versions. If an older
+environment reports a missing `eval_type_backport`, run
+`python -m pip install --upgrade 'figgyplot[mcp]'` in the server environment.
 
 Tools cover discovery (`capabilities`), creation (`figure_create`), chart
 construction (`chart_add`), inspection and editing (`figure_get`, `figure_patch`),

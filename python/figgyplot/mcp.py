@@ -6,6 +6,7 @@ Source arrays are supplied as tool data; no arbitrary Python is evaluated.
 
 from __future__ import annotations
 import inspect
+import sys
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -264,10 +265,20 @@ def figure_close(id: str):
 
 
 def create_server():
+    if sys.version_info < (3, 10):
+        raise RuntimeError("The figgyplot MCP server requires Python 3.10 or later.")
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:
-        raise RuntimeError("Install figgyplot[mcp] to run the MCP server") from exc
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "mcp":
+            raise RuntimeError(
+                "To run the MCP server, install the optional SDK with "
+                "python -m pip install 'figgyplot[mcp]'."
+            ) from exc
+        raise RuntimeError(
+            f"Could not load the MCP server dependencies ({exc}). "
+            "Run python -m pip install --upgrade 'figgyplot[mcp]' and python -m pip check."
+        ) from exc
     server = FastMCP("figgyplot")
     for tool in (
         capabilities,

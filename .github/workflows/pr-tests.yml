@@ -90,9 +90,12 @@ jobs:
           uv venv .venv --python 3.12
           uv pip install --python .venv/bin/python 'maturin>=1.15,<2'
           .venv/bin/python -m maturin build --release --locked --compatibility linux --out dist -i .venv/bin/python
+          # Resolve the oldest allowed MCP SDK against current transitive
+          # dependencies. The integration shards exercise the latest SDK.
           for wheel in dist/*.whl; do
-            uv pip install --python .venv/bin/python --only-binary=:all: "${wheel}[test,mcp]"
+            uv pip install --python .venv/bin/python --only-binary=:all: --resolution lowest-direct "${wheel}[test,mcp]" mcp
           done
+          .venv/bin/python -c 'from figgyplot.mcp import create_server; create_server()'
           uv pip install --python .venv/bin/python --only-binary=:all: 'PyYAML>=6,<7' 'playwright>=1.50,<2' 'jupyterlab>=4,<5' 'nbformat>=5,<6' 'ipykernel>=6'
           .venv/bin/python scripts/check_installed.py
           .venv/bin/python scripts/check_x11_runtime.py
