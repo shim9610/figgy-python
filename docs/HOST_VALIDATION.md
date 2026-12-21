@@ -2,10 +2,26 @@
 
 ## Current validation
 
-For the current release candidate, see the [renderer integration](RENDERER_019.md)
-and [pull request checks](../.github/workflows/pr-tests.yml). The dated results
-below describe earlier checkpoints, including the development build with
-`figgy-renderer 0.18.1` and `figgy-model 0.12.1`.
+For figgyplot 0.4.0 with renderer 0.19.8 and model 0.13.4,
+[PR #23 CI](https://github.com/shim9610/figgy-python/actions/runs/50799070161)
+ran 2,593 tests across four shards. The collected test IDs matched the results
+without omissions, duplicates or skips. The Linux checks used X11 with Mesa
+software Vulkan and JupyterLab with Chromium WebGPU. The Windows job tested
+review storage. The [distribution checks](DISTRIBUTION.md#release-gates-and-version-specific-evidence)
+cover wheel installation separately.
+
+On the installed 0.4.0 TestPyPI wheel, all 47 gallery recipes rendered in
+the native host and in JupyterLab with Chromium. For each notebook view the
+check waited for Ready, exported PNG, edited the title, synchronized it,
+checked the title on the browser document and verified SVG and PDF page sizes.
+The [chart gallery](CHART_GALLERY.md#run-a-recipe) includes working examples
+from the desktop editor and a live notebook. The notebook example edits a
+ternary plot after display, synchronizes it and saves a 2× SVG. For known
+limitations and a reproducible mixed-panel example, see
+[meshes and scientific diagrams](RENDERER_019.md#meshes-and-scientific-diagrams).
+
+The dated results below describe earlier checkpoints, including the development
+build with `figgy-renderer 0.18.1` and `figgy-model 0.12.1`.
 
 ### Native annotation binding and review lifecycle (2026-10-22)
 
@@ -195,9 +211,8 @@ from the future #18 review controller and binary recovery cache.
 The source fixes for issues #6–#13 were already present before the renderer
 0.18 migration. They were rechecked on the migration branch with Python
 3.12.14 on Linux x86_64 and llvmpipe software Vulkan. These are source-build
-results. PyPI 0.3.0 is already published with renderer 0.17.0/model 0.11.0;
-its sdist contains the earlier fixes. The renderer 0.18 migration is subsequent
-source work and does not replace published artifacts.
+results. The published 0.3.0 sdist with renderer 0.17.0 and model 0.11.0
+contains the earlier fixes. The 0.18 migration followed that release.
 
 | Issue | Resolution and regression evidence |
 | --- | --- |
@@ -704,7 +719,7 @@ manifest hashes/dimensions, Rust formatting and browser JS syntax were checked.
 Browser model/transport support for Cartesian styles was included, but actual
 browser style pixels were not rerun at that checkpoint. Interactive browser
 radial bindings were not yet exposed then; radial windows/PNG export required
-the native backend. The current 0.3 binding supports interactive radial charts
+the native backend. Version 0.3.0 added support for interactive radial charts
 and browser PNG export in Jupyter as well.
 
 ## Renderer 0.18 panel focus and editing regressions

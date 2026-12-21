@@ -1,7 +1,20 @@
 # Review mode validation
 
-This records local validation of the unreleased #18 implementation. Required
-GitHub checks still run on the draft PR's exact commit.
+Review sessions ship in figgyplot 0.4.0. The
+[release PR checks](https://github.com/shim9610/figgy-python/actions/runs/50799070161)
+ran the entire Linux test suite including native and Jupyter review interactions.
+A separate Windows job exercised review storage.
+
+The 0.4.0 wheel also passed 94 project and review recovery cases on Linux
+with Python 3.12. The [47 gallery examples](CHART_GALLERY.md) each ran once
+as a native figure and once as a WebGPU document before display. Each case
+changed the title, submitted feedback, reopened the session and loaded the
+saved project independently. The restored settings and data matched the
+checkpoint, including inline diagram records. Native raincloud renders can
+vary in the horizontal jitter of points.
+
+See the [review manual](REVIEW_MODE.md) for the current workflow. The following
+measurements were taken on earlier development builds.
 
 ## Initial review implementation wheel
 

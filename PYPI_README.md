@@ -20,6 +20,42 @@ as vectors. Use `fig.savefig("chart.pdf", scale=2)` or
 VS Code and apply the same settings to three independent datasets.*
 [Demo recipe and recording](https://github.com/shim9610/figgy-python/blob/main/docs/README_DEMO.md).
 
+## Chart gallery
+
+[Browse 47 plotting methods](https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md) with data shapes, full-size images and
+links to the Python code. Choose a preview below to open its section.
+
+<table>
+  <tr>
+    <td align="center">
+      <strong>Timeline dependencies</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#intervals-and-finance"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/range_links.png" alt="Four project stages linked by dependencies" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Raincloud</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#categories-and-distributions"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/raincloud.png" alt="Observed processing times beside their densities" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Streamlines</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#fields-and-flow"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/streamplot.png" alt="Flow through a two-dimensional periodic field" width="180"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <strong>Triangulated surface</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#meshes-and-3d"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/plot_trisurf.png" alt="Two-source potential above a triangular mesh" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Energy levels</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#hierarchies-and-diagrams"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/energy_levels.png" alt="Transitions with color-matched wavelength labels" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Feynman diagram</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#hierarchies-and-diagrams"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/feynman.png" alt="An electron and a positron annihilate into a muon pair" width="180"></a>
+    </td>
+  </tr>
+</table>
+
 ## Scientific plots
 
 Every image below is actual Figgy output from synthetic data. Click a chart

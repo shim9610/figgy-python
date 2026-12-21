@@ -19,9 +19,47 @@ VS Code and run the same settings on three independent datasets.*
 
 ## Gallery
 
-Click a chart to open the Python example that generates it. All data is
-synthetic; every image is actual native Figgy output. Each example exports a PNG
-and can open the same chart for interactive editing with `--show`.
+[Browse 47 plotting methods](docs/CHART_GALLERY.md) with data shapes, full-size images and
+links to the Python code. Choose a preview below to open its section.
+
+<table width="100%">
+  <tr>
+    <td width="33%" align="center">
+      <strong>Timeline dependencies</strong><br>
+      <a href="docs/CHART_GALLERY.md#intervals-and-finance"><img src="docs/images/charts/range_links.png" alt="Four project stages linked by dependencies" width="100%"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Raincloud</strong><br>
+      <a href="docs/CHART_GALLERY.md#categories-and-distributions"><img src="docs/images/charts/raincloud.png" alt="Observed processing times beside their densities" width="100%"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Streamlines</strong><br>
+      <a href="docs/CHART_GALLERY.md#fields-and-flow"><img src="docs/images/charts/streamplot.png" alt="Flow through a two-dimensional periodic field" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <strong>Triangulated surface</strong><br>
+      <a href="docs/CHART_GALLERY.md#meshes-and-3d"><img src="docs/images/charts/plot_trisurf.png" alt="Two-source potential above a triangular mesh" width="100%"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Energy levels</strong><br>
+      <a href="docs/CHART_GALLERY.md#hierarchies-and-diagrams"><img src="docs/images/charts/energy_levels.png" alt="Transitions with color-matched wavelength labels" width="100%"></a>
+    </td>
+    <td width="33%" align="center">
+      <strong>Feynman diagram</strong><br>
+      <a href="docs/CHART_GALLERY.md#hierarchies-and-diagrams"><img src="docs/images/charts/feynman.png" alt="An electron and a positron annihilate into a muon pair" width="100%"></a>
+    </td>
+  </tr>
+</table>
+
+All examples use synthetic data and show actual native Figgy output.
+Run a recipe from the repository root after installation. Add `--show` to edit
+it before saving. The other previews below link directly to their scripts.
+
+```sh
+python examples/chart_gallery.py energy_levels --formats png svg pdf
+```
 
 **Scientific plots**
 
@@ -142,8 +180,10 @@ host coverage, materials and draw modes, including the line-only Milkyway restri
 
 ## Install
 
-This checkout targets **figgyplot 0.4.0**. Until it is published, PyPI installs
-0.3.0; use the source-checkout instructions below to try the new features.
+These examples use **figgyplot 0.4.0** and Figgy renderer **0.19.8**.
+For an existing installation, run `python -m pip install --upgrade figgyplot`.
+See [Moving from 0.3.0 to 0.4.0](docs/README.md#moving-from-030-to-040)
+for panel layout, editing and reuse of older settings.
 
 Install from **PyPI** with **Python 3.8–3.15**:
 
@@ -220,6 +260,10 @@ and `plt.close("all")`. See the [supported subset](docs/MATPLOTLIB_API.md).
 For a shared-X comparison, construct both panels in one Figure:
 
 ```python
+import numpy as np
+import figgyplot as fg
+
+x = np.linspace(0, 20, 100_000, dtype=np.float32)
 fig, axes = fg.subplots(2, 1, sharex=True, backend="native")
 try:
     axes[0].plot(x, np.sin(x), label="Signal")
@@ -231,10 +275,10 @@ finally:
     fig.close()
 ```
 
-Cartesian and supported polar panels can use grids and shared axes. Categorical
-bars, boxplots, radar charts and pies/donuts require separate Figures; they cannot
-be placed in that grid. See the [capability matrix](docs/RENDERER_018_FEATURES.md#construction-and-capability-matrix)
-for polar-root and mixed-chart restrictions.
+A [named grid](docs/RENDERER_019.md#work-with-an-editable-figure) can mix
+Cartesian, categorical, box-plot and radar panels. Pie, donut and sunburst
+charts each need a separate figure. See the [capability matrix](docs/RENDERER_018_FEATURES.md#construction-and-capability-matrix)
+for restrictions when the first panel is polar.
 
 | Native editor input | Action |
 | --- | --- |
@@ -356,8 +400,8 @@ Ranges, ticks and titles:
   construction survive; explicit constructor axis names, including `""`, win.
 - `ax.legend(loc="upper left")` places a Cartesian legend; the four supported
   locations are upper/lower left/right. `fig.update("legend", corner="TopLeft")`
-  edits placement without rebuilding labels. Bounded legends support visibility
-  only; a location request raises an error.
+  edits placement without rebuilding labels. Bars, boxes and radar charts also
+  accept corner locations. Pie, donut and sunburst charts use slice labels.
 - `ax.invert_xaxis()` / `ax.invert_yaxis()` toggle Cartesian direction while
   keeping increasing limits and existing ticks. On `twinx`, Y inversion affects
   only that secondary axis. Use `fig.update("axis_bottom", major_spacing=2)` for
@@ -490,7 +534,8 @@ commands and expected outputs.
 | [desktop_editor.py](examples/desktop_editor.py) | Open a native editor with an adjusted example layout |
 | [multiple_windows.py](examples/multiple_windows.py) | Edit independent figures in separate windows |
 | [quickstart.py](examples/quickstart.py) | Plot and export a PNG |
-| [interactive.ipynb](examples/interactive.ipynb) | Browser WebGPU editing in Jupyter |
+| [interactive.ipynb](examples/interactive.ipynb) | Edit a signal and a level diagram, export print files and save an editable project in Jupyter |
+| [chart_gallery.py](examples/chart_gallery.py) | Run one of the [47 examples](docs/CHART_GALLERY.md) or export them all |
 | [renderer_019.py](examples/renderer_019.py) | Compare all built-in themes on four charts, including a waterfall |
 | [renderer_019_editing.py](examples/renderer_019_editing.py) | Edit a Gantt chart, zoom inset, energy levels and Feynman diagram |
 

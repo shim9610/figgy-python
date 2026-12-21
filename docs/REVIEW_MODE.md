@@ -1,24 +1,47 @@
 # Review sessions (protocol 1)
 
-Status: unreleased implementation for #18, pending API review. Use a wheel built
-from this branch; the previously published figgyplot 0.3.0 does not include it.
-See the [validation record](REVIEW_MODE_VALIDATION.md) for measured test coverage.
-
-Issue #18 adds an explicit `figgyplot.review.Session` lifecycle. Ordinary
-`Figure`, `show`, notebook editing and Copy Python do not create review files,
-start agents or require an LLM runtime.
+The figgyplot 0.4.0 wheel includes `figgyplot.review.Session`. Starting a
+session enables checkpoints, comments and approval for a set of figures.
+Ordinary plots and editor windows create no review files and require no agent.
+See the [review controller example](../examples/review_workflow.py),
+[feedback views](REVIEW_FEEDBACK_VIEWS.md) and [validation record](REVIEW_MODE_VALIDATION.md).
 
 ## API and lifecycle
 
 ```python
 from figgyplot.review import Session
 
-session = Session(source={"entrypoint": "plots.py", "function": "build", "arguments": {}})
+with Session() as session:
+    fig = session.figure(id="signal")
+    fig.axes[0].plot([0, 1], [1, 3], id="measurement")
+    print(session.cache_dir)
+    session.present()
+    session.run_events()
+```
+
+For a first run, click **Accept** without making changes. The window closes
+and `run_events()` returns. Closing the window with the system close button
+leaves that figure pending, so the controller keeps waiting. When you make
+edits, use **Save and finish** to record them without requesting a new round.
+This example has no source entry point or external worker. The printed cache
+directory contains the checkpoint.
+
+![Native review window with comments, Accept and Save and finish](images/renderer-019-review.png)
+
+For a controller that can regenerate figures from a source entry point, see
+[`review_workflow.py`](../examples/review_workflow.py). To review a single figure
+in Jupyter, leave the session open while the widget is displayed.
+
+```python
+from figgyplot.review import Session
+
+session = Session(backend="webgpu")
 fig = session.figure(id="signal")
 fig.axes[0].plot([0, 1], [1, 3], id="measurement")
-session.present()  # native windows; use session.widget(fig) in a notebook
-session.run_events()  # handles review requests while pumping native windows
+display(session.widget(fig))
 ```
+
+After the review, call `session.close()` in a separate cell.
 
 Native and notebook review panels contain a dedicated **Review comments** input,
 **Request changes**, and **Accept**. Chart text/annotations stay chart data.
@@ -109,11 +132,13 @@ identity selectors. Object creation, removal and ordering are explicit operation
 there is no guessed gesture delta. The baseline and approved snapshots remain
 available to interpret derived layout/link changes.
 
-Numeric input is cached at upload time as content-addressed NumPy binary files
-(`allow_pickle=False`), with dtype, shape, byte size and SHA-256. Matrix rows and
-vector/mapping columns retain their source IDs; bounded-family values reside in
-the complete settings document. Settings-only revisions reuse immutable files.
-No permanent native CPU array copy or GPU readback is introduced.
+At upload time, the session caches columns as content-addressed NumPy
+binary files (`allow_pickle=False`) with a dtype, shape, byte size and SHA-256.
+These include bar values, box statistics, radar values and the fields of
+composite columns. The checkpoint records how to reassemble composite fields.
+Radial slices, energy levels and Feynman diagram records stay in the saved
+settings. Appearance edits reuse the cached data. Review recovery does not
+require a GPU readback or permanent copies of the arrays in memory.
 
 Create sessions in a dedicated empty directory, or omit `cache_dir` to allocate
 one. `Session.open` requires an existing manifest. Cache creation rejects

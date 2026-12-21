@@ -51,11 +51,13 @@ commit is used for both its input-metadata checkout and the actual build.
 | PR tests | Pull requests to main and manual | Workflow/assets preflight; installed Linux native wheel, X11 editor and real JupyterLab/browser WebGPU tests |
 | CodeQL | Manual; automatic events still paused | Python, Rust and JavaScript security-extended queries, no build; generated upstream assets excluded |
 
-Run **PR tests → Run workflow** on the desired branch. Its integration job builds
-and installs that checkout's wheel, loads local assets, uses Mesa lavapipe for
-native rendering and Chromium's SwiftShader for browser WebGPU, and saves JUnit
-results/test artifacts for five days. Missing software drivers or Chromium fail
-explicitly. UI/GPU checks are software-GPU checks, not hardware certification.
+Run **PR tests → Run workflow** on the desired branch. A Windows job tests
+review storage and a Linux build produces one wheel. Four Linux jobs install
+that same wheel and run disjoint parts of the suite, including native X11
+editing with Mesa lavapipe and JupyterLab WebGPU with Chromium SwiftShader.
+The integration job checks the collected test IDs against all four JUnit
+reports. GitHub keeps the test artifacts for five days. Missing software
+drivers or Chromium fail explicitly. The tests exercise software GPUs.
 The outer CI job timeout does not change production GPU wait behavior. When the
 test harness explicitly selects its software Vulkan driver, Chromium's GPU
 watchdog uses the same 180-second budget as the readiness check. The watchdog,

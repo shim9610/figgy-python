@@ -99,7 +99,8 @@ when its order changes.
 | Vector | Pivot, head/shaft dimensions, pixel/data length units and factor | `Vectors/*`, `Color mapping/*` for point vectors |
 | Colorbar or mapped series | Colormap, scale/domain, layout, tick/label appearance | `Color scale/*`, `Colorbar layout/*`, `Colorbar ticks and labels/*` |
 | Colorbar title / tick labels | Direct title text with retained character styles; focused typography and numeric label formatting | `Title/*`, `Tick labels/*` |
-| Bounded chart | Material, geometry, labels, chart options, pie/donut shape | `Chart style/*`, `Chart options/*`, `Pie / donut/*` |
+| Bars, boxes and radar | Series styling and value labels | `Series/*`, `Appearance/*`, `Labels/*` |
+| Radial chart | Material, geometry, labels, chart options, pie/donut shape | `Chart style/*`, `Chart options/*`, `Pie / donut/*` |
 | Annotation | Rich text first, coordinates, endpoints/edges, stroke, opacity, order/delete | `Coordinates/*`, `Annotation/*`; direct manipulation and text form |
 
 [The generated field inventory](EDITOR_CONTROLS.csv) lists the property and
@@ -112,8 +113,7 @@ they already expose, so the supplemental catalog does not duplicate them.
 
 Grid vectors can use their resident horizontal/vertical component grids or
 retain their explicit color grid. Their scalar domains come from recorded
-column extents. Renderer 0.18.1 adds grid-vector arrow picking; its selection outline covers
-the whole cell. The object tree also exposes these controls. Numeric label formats include degrees/radians and
+column extents. Picking a grid-vector arrow outlines the whole cell. The object tree also exposes these controls. Numeric label formats include degrees/radians and
 timestamp units, offsets, patterns, fractional digits and tick policy.
 
 Shared-axis commands adopt the chosen target's range, scale and tick intent.
@@ -135,9 +135,12 @@ specialized forms. The shared catalog supplements those forms. Advanced JSON
 remains an escape hatch. The explicit PNG fallback editor retains its limited
 control set; it has history commands but is not the live WebGPU inspector.
 
-Bounded series support independent styles and a return to inheritance.
-Categorical/boxplot selections can override the individual item. Boxplot
-summary fields are numeric controls; ordering validation still applies.
+Use [`ax.chart` handles](RENDERER_019.md#named-category-chart-editing) to
+edit a bar, box or radar series. On bars and boxes, a cell can override
+the series style. Resetting a cell restores its inherited appearance.
+Supply box statistics with `ax.bxp(...)` or pass observations to
+`ax.boxplot(...)`. Edits to the appearance keep the data columns in place.
+
 Split radial charts expose a separate Detail slices tree group and detail pie/donut
 shape controls. Selecting a detail slice edits that slice rather than its parent.
 Radial slice addresses use the upstream group/index because its slice model

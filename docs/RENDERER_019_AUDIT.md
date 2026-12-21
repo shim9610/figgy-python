@@ -1,5 +1,25 @@
 # Figgy 0.19 통합 점검
 
+## 2026년 12월 21일
+
+figgyplot 0.4.0의 [빌드 커밋](https://github.com/shim9610/figgy-python/commit/1f00d2479d18394fdd7228f7e3179f0341a0e588)은
+네이티브와 Jupyter WASM에 렌더러 0.19.8과 모델 0.13.4를 사용한다.
+[PR #23 검사](https://github.com/shim9610/figgy-python/actions/runs/50799070161)에서
+테스트 2,593건이 통과했다. [TestPyPI](https://github.com/shim9610/figgy-python/actions/runs/50803089809)에서
+휠 74개와 소스 배포본 1개를 검증하고 9개 환경에서 설치를 확인했다.
+
+[차트 갤러리](CHART_GALLERY.md)는 공개 그리기 메서드 47개의 입력과 결과를
+보여 준다. Linux에서 47개 예제를 네이티브와 JupyterLab에서 각각 실행해
+PNG, SVG, PDF를 출력했다. JupyterLab에서는 제목 변경 후 브라우저와
+커널에 같은 제목이 반영되는지 확인하고 SVG와 PDF의 페이지 크기를 검사했다.
+[예제 노트북](../examples/interactive.ipynb)에서는 파장 라벨 위치를 수정한 뒤
+SVG, PDF와 프로젝트를 저장하고 다시 열었다.
+[혼합 패널 예제](RENDERER_019.md#meshes-and-scientific-diagrams)는
+[Figgy #720](https://github.com/shim9610/figgy/issues/720)을 피하도록
+숫자 X축 패널을 먼저 만든 뒤 화면 배치를 변경한다.
+
+이하 항목은 당시 개발 버전으로 측정한 기록이다.
+
 ## 2026년 11월 24일
 
 네이티브와 Jupyter WASM을 Figgy `81bf14f`로 맞췄다. 서브플롯 인셋의
