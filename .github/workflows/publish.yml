@@ -241,7 +241,9 @@ jobs:
           else
             test_python=.testpypi/bin/python
           fi
-          # Resolve dependencies from PyPI; figgyplot is downloaded ONLY from TestPyPI.
-          uv pip install --python "$test_python" pip 'packaging>=24' 'numpy>=1.24' 'anywidget>=0.9,<1'
+          # Read dependencies from PyPI without installing the local project.
+          # Only the selected index may supply the figgyplot wheel.
+          uv pip install --python "$test_python" pip 'packaging>=24' -r pyproject.toml --extra notebook
           "$test_python" scripts/check_testpypi.py release-manifest/manifest.json "$RELEASE_VERSION" "$RELEASE_TARGET"
+          "$test_python" -m pip check
           "$test_python" scripts/check_installed.py
