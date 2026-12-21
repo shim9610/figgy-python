@@ -2,6 +2,10 @@
 
 ## 2026년 12월 21일
 
+figgyplot 0.4.1에 [차트 갤러리](CHART_GALLERY.md), 실습 노트북과 새 패키지
+소개문을 포함한다. 이전 0.4.0은 TestPyPI에만 올렸다. 아래 검증 기록은
+0.4.0에서 측정한 결과다.
+
 figgyplot 0.4.0의 [빌드 커밋](https://github.com/shim9610/figgy-python/commit/1f00d2479d18394fdd7228f7e3179f0341a0e588)은
 네이티브와 Jupyter WASM에 렌더러 0.19.8과 모델 0.13.4를 사용한다.
 [PR #23 검사](https://github.com/shim9610/figgy-python/actions/runs/50799070161)에서

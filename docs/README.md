@@ -1,6 +1,11 @@
 # Documentation
 
-## Moving from 0.3.0 to 0.4.0
+## Moving from 0.3.0 to 0.4.1
+
+The 0.4 series uses Figgy renderer 0.19.8 for the native editor and the
+Jupyter widget. Both edit the same document structure. The 0.4.0 preview
+was published only on TestPyPI. Version 0.4.1 includes the illustrated guide,
+runnable examples and an updated notebook.
 
 | Goal | Start here |
 | --- | --- |

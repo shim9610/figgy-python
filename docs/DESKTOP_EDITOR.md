@@ -21,7 +21,7 @@ For a runnable example, open the [energy-level recipe](CHART_GALLERY.md#hierarch
 with `python examples/chart_gallery.py energy_levels --show`. The selected
 wavelengths use the colors of the corresponding transitions.
 
-![Energy levels in the figgyplot 0.4.0 desktop editor](images/renderer-019-desktop-energy.png)
+![Energy levels with color-matched wavelength labels in the desktop editor](images/renderer-019-desktop-energy.png)
 
 ## Launch
 

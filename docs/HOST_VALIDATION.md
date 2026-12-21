@@ -2,7 +2,7 @@
 
 ## Current validation
 
-For figgyplot 0.4.0 with renderer 0.19.8 and model 0.13.4,
+For the figgyplot 0.4.0 preview with renderer 0.19.8 and model 0.13.4,
 [PR #23 CI](https://github.com/shim9610/figgy-python/actions/runs/50799070161)
 ran 2,593 tests across four shards. The collected test IDs matched the results
 without omissions, duplicates or skips. The Linux checks used X11 with Mesa

@@ -48,11 +48,10 @@ other branches before building. This does not change main's branch protection.
 | --- | --- | --- |
 | `figgy-model` | 0.13.4 | [crates.io](https://crates.io/crates/figgy-model/0.13.4) |
 | `figgy-renderer` | 0.19.8 | [crates.io](https://crates.io/crates/figgy-renderer/0.19.8) |
-| `figgyplot` | 0.4.0 | [PyPI release history](https://pypi.org/project/figgyplot/#history) |
+| `figgyplot` | 0.4.1 | [PyPI release history](https://pypi.org/project/figgyplot/#history) |
 | `figgy` WASM wrapper | 0.16.1 | Built from source (`publish = false`) |
 
-The [0.4.0 build](https://github.com/shim9610/figgy-python/commit/1f00d2479d18394fdd7228f7e3179f0341a0e588)
-pins the renderer and model to exact crates.io versions. The browser bundle
+The 0.4.1 build pins the renderer and model to exact crates.io versions. The browser bundle
 uses the renderer tag. Both crate archives match their source trees at that
 revision. The published model comes from an earlier commit with the same
 model tree. The private WASM wrapper has its own version.
@@ -100,6 +99,10 @@ The pipeline runs these gates in order:
   Inspect wheel tags and compare all packaged Python/JS/CSS/WASM/license files
   with this source checkout. Git attributes keep package text LF on Windows;
   upstream assets remain byte-preserved. Validate the sdist as well.
+- Compare the Markdown description in every wheel and the source archive with
+  `PYPI_README.md`. Check that the source archive contains the current manual,
+  gallery images, examples, notebook and NIST data. Run these checks before
+  uploading to TestPyPI and again when promoting the same files to PyPI.
 - Run strict Twine metadata validation; retain the exact 75 distribution files
   and their SHA-256/size manifest as separate artifacts for 30 days.
 - Upload those files through PyPA's pinned publishing Action and OIDC, with
@@ -225,15 +228,16 @@ The published 0.3.0 release uses figgy-renderer 0.17.0 and includes the fixes
 reported against 0.2.1. It also carries the installation instructions prepared
 as 0.2.2, which was never uploaded. The [0.4.0 TestPyPI run](https://github.com/shim9610/figgy-python/actions/runs/50803089809)
 verified the complete build and nine index installations.
-The [PyPI promotion](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
-uses that build. [PR #27](https://github.com/shim9610/figgy-python/pull/27)
+The [0.4.0 deployment review](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
+stopped before upload. The new gallery, notebook and package description
+are included in 0.4.1. Use a fresh TestPyPI run for that version. [PR #27](https://github.com/shim9610/figgy-python/pull/27)
 changed only how the publishing workflow reads GitHub job history. A single
 90-job response timed out with HTTP 502, so the workflow requests pages of
 20 and checks the combined list. No package files changed.
 
-The PyPI description
-comes from `PYPI_README.md` at build time. Changes to documentation on main
-do not change the metadata of files already uploaded.
+The PyPI description comes from `PYPI_README.md` at build time. Review it
+and the chart gallery before dispatching the TestPyPI build. Changes to
+documentation on main do not change the metadata of files already uploaded.
 The preflight checks its versions and `THIRD_PARTY_NOTICES.md` against the
 package metadata and bundled renderer provenance.
 

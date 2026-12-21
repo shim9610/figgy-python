@@ -1,7 +1,7 @@
 # Panels, axes and annotations
 
 This guide covers the plotting APIs introduced during the 0.18 integration,
-updated for figgyplot 0.4.0 and renderer 0.19.8. See the
+updated for figgyplot 0.4.1 and renderer 0.19.8. See the
 [current chart guide](RENDERER_019.md) and [visual examples](CHART_GALLERY.md).
 
 ## Document ownership and identity

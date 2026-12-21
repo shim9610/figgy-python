@@ -13,7 +13,7 @@ import figgyplot as fg
 import figgyplot.pyplot as plt
 ```
 
-Version 0.4.0 uses renderer 0.19.8 and model 0.13.4. The same wheel contains
+Version 0.4.1 uses renderer 0.19.8 and model 0.13.4. The same wheel contains
 the native extension and the browser assets. Install the notebook extra for
 JupyterLab, or `python -m pip install 'figgyplot[mcp]'` to run the local MCP server.
 See the [chart gallery](CHART_GALLERY.md), [0.3.0 migration notes](RENDERER_019.md#saved-settings)
@@ -181,9 +181,11 @@ Wheel builds and publication remain manual; PR validation runs automatically.
 
 The [0.4.0 TestPyPI run](https://github.com/shim9610/figgy-python/actions/runs/50803089809)
 validated 74 wheels and one source distribution. All nine index installation
-jobs passed. The [production workflow](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
-uses the same build. See [PyPI](https://pypi.org/project/figgyplot/#files) for
-the published files. The [host checks](HOST_VALIDATION.md#current-validation) cover
+jobs passed. The [production review](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
+stopped before upload so the illustrated manual could ship with the package.
+Version 0.4.0 is a TestPyPI preview only. Version 0.4.1 has its own artifacts.
+See the [PyPI release history](https://pypi.org/project/figgyplot/#history) for
+published versions. The [host checks](HOST_VALIDATION.md#current-validation) cover
 the Linux desktop and browser. Each new release needs its own builds, manifest
 and index checks. See [publishing](PUBLISHING.md#versions-and-coordinated-release-order).
 
