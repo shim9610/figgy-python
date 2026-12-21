@@ -12,6 +12,50 @@ renderer constructors for extensible model types. Settings identify this
 integration as `0.19.0`. Rebuild the browser module with `scripts/build-wasm.sh`
 when changing the pin.
 
+## Work with an editable figure
+
+Start with the [visual guide to all 47 plotting methods](CHART_GALLERY.md).
+For a new script, use `import figgyplot as fg` and `fig, ax = fg.subplots()`.
+For the [stateful subset](MATPLOTLIB_API.md), use `import figgyplot.pyplot as plt`.
+
+A Figure owns the accepted chart document, data, and layout. A Subplot
+identifies one panel. Its Axes exposes the plotting methods, and the handles
+returned by those methods edit individual objects. For a named layout,
+`fig.subplots["signal"].axes` continues to address the same panel when it moves.
+Series IDs are unique across the figure.
+
+```python
+import figgyplot as fg
+
+with fg.Figure(grid=[["signal", "samples"]], backend="native") as fig:
+    signal = fig.subplots["signal"].axes
+    samples = fig.subplots["samples"].axes
+    line, = signal.plot([0, 1, 2], [4, 7, 5], id="trace")
+    samples.bar(["A", "B", "C"], [4, 7, 5])
+    samples.chart.set_value_labels(position="none")
+    fig.set_layout([["samples", "signal"]], gap=16)
+    line.set_linewidth(2)
+    signal.set_title("Sensor trace")
+    fig.tight_layout()
+    fig.savefig("overview.pdf", dpi=300)
+    fig.save_project("overview.figgy")
+```
+
+Use `set_layout` for panel positions and gaps, then `tight_layout` for the
+space around labels within each panel. Bars, boxes and radar plots can share
+a coordinate document with other panels. A pie, donut or sunburst owns a
+separate radial figure.
+
+| Task | What to use |
+| --- | --- |
+| Change one element | Keep its handle, or look it up by ID with `fig.artist("trace")`. For a category cell, use [the chart handles](#named-category-chart-editing). |
+| Edit on screen | Call `fig.show()` before saving on the desktop. In a notebook choose `backend="webgpu"`, build the series, display `fig.widget()`, then run `await fig.sync()` in a later cell. |
+| Inspect or edit several settings | Start with the latest `state = fig.get_settings()`, edit the relevant fields and call `fig.apply_settings(state)`. Read back the accepted state after edits. |
+| Reuse a style with other data | Call `fig.to_code()` and run the result after plotting compatible [destination series](#saved-settings). |
+| Reopen the data and settings together | Save a [project](#share-an-editable-chart-with-its-data) or generate `fig.to_code(mode="standalone")`. |
+| Share the picture | Choose [PNG, SVG or PDF](#png-svg-and-pdf). A notebook uses `await fig.savefig_async(...)`. |
+| Work from an MCP client | Call [`capabilities`](#local-mcp-server), then `figure_create`, `chart_add`, and `figure_export`. Release the figure with `figure_close`. |
+
 ## Construct and edit charts
 
 The object interface follows `fig, ax = figgyplot.subplots()` and `ax.plot(...)`.
@@ -20,7 +64,7 @@ constructor accepts it to give a series a stable address for later edits.
 
 | Data and geometry | Constructors |
 | --- | --- |
-| Lines and points | `plot`, `scatter`, `step`, `stem`, `errorbar`, `fill_between` |
+| Lines and points | `plot`, `semilogx`, `semilogy`, `loglog`, `scatter`, `step`, `stem`, `errorbar`, `fill_between` |
 | Categories and distributions | `bar`, `barh`, `hist`, `stairs`, `boxplot`, `bxp`, `violinplot`, `raincloud` |
 | Intervals and financial data | `range_bars`, `range_links`, `broken_barh`, `waterfall`, `candlestick` |
 | Fields and flow | `imshow`, `imshow_rgb`, `contour`, `contourf`, `hexbin`, `quiver`, `streamplot`, `streamlines` |
@@ -69,6 +113,9 @@ to display the series names supplied by `label=`.
 Scalar heatmaps accept row and column names at the cell centres.
 
 ```python
+import figgyplot as fg
+
+fig, ax = fg.subplots()
 image = ax.imshow(
     [[31, 58, 44], [39, 47, 72]],
     xlabels=["Jan", "Feb", "Mar"],
@@ -140,6 +187,8 @@ in points. The series properties expose the same controls under **Connector**.
 ### Candles and volume on a calendar axis
 
 ```python
+import figgyplot as fg
+
 dates = ["2025-01-02", "2025-01-03", "2025-01-06"]
 with fg.subplots(2, 1, sharex=True, backend="native")[0] as fig:
     price, volume = fig.axes
@@ -193,19 +242,46 @@ Moving an automatically placed Feynman vertex with `set_position((x, y))`
 preserves the other renderer-computed positions. A view showing the full
 diagram expands when needed to include the moved vertex.
 
-```python
-levels = ax.energy_levels([{"id": "ground", "column": "S", "energy": 0}])
-levels.level("ground").set_label("Ground state").set_label_offset((3, -2))
+Energy levels use categorical columns. A Feynman diagram needs a numeric
+horizontal axis. With renderer 0.19.8, use the numeric panel as the root.
+[Figgy #720](https://github.com/shim9610/figgy/issues/720) can cause a
+categorical root to reject a Feynman series on a separate numeric subplot.
+Move the panels with `set_layout` to display the energy diagram on the left.
 
-reaction = ax.feynman(
-    [{"id": "a", "role": "incoming"}, {"id": "b", "role": "outgoing"}],
-    [{"id": "p", "source": "a", "target": "b", "particle": "fermion"}],
-)
-reaction.set_color("navy").set_linewidth(1.5)
-reaction.vertex("a").set_position((0.2, 0.5)).set_label("electron")
-reaction.propagator("p").set_bend(20).set_linewidth(2)
-reaction.propagator("p").set_momentum("q", side="right", label_offset=(2, -1))
+```python
+import figgyplot as fg
+
+with fg.Figure(grid=[["reaction", "energy"]], backend="native", figsize=(10, 4)) as fig:
+    particles, spectrum = fig.axes
+    fig.set_theme("warm-paper")
+    levels = spectrum.energy_levels(
+        [{"id": "ground", "column": "S", "energy": 0},
+         {"id": "upper", "column": "P", "energy": 1.9}],
+        transitions=[{"id": "line", "lower": "ground", "upper": "upper"}],
+    )
+    levels.level("ground").set_label("Ground").set_label_offset((4, -8))
+    spectrum.set(title="Emission", ylabel="Energy (eV)")
+    spectrum.set_ylim(-0.25, 2.15)
+
+    reaction = particles.feynman(
+        [{"id": "a", "role": "incoming"}, {"id": "b", "role": "outgoing"}],
+        [{"id": "p", "source": "a", "target": "b", "particle": "fermion"}],
+    )
+    reaction.set_color("navy").set_linewidth(1.5)
+    reaction.vertex("a").set_position((0.2, 0.5)).set_label("electron")
+    reaction.propagator("p").set_bend(20).set_linewidth(2)
+    reaction.propagator("p").set_momentum("q", side="right", label_offset=(2, -1))
+    particles.set_title("Fermion line")
+    particles.set_xlim(-0.25, 1.2)
+    particles.tick_params(labelleft=False, labelbottom=False)
+    particles.grid(False)
+    fig.set_layout([["energy", "reaction"]], gap=18)
+    fig.tight_layout()
+    fig.savefig("diagrams.svg")
+    fig.savefig("diagrams.png")
 ```
+
+![An emission transition on the left and a fermion propagator with a momentum arrow on the right](images/renderer-019-diagrams.png)
 
 `source`/`target` and `from_`/`to` are Python aliases for propagator endpoints.
 Enum names accept lower-case words and underscores; plain strings and `TextRun`
@@ -281,6 +357,8 @@ uncertainties to a common unit before adding the datasets.
 For dense spectra, the default keeps automatic wavelength labels off. Use
 `set_transition_labels()` to label the transitions you want to highlight.
 
+### NIST helium emission lines
+
 Run this example from the repository root with the included He I exports.
 Several fine-structure components share a displayed wavelength. To keep the
 arrows legible, the example takes one component per pair of upper and lower
@@ -330,11 +408,16 @@ with fg.Figure(backend="native", figsize=(11, 5.8), dpi=110) as fig:
     ax.set_title("He I emission   /   Air wavelengths of selected multiplets")
     ax.set_ylabel(f"Energy above ground ({data.energy_unit})")
     fig.tight_layout()
-    fig.savefig("helium.pdf")
+    fig.savefig("helium.png")
+    fig.savefig("helium.svg", scale=2)
+    fig.savefig("helium.pdf", dpi=300)
     fig.save_project("helium.figgy")
 ```
 
-The column order above is specific to the six selected He I transitions.
+![Six He I emission transitions with wavelength labels matching their arrows and a color scale for Aki rank](images/renderer-019-helium.png)
+
+The [NIST CSV exports and data source](../tests/data/nist/README.md) are included
+in the repository. The column order above is specific to the six selected He I transitions.
 Use `ax.energy_levels(data)` to draw the full export without filtering.
 
 Use `inspect.signature` or MCP `capabilities` for supported chart arguments.
@@ -485,8 +568,11 @@ when the item fits. This also works after undo or redo.
 `fig.savefig(path, format=None, scale=1)` selects a format from the extension or
 an explicit `format`. `fig.export("png")` and `fig.export("pdf")` return bytes;
 `fig.export("svg")` returns text. A scale increases the raster resolution used
-for data within SVG/PDF as well as the PNG resolution. SVG/PDF use upstream
-hybrid export, retaining supported text and decorations as vector content.
+for data within SVG/PDF as well as the PNG resolution. The renderer embeds
+raster data layers and draws axes and glyph outlines as vectors. Text appears
+as shapes and may not be searchable or selectable. Use `scale=2` or `dpi=300`
+to increase the raster resolution while preserving the SVG or PDF page size.
+In Jupyter choose 1×, 2× or 3× beside the format selector in the toolbar.
 
 For a displayed notebook, use `await fig.savefig_async(path)` or
 `await fig.export_async(format)`. Rendering and export run in the browser's

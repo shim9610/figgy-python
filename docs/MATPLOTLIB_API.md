@@ -3,6 +3,8 @@
 Figgy implements a plotting subset with Figure, Axes, Axis, Text, Spine,
 Legend and Artist handles. It uses NumPy for data and pypdf for the physical
 page size of native PDF exports. Tests use Matplotlib as a reference.
+Browse the [chart gallery](CHART_GALLERY.md) for data shapes and runnable
+recipes or see [how to edit a figure](RENDERER_019.md#work-with-an-editable-figure).
 
 ```python
 import figgyplot as fg
@@ -192,10 +194,19 @@ Use the panel's `ax.chart` controls for category bars, boxes and radar plots.
 For example, on a category bar chart you can edit the first series and category.
 
 ```python
-ax.chart.set_label_style(fontsize=12)
-ax.chart.set_series("series_0", color="C2", label="Observed")
-ax.chart.set_category_label("category_0", "Baseline")
-ax.chart.set_material("paper")
+import figgyplot as fg
+
+with fg.Figure(backend="native") as fig:
+    ax = fig.axes[0]
+    ax.bar(["A", "B", "C"], [4, 7, 5])
+    series = next(iter(ax.chart.get_series()))
+    category = next(iter(ax.chart.get_categories()))
+    ax.chart.set_label_style(fontsize=12)
+    ax.chart.set_series(series, color="C2", label="Observed")
+    ax.chart.set_category_label(category, "Baseline")
+    ax.chart.set_material("paper")
+    ax.legend(loc="upper left")
+    fig.savefig("observations.png")
 ```
 
 These setters keep existing values and IDs. `set_label_style` updates axis
@@ -207,6 +218,38 @@ independent typography. `set_orientation`, `set_group_width` and
 
 The advanced SSOT methods remain available; they are not required by the common
 plotting example above.
+
+## Inspect a figure and edit its panels
+
+| Task | Methods |
+| --- | --- |
+| Read the visible labels | `ax.get_title()`, `ax.get_xlabel()`, `ax.get_ylabel()`, `ax.get_zlabel()` |
+| Inspect the view | `ax.get_xlim()`, `ax.get_ylim()`, `ax.xaxis_inverted()`, `ax.yaxis_inverted()` |
+| Read the scale | `ax.get_xscale()`, `ax.get_yscale()`, and `ax.get_zscale()` for a 3D height axis |
+| Look up handles | `ax.get_lines()`, `ax.get_xaxis()`, `ax.get_yaxis()`, `fig.artist(series_id)` |
+| Check export size | `fig.get_dpi()`, `fig.get_size_inches()`, `fig.get_figwidth()`, `fig.get_figheight()`. Change the document with `fig.set_size_inches(8, 5)`. |
+| Change an empty panel | `ax.set_projection("polar")` also accepts `"cartesian"`, `"ternary"`, `"parallel"` and `"3d"`. `ax.clear_polar()` removes the polar settings. Existing series must be compatible with the new axes. |
+| Hide a key | `ax.clear_legend()` hides a primary legend and removes a secondary legend. |
+| Edit annotations | `ax.activate_annotations()` routes pointer interaction to the document layer. `ax.activate()` returns to the data layer. `fig.clear_annotations()` removes all annotations. |
+| Export bytes | Use `fig.to_png()` on the desktop or `await fig.to_png_async(scale=2)` with a mounted notebook widget. |
+
+For example, select a native title by its object ID and read its rectangle in
+logical pixels. Selecting an entire series gives no decoration rectangle.
+Use `fig.selection_details()` for a picked data point. In a WebGPU widget,
+select on the canvas and call `await fig.selection_details_async()`.
+
+```python
+import figgyplot as fg
+
+with fg.Figure(backend="native") as fig:
+    ax = fig.axes[0]
+    ax.plot([0, 1, 2], [1, 0, 1], id="signal")
+    ax.set_title("Channel A")
+    fig.select_object("chart_title")
+    x, y, width, height = fig.selection_bounds()["rect"]
+    fig.select_object("signal")
+    assert fig.selection_bounds() is None
+```
 
 ## Editing and Python export
 
@@ -273,18 +316,25 @@ These APIs use the same accepted document edits as the native and notebook UI.
 | `fig.annotation(id)` | Existing text, line, span or arrow, retaining its ID |
 
 ```python
-from figgyplot import MarkerStyle, ErrorBarStyle, TextRun, ContourLabel
-from figgyplot.ticker import SignificantFormatter, TimestampFormatter
+from figgyplot import MarkerStyle
+import figgyplot as fg
 
-points.markers[2].set(color="red", marker="s", markersize=8)
-points.markers.set_palette([
-    MarkerStyle(color="C0", marker="o"),
-    MarkerStyle(color="C1", marker="s", fillstyle="none"),
-], source=fig.data.column("class_index"))
-points.markers.map_color(fig.data.column("temperature"), clim=(250, 400), cmap="magma")
-points.markers.map_size(fig.data.column("population"), domain=(0, 1e6),
-                        markersizes=(4, 16), scale="area")
-points.set_fillstyle("none")
+with fg.Figure(backend="native") as fig:
+    ax = fig.axes[0]
+    points = ax.scatter([1, 2, 3, 4], [1, 3, 2, 4])
+    fig.data.add("class_index", [0, 1, 1, 0])
+    fig.data.add("temperature", [310, 320, 385, 300])
+    fig.data.add("population", [50_000, 200_000, 100_000, 400_000])
+    points.markers[2].set(color="red", marker="s", markersize=8)
+    points.markers.set_palette([
+        MarkerStyle(color="C0", marker="o"),
+        MarkerStyle(color="C1", marker="s", fillstyle="none"),
+    ], source=fig.data.column("class_index"))
+    points.markers.map_color(fig.data.column("temperature"), clim=(250, 400), cmap="magma")
+    points.markers.map_size(fig.data.column("population"), domain=(0, 1e6),
+                            markersizes=(4, 16), scale="area")
+    points.set_fillstyle("none")
+    fig.savefig("markers.png")
 ```
 
 `fig.data.add(name, values)` explicitly registers a new column outside a batch;
@@ -306,12 +356,22 @@ changes. Filled/hollow markers use normal symbols and `fillstyle="full"/"none"`.
 Bin overrides use `BinStyle`, with no palette because the renderer has none.
 
 ```python
-field.contours.set_levels([1, 2, 5])
-field.contours.set_style(linewidth=1, linestyle="--", colors=["C0", "C1", "C2"])
-field.contours.set_labels(fontsize=9, formatter=SignificantFormatter(3),
-    positions=[ContourLabel(1, x=2, y=3, tangent=(1, 0))],
-    spacing=80, background="white", padding=2)
-field.set_field_fill(mode="bands", shading="interpolated", alpha=0.7)
+import numpy as np
+from figgyplot import ContourLabel
+from figgyplot.ticker import SignificantFormatter
+import figgyplot as fg
+
+with fg.Figure(backend="native") as fig:
+    ax = fig.axes[0]
+    z = np.arange(20).reshape(4, 5)
+    field = ax.contourf(z, levels=[1, 2, 5])
+    field.contours.set_levels([1, 2, 5])
+    field.contours.set_style(linewidth=1, linestyle="--", colors=["C0", "C1", "C2"])
+    field.contours.set_labels(fontsize=9, formatter=SignificantFormatter(3),
+        positions=[ContourLabel(1, x=2, y=3, tangent=(1, 0))],
+        spacing=80, background="white", padding=2)
+    field.set_field_fill(mode="bands", shading="interpolated", alpha=0.7)
+    fig.savefig("contours.png")
 ```
 
 Contour labels use explicit data positions/tangents; an empty positions list
@@ -326,10 +386,21 @@ require a fit on the browser GPU. Await synchronization before reading
 limits or saving the edited settings.
 
 ```python
+import figgyplot as fg
+
+fig, ax = fg.subplots(backend="webgpu")
+x, y = [0, 1, 2], [0, 1, 2]
+u, v = [1, 2, 3], [3, 2, 1]
 arrows = ax.quiver(x, y, u, v, units="data")
+display(fig.widget())
+```
+
+After the widget is ready, run the edits in a second cell.
+
+```python
 arrows.vectors.set(pivot="middle", scale=0.5)
 ax.fit(padding=0.05)
-await fig.sync()  # In a displayed Jupyter widget
+await fig.sync()
 ```
 
 `units="pixels"` uses logical pixels per component unit. Both scales are
@@ -341,14 +412,22 @@ sector endpoints use the selected unit. Unsupported polar plot combinations
 remain rejected.
 
 ```python
-bar = ax.get_colorbar()
-bar.set_layout(side="bottom", align="center", fraction=0.8,
-               thickness=12, gap=8, offset=(0, 4))
-bar.set_nan_color("gray")
-bar.set_outline(color="black", linewidth=0.5)
-bar.ax.yaxis.set_major_formatter(SignificantFormatter(4, style="scientific"))
-bar.set_cmap("magma")
-bar.set_clim(250, 400)
+from figgyplot.ticker import SignificantFormatter
+import figgyplot as fg
+
+with fg.Figure(backend="native") as fig:
+    ax = fig.axes[0]
+    image = ax.imshow([[255, 260, 265], [300, 302, 310]])
+    fig.colorbar(image)
+    bar = ax.get_colorbar()
+    bar.set_layout(side="bottom", align="center", fraction=0.8,
+                   thickness=12, gap=8, offset=(0, 4))
+    bar.set_nan_color("gray")
+    bar.set_outline(color="black", linewidth=0.5)
+    bar.ax.yaxis.set_major_formatter(SignificantFormatter(4, style="scientific"))
+    bar.set_cmap("magma")
+    bar.set_clim(250, 400)
+    fig.savefig("temperature.png")
 ```
 
 Both orientations use the same colorbar axis object (`bar.ax.xaxis` aliases
@@ -370,14 +449,21 @@ Unix timestamps, without converting their data. Degrees/radians are additional
 boundary, including independent secondary/colorbar axes.
 
 ```python
-note = ax.text(.1, .2, [TextRun("Temperature ", bold=True),
-                      TextRun("T", italic=True), TextRun("max", script="sub")],
-               coords="ratio", id="peak-note")
-note.set_bbox(facecolor="#ffffffe6", edgecolor="gray", linewidth=0.5, pad=4)
-arrow = ax.arrow(0, 0, 1, 1, id="peak-arrow")
-arrow.set_endpoints((.2, .2), (3, 10), coords="ratio", endcoords="data")
-arrow.set_style(linestyle="--", head_length=8, head_width=6)
-arrow.set_label("Maximum", fontsize=10)
+from figgyplot import TextRun
+import figgyplot as fg
+
+with fg.Figure(backend="native") as fig:
+    ax = fig.axes[0]
+    ax.plot([0, 1, 2, 3], [0, 1, 2, 10])
+    note = ax.text(.1, .2, [TextRun("Temperature ", bold=True),
+                          TextRun("T", italic=True), TextRun("max", script="sub")],
+                   coords="ratio", id="peak-note")
+    note.set_bbox(facecolor="#ffffffe6", edgecolor="gray", linewidth=0.5, pad=4)
+    arrow = ax.arrow(0, 0, 1, 1, id="peak-arrow")
+    arrow.set_endpoints((.2, .2), (3, 10), coords="ratio", endcoords="data")
+    arrow.set_style(linestyle="--", head_length=8, head_width=6)
+    arrow.set_label("Maximum", fontsize=10)
+    fig.savefig("annotations.png")
 ```
 
 `TextRun` works in titles, axis labels, legend entries and annotations. It also
@@ -387,20 +473,23 @@ supports per-span color/size, underline, superscript/subscript and rule marks.
 `set_style`. Annotation frame padding uses points. Subplot-local annotation
 spaces, curved arrows and unsupported transforms remain guarded.
 
-For bounded charts, `ax.chart.get_style()` returns supported reusable keywords.
-`set_style` covers every chart-global material/style leaf, including box
-statistics/outliers, radial camera/light/corners/outlines and radar grid/fill.
-On bars, boxes and radar plots, use `ax.chart` for these methods. Pie and
-donut artists also expose `get_style` and `set_style` directly.
-`chart.get_series()` and `get_categories()` expose IDs with display labels;
-`get_slice_count(detail=True)` inspects detail slices without reading raw SSOT.
-`chart.series(id)`, `chart.cell(category_id, series_id)` and
-`chart.slice(index, detail=False)` expose scoped styles. `reset_style()` on an
-element restores inheritance. Full per-element bar/box/pie styles snapshot the
-chart defaults; the renderer's partial radar styles continue to inherit unset
-fields. Value-label choices depend on the chart family: bars use
-none/inside/outside/auto, boxes none/median/median_and_count, pies
-none/inside/outside, and radar none/values/emphasized.
+On bar, box and radar panels, `ax.chart.get_style()` reads the first
+matching series' appearance. Use `ax.chart.set_style(...)` to apply a change
+across the series. The [named handles](RENDERER_019.md#named-category-chart-editing)
+let you edit a single series or a bar or box cell. A series reset restores
+the renderer defaults. A cell reset restores the series style.
+
+For pie and donut charts, `ax.chart` and the returned artist expose
+`get_style()` and `set_style(...)` for radial materials, lighting, camera,
+corners and outlines. Use `chart = ax.chart` and `chart.slice(index)` to edit
+one slice. `chart.get_slice_count(detail=True)` counts the detail slices.
+
+| Chart | Choices for `ax.chart.set_value_labels(position=...)` |
+| --- | --- |
+| Bar | `none`, `inside`, `outside`, `auto` |
+| Box | `none`, `median`, `median_and_count` |
+| Pie | `none`, `inside`, `outside` |
+| Radar | `none`, `values`, `emphasized` |
 
 `chart.set_split(index, values, labels=..., colors=..., inner_radius=...)` creates
 a pie detail chart whose child values must sum to the parent. Existing detail
@@ -409,12 +498,18 @@ split parent and child hierarchy before committing any changes. For example,
 with `ax` and `other_ax` on two figures at the same DPI,
 
 ```python
-ax.pie([3, 3], label_format="percent")
-ax.chart.set_split(1, [1, 2], labels=["North", "South"])
-other_ax.pie([1, 4])
-other_ax.chart.set_split(1, [3, 1])
-exec(ax.figure.to_code(), {"fig": other_ax.figure})
-# The detail labels are North and South, with shares of 75% and 25%.
+import figgyplot as fg
+
+with fg.Figure(backend="native") as fig, fg.Figure(backend="native") as other:
+    ax = fig.axes[0]
+    other_ax = other.axes[0]
+    ax.pie([3, 3], label_format="percent")
+    ax.chart.set_split(1, [1, 2], labels=["North", "South"])
+    other_ax.pie([1, 4])
+    other_ax.chart.set_split(1, [3, 1])
+    exec(ax.figure.to_code(), {"fig": other_ax.figure})
+    # The detail labels are North and South, with shares of 75% and 25%.
+    other.savefig("detail.png")
 ```
 
 Automatic text follows changes to values, names and formatting. These edits

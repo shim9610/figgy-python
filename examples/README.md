@@ -14,6 +14,24 @@ python examples/edit_and_reuse.py --output output/edit-and-reuse
 
 ## Chart gallery
 
+[Browse 47 chart examples](../docs/CHART_GALLERY.md) by input type.
+Each preview links to its source in [chart_gallery.py](chart_gallery.py).
+Pass one method name for interactive editing or `--all` for batch output.
+
+```bash
+python examples/chart_gallery.py range_links --show
+python examples/chart_gallery.py energy_levels --formats png svg pdf figgy
+python examples/chart_gallery.py --all --output output/charts
+```
+
+The `figgy` format saves an [editable project with its data](../docs/RENDERER_019.md#share-an-editable-chart-with-its-data).
+
+To refresh the committed gallery after a recipe change, export the affected
+PNG with `--output docs/images/charts` and run
+`python scripts/update_chart_gallery.py` to refresh the source links.
+
+## Additional examples and styles
+
 [renderer_018.py](renderer_018.py) demonstrates ID-addressed grids, mapped points,
 vectors, reference fills, steps, secondary Y, polar/radar and annotations on both
 hosts. See the [feature guide](../docs/RENDERER_018_FEATURES.md) for APIs and guards.
@@ -108,8 +126,8 @@ with a zoom inset, a Gantt timeline with progress and dependencies, an energy
 level diagram with wavelength labels, and a Feynman diagram.
 
 ```bash
-python examples/renderer_019.py --output output/themes --formats png svg pdf
-python examples/renderer_019_editing.py --formats png svg pdf
+python examples/renderer_019.py --output output/themes --formats png svg pdf figgy
+python examples/renderer_019_editing.py --formats png svg pdf figgy
 python examples/renderer_019_editing.py --show --theme cool-slate
 ```
 

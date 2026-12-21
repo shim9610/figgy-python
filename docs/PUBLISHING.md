@@ -37,54 +37,43 @@ See the [official Trusted Publisher guide](https://docs.pypi.org/trusted-publish
 In GitHub **Settings → Environments → New environment**, create **`testpypi`**
 and **`pypi`**.
 Under deployment branches/tags, select **Selected branches and tags** and allow
-the **`main` branch**. Required reviewers are optional; configuring one introduces
-an approval step before the upload. The workflow also rejects dispatches from
+the **`main` branch**. The production environment requires a reviewer.
+Review the promotion checks on the run page before approving `pypi` under
+**Review deployments**. The workflow also rejects dispatches from
 other branches before building. This does not change main's branch protection.
 
 ## Versions and coordinated release order
 
-| Component | Working tree version | Published version |
+| Component | Version in this release | Registry |
 | --- | --- | --- |
-| `figgy-model` | 0.13.4 | 0.13.4 |
-| `figgy-renderer` | 0.19.8 | 0.19.8 |
-| `figgyplot` | 0.4.0 | 0.3.0 |
-| `figgy` WASM wrapper | 0.16.1 | Not a crates.io package (`publish = false`) |
+| `figgy-model` | 0.13.4 | [crates.io](https://crates.io/crates/figgy-model/0.13.4) |
+| `figgy-renderer` | 0.19.8 | [crates.io](https://crates.io/crates/figgy-renderer/0.19.8) |
+| `figgyplot` | 0.4.1 | [PyPI release history](https://pypi.org/project/figgyplot/#history) |
+| `figgy` WASM wrapper | 0.16.1 | Built from source (`publish = false`) |
 
-Python 0.3.0 was published on
-2026-10-16 with renderer 0.17.0/model 0.11.0, as verified from its PyPI sdist.
-This tree targets Python 0.4.0; its artifacts still require the complete
-TestPyPI build and installation gates before production promotion. Do not upload
-the changed source as 0.3.0. For future coordinated releases,
-publish the model before the renderer, then the Python package. Each package
-has its own version; the WASM wrapper's 0.16.1 is not the renderer version.
-PR #23 pins the exact published renderer and model versions from crates.io.
-The browser bundle is built from the renderer tag, verified against both crate archives. The published model
-revision is an earlier commit with an identical model tree. See [the integration guide](RENDERER_019.md) for the
-exact revision.
+The 0.4.1 build pins the renderer and model to exact crates.io versions. The browser bundle
+uses the renderer tag. Both crate archives match their source trees at that
+revision. The published model comes from an earlier commit with the same
+model tree. The private WASM wrapper has its own version.
+See the [integration guide](RENDERER_019.md) for the source revisions.
 
 The [integration audit](RENDERER_019_AUDIT.md) records the editing, style, label
 formatting and physical export-size repairs and their validation.
 
-For a coordinated release:
-
-1. Include the final upstream fixes (including figgy issues #308, #309, #318, #321 and #322),
-   replace the development Git dependency with the exact published renderer
-   version, and regenerate the registry lockfile.
-2. Rebuild WASM from the matching clean release revision. Check native/model
-   versions, registry checksums, WASM revision and asset hashes together.
-3. Run the regression and real native/Jupyter host checks on that final source,
-   then merge PR #23 and build the complete distribution set through the
-   TestPyPI workflow below.
-4. Promote the verified artifacts to PyPI using the production workflow. This
-   release order is authorized; upstream publication alone does not execute
-   the workflow or bypass its artifact and installation checks.
+For each coordinated release, publish the model first, then the renderer,
+then the Python package. Update the renderer and model pins and regenerate
+the registry lockfile. Rebuild WASM from the matching clean release revision.
+Check native versions, registry checksums, WASM revision and asset hashes
+together. Run the regression suite and the native and Jupyter host checks
+on the proposed release, then merge the tested changes to main. Start a
+TestPyPI run and promote the verified artifacts as described below.
 
 The rebuild applies `scripts/wasm-host.patch` only to a disposable web host
 copy, exposing GPU completion, interaction preparation and label formatting through
 public renderer/model APIs. Provenance records its hash; preflight rejects a mismatched
 patch or changes outside the permitted web host files. Do not edit provenance
-by hand to bypass a source mismatch. Development source builds require the
-pinned Git dependency; release source builds will fetch published Rust packages.
+by hand to bypass a source mismatch. Source builds use the published Rust packages
+pinned in `Cargo.lock`.
 Wheels contain the compiled extension and need neither Git nor Cargo to install.
 
 ## Run publication
@@ -96,8 +85,8 @@ Wheels contain the compiled extension and need neither Git nor Cargo to install.
    packaged WASM provenance. Publishing a new Rust version does not automatically
    update these pinned dependencies or existing Python installations.
 2. Open **Actions → Publish figgyplot (manual only) → Run workflow**.
-3. Select **main**, **target `testpypi`** and version **`0.4.0`**, matching the
-   source version set in step 1. Leave the run-ID input empty.
+3. Select **main**, **target `testpypi`** and the new, unpublished version
+   from step 1. Leave the run-ID input empty.
 4. Run it. This is an actual public TestPyPI upload, not a build-only dry run.
 
 The pipeline runs these gates in order:
@@ -110,6 +99,10 @@ The pipeline runs these gates in order:
   Inspect wheel tags and compare all packaged Python/JS/CSS/WASM/license files
   with this source checkout. Git attributes keep package text LF on Windows;
   upstream assets remain byte-preserved. Validate the sdist as well.
+- Compare the Markdown description in every wheel and the source archive with
+  `PYPI_README.md`. Check that the source archive contains the current manual,
+  gallery images, examples, notebook and NIST data. Run these checks before
+  uploading to TestPyPI and again when promoting the same files to PyPI.
 - Run strict Twine metadata validation; retain the exact 75 distribution files
   and their SHA-256/size manifest as separate artifacts for 30 days.
 - Upload those files through PyPA's pinned publishing Action and OIDC, with
@@ -124,7 +117,10 @@ The pipeline runs these gates in order:
   Windows ARM64 3.15t. All 74 combinations, including musl, are already checked
   before publication. Post-upload checks do not repeat native/browser GPU tests.
 
-Dependencies come from normal PyPI first. The package download uses
+The installation jobs read the runtime and notebook dependencies from
+`pyproject.toml` and install them from PyPI first. This includes the
+Python-specific `pypdf` requirement. Each job runs `pip check` after installing
+the verified wheel. The package download uses
 `--isolated --no-cache-dir --only-binary=:all: --no-deps` with TestPyPI as the
 only index. No `--extra-index-url` or silent fallback to a PyPI `figgyplot` is used.
 Index propagation/download errors retry at most six times, ten seconds apart;
@@ -156,8 +152,8 @@ under one version or use `skip-existing` to conceal mixed builds.
 
 ## Verify an already uploaded preview
 
-The following records the completed 0.2.1 recovery. For a new release such as
-0.3.0, use its own upload/verification run ID; old IDs cannot authorize it.
+The following records the completed 0.2.1 recovery. Each release requires
+its own successful upload or verification run ID.
 
 If a successful upload's installation jobs were skipped, do **not** rebuild and
 upload the same version. Run the workflow on **main** with:
@@ -230,9 +226,18 @@ also confirms version 0.2.1 with 75 distribution files.
 
 The published 0.3.0 release uses figgy-renderer 0.17.0 and includes the fixes
 reported against 0.2.1. It also carries the installation instructions prepared
-as 0.2.2, which was never uploaded. Python 0.4.0 uses the published 0.19
-renderer and needs its own TestPyPI build, upload and installation checks before
-promotion. The PyPI description comes from `PYPI_README.md` at build time.
+as 0.2.2, which was never uploaded. The [0.4.0 TestPyPI run](https://github.com/shim9610/figgy-python/actions/runs/50803089809)
+verified the complete build and nine index installations.
+The [0.4.0 deployment review](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
+stopped before upload. The new gallery, notebook and package description
+are included in 0.4.1. Use a fresh TestPyPI run for that version. [PR #27](https://github.com/shim9610/figgy-python/pull/27)
+changed only how the publishing workflow reads GitHub job history. A single
+90-job response timed out with HTTP 502, so the workflow requests pages of
+20 and checks the combined list. No package files changed.
+
+The PyPI description comes from `PYPI_README.md` at build time. Review it
+and the chart gallery before dispatching the TestPyPI build. Changes to
+documentation on main do not change the metadata of files already uploaded.
 The preflight checks its versions and `THIRD_PARTY_NOTICES.md` against the
 package metadata and bundled renderer provenance.
 

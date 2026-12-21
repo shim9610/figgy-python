@@ -31,14 +31,25 @@ formats/sample counts, and driver work on first use can still cause delays.
 Native Figures share one process-local renderer, so installed pipeline groups
 also benefit subsequently created Figures. Per-Figure views/styles and target
 formats can still require work. `fig.close()` retains that context for reuse;
-`figgy.release_gpu()` explicitly releases it after all native Figures close.
+`figgyplot.release_gpu()` explicitly releases it after all native Figures close.
+
+The first data pick after a redraw can still build the ink mask. For a
+steady-state timing, measure a second pick at the same document revision.
+See [native view reuse](NATIVE_SHARING.md).
 
 ## Jupyter
 
 ```python
-fig, ax = figgy.subplots(backend="webgpu")
-ax.plot(x, y)
+import figgyplot as fg
+
+fig, ax = fg.subplots(backend="webgpu")
+ax.plot([0, 1, 2], [1, 3, 2])
 display(fig.widget(auto_prepare=False))
+```
+
+With the widget displayed, run the following in the next cell.
+
+```python
 report = await fig.prepare_async()
 ```
 

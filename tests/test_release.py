@@ -17,6 +17,8 @@ pytest.importorskip("tomllib", reason="Release tooling runs on Python 3.12")
 yaml = pytest.importorskip("yaml")
 pytest.importorskip("packaging")
 ROOT = Path(__file__).resolve().parents[1]
+METADATA = (b"Metadata-Version: 2.4\nName: figgyplot\nVersion: 0.2.0\nRequires-Python: >=3.8,<3.16\n"
+            b"Description-Content-Type: text/markdown; charset=UTF-8\n\n# Chart gallery\n")
 release = runpy.run_path(str(ROOT / "scripts/prepare_release.py"))
 download = runpy.run_path(str(ROOT / "scripts/check_testpypi.py"))
 with pytest.MonkeyPatch.context() as imports:
@@ -30,6 +32,11 @@ def inputs(tmp_path):
     root.mkdir()
     (root / "pyproject.toml").write_text('[project]\nname="figgyplot"\nversion="0.2.0"\nrequires-python=">=3.8,<3.16"\n')
     (root / "Cargo.toml").write_text('[package]\nname="figgyplot"\nversion="0.2.0"\n')
+    for relative in ("README.md", "PYPI_README.md", "SECURITY.md", "docs/CHART_GALLERY.md",
+                     "docs/images/charts/plot.png", "examples/chart_gallery.py", "examples/interactive.ipynb"):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"# Chart gallery\n")
     workflow = root / ".github/workflows/wheels.yml"
     workflow.parent.mkdir(parents=True)
     workflow.write_text('jobs:\n  wheels:\n    strategy:\n      matrix:\n        platform: [linux-x86_64, windows-arm64]\n        python: ["3.12", "3.14t"]\n        exclude: []\n')
@@ -47,7 +54,7 @@ def inputs(tmp_path):
         folder.mkdir(parents=True)
         path = folder / ("figgyplot-0.2.0-%s-%s-%s.whl" % (interpreter, abi, platform))
         with zipfile.ZipFile(path, "w") as wheel:
-            wheel.writestr("figgyplot-0.2.0.dist-info/METADATA", b"Metadata-Version: 2.4\nName: figgyplot\nVersion: 0.2.0\nRequires-Python: >=3.8,<3.16\n")
+            wheel.writestr("figgyplot-0.2.0.dist-info/METADATA", METADATA)
             wheel.writestr("figgyplot-0.2.0.dist-info/WHEEL", "Wheel-Version: 1.0\nTag: %s-%s-%s\n" % (interpreter, abi, platform))
             wheel.writestr("figgyplot/_native.so", b"synthetic test extension")
             for name, data in files.items():
@@ -55,7 +62,7 @@ def inputs(tmp_path):
     sdist = artifacts / "figgyplot-sdist/figgyplot-0.2.0.tar.gz"
     sdist.parent.mkdir()
     with tarfile.open(sdist, "w:gz") as archive:
-        members = {"PKG-INFO": b"Name: figgyplot\nVersion: 0.2.0\nRequires-Python: >=3.8,<3.16\n",
+        members = {"PKG-INFO": METADATA, **release["release_documents"](root),
                    **{p: b"source" for p in ("Cargo.toml", "Cargo.lock", "pyproject.toml", "src/lib.rs")},
                    **{"python/figgyplot/" + name: data for name, data in files.items()}}
         for name, data in members.items():
@@ -89,7 +96,8 @@ def test_complete_release_manifest_contains_exact_bytes(inputs, monkeypatch):
 
 
 def test_maturin_can_reorder_python_specifiers():
-    release["validate_metadata"](b"Name: figgyplot\nVersion: 0.2.0\nRequires-Python: <3.16,>=3.8\n", "0.2.0", ">=3.8,<3.16")
+    data = METADATA.replace(b">=3.8,<3.16", b"<3.16,>=3.8").replace(b"\n", b"\r\n")
+    release["validate_metadata"](data, "0.2.0", ">=3.8,<3.16", b"# Chart gallery\n")
 
 
 def test_missing_wheel_stops_before_staging(inputs):
@@ -112,6 +120,8 @@ def test_duplicate_distribution_in_artifact_is_rejected(inputs):
     ("figgyplot/assets/figgy_bg.wasm", b"broken", "differs from source"),
     ("figgyplot/webgpu.js", b"broken", "differs from source"),
     ("figgyplot-0.2.0.dist-info/METADATA", b"Name: figgyplot\nVersion: 0.1.0\n", "name/version"),
+    ("figgyplot-0.2.0.dist-info/METADATA", METADATA.replace(b"Chart gallery", b"Old page"), "PYPI_README"),
+    ("figgyplot-0.2.0.dist-info/METADATA", METADATA.replace(b"text/markdown", b"text/plain"), "PYPI_README"),
     ("figgyplot-0.2.0.dist-info/WHEEL", b"Tag: cp312-cp312-win_amd64\n", "tags differ"),
 ])
 def test_corrupt_or_mixed_wheel_stops_before_staging(inputs, member, data, message):
@@ -134,7 +144,19 @@ def test_sdist_and_wheel_assets_must_match_same_source(inputs):
     files = release["package_files"](root)
     files["webgpu.js"] = b"wrong source version"
     with pytest.raises(ValueError, match="sdist file differs"):
-        release["validate_sdist"](sdist, "0.2.0", ">=3.8,<3.16", files)
+        release["validate_sdist"](sdist, "0.2.0", ">=3.8,<3.16", files, release["release_documents"](root))
+
+
+@pytest.mark.parametrize("relative", [
+    "docs/CHART_GALLERY.md", "docs/images/charts/plot.png", "docs/images/charts/added.png",
+    "examples/chart_gallery.py", "examples/interactive.ipynb",
+])
+def test_missing_or_stale_guide_stops_before_staging(inputs, relative):
+    root, _, dist, _ = inputs
+    (root / relative).write_bytes(b"Updated after building")
+    with pytest.raises(ValueError, match="sdist documentation: " + relative):
+        release["prepare"](*inputs)
+    assert not dist.exists()
 
 
 def test_index_download_must_match_release_hash(inputs, monkeypatch):

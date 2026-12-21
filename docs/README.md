@@ -1,10 +1,29 @@
 # Documentation
 
+## Moving from 0.3.0 to 0.4.1
+
+The 0.4 series uses Figgy renderer 0.19.8 for the native editor and the
+Jupyter widget. Both edit the same document structure. The 0.4.0 preview
+was published only on TestPyPI. Version 0.4.1 includes the illustrated guide,
+runnable examples and an updated notebook.
+
+| Goal | Start here |
+| --- | --- |
+| Choose a chart for existing data | Use the [gallery](CHART_GALLERY.md) to compare 47 plotting methods. Each preview links to the input and the Python calls. |
+| Edit a mixed grid | Bars, boxes and radar share the [coordinate document](RENDERER_019.md#work-with-an-editable-figure). Keep a panel handle across layout changes. Use [`ax.chart`](RENDERER_019.md#named-category-chart-editing) for series and cell styles. |
+| Replay older code | Plot the destination data first for [Copy Python](RENDERER_019.md#saved-settings). Import a complete legacy settings document into an empty figure. |
+| Reopen data and styling together | Save a [`.figgy` project](RENDERER_019.md#share-an-editable-chart-with-its-data). Use the asynchronous save method in a live notebook. |
+| Port a Matplotlib script | Use [`figgyplot.pyplot`](MATPLOTLIB_API.md#supported-subset-and-extensions) for stateful calls or `figgyplot.subplots()` for explicit handles. |
+| Prepare print output | Choose [PNG, SVG or PDF](RENDERER_019.md#png-svg-and-pdf). The last two retain vector axes and glyph outlines. Increase `dpi` or `scale` for their raster layers. |
+| Review or automate work | Start a [review session](REVIEW_MODE.md) to record comments and approved changes, or use the [local MCP server](RENDERER_019.md#local-mcp-server) to create, edit and export figures. |
+
 ## Using Figgy from Python
 
 | Guide | Contents |
 | --- | --- |
 | [Project README](../README.md) | Installation, quick start, interactive demo and chart gallery |
+| [Chart gallery](CHART_GALLERY.md) | 47 rendered examples with input shapes, source links and export commands |
+| [Figure and panel workflow](RENDERER_019.md#work-with-an-editable-figure) | Choose handles, update settings, export or reopen the data |
 | [Example index](../examples/README.md) | Runnable chart recipes, image links and commands |
 | [Matplotlib-shaped API](MATPLOTLIB_API.md) | Public plotting objects, argument conventions, export modes and supported subset |
 | [Chart and style API](CHART_TYPES.md) | All chart constructors, host coverage, procedural materials and draw modes |
@@ -13,9 +32,10 @@
 | [Style tokens](STYLE_TOKENS.md) | Appearance presets, extraction, JSON reuse, DPI scaling and opt-in axes/text |
 | [Style profiles](STYLE_PROFILES.md) | Execution-local defaults, publication targets and dashboard task catalog with actual renders |
 | [Preset research](STYLE_PRESET_RESEARCH.md) | Verified source guidance, measured palette gaps and profile design decisions |
-| [Renderer 0.18 features](RENDERER_018_FEATURES.md) | ID-addressed grids, polar/radar, vectors, maps, fills, layers, annotations and complete-document replay |
+| [Panels, axes and annotations](RENDERER_018_FEATURES.md) | ID-addressed grids, polar/radar, vectors, maps, fills, layers, annotations and complete-document replay |
 | [Desktop editor](DESKTOP_EDITOR.md) | Zoom/pan, selection, visibility, properties, code export and windows |
 | [Editor commands and history](EDITOR_COMMANDS.md) | Shared property commands, Undo/Redo, reset, atomic validation and field inventory |
+| [Review sessions](REVIEW_MODE.md) | Desktop and notebook review, submitting feedback, restoring a session and regenerating figures |
 | [Review feedback views](REVIEW_FEEDBACK_VIEWS.md) | Object summaries, exact snapshot changes, targeted comments and agent detail queries |
 | [Edit and reuse demo](README_DEMO.md) | Real clipboard paste, batch application and recording reproduction |
 | [Hosts](HOSTS.md) | Native surface and browser WebGPU behavior, data transfer and export |

@@ -1,8 +1,8 @@
-# Renderer 0.18 Python features
+# Panels, axes and annotations
 
-These APIs extend ordinary plotting. They do not start an LLM review session,
-write review caches or change the meaning of window close. Review approval,
-temporary binary checkpoints and automatic revision cleanup belong to #18.
+This guide covers the plotting APIs introduced during the 0.18 integration,
+updated for figgyplot 0.4.1 and renderer 0.19.8. See the
+[current chart guide](RENDERER_019.md) and [visual examples](CHART_GALLERY.md).
 
 ## Document ownership and identity
 
@@ -17,9 +17,9 @@ stable IDs each time; moving a panel does not redirect a previously saved Axes
 handle. GPU allocation IDs are private and independent of persistent IDs.
 
 ```python
-import figgyplot as figgy
+import figgyplot as fg
 
-fig = figgy.Figure(grid=[['large', 'top'], ['large', 'bottom']])
+fig = fg.Figure(grid=[['large', 'top'], ['large', 'bottom']])
 fig.subplots['large'].plot([0, 1, 2], [1, 3, 2], id='temperature')
 fig.subplots['top'].step([0, 1, 2], [2, 1, 3], where='post', id='steps')
 fig.subplots['bottom'].scatter([0, 1], [2, 3], id='samples')
@@ -33,7 +33,7 @@ entirely empty outer rows/columns are rejected because upstream document bounds
 are the union of panel rectangles. Invalid layouts never partially replace the
 document. `subplot.set_rect(x, y, width, height)` switches to explicit geometry.
 
-`figgy.subplots(rows, columns, sharex=False, sharey=False, squeeze=True)` remains
+`fg.subplots(rows, columns, sharex=False, sharey=False, squeeze=True)` remains
 available. One panel returns one Axes; grids return NumPy object arrays.
 `squeeze=False` always returns a 2-D array. Sharing accepts `True`, `all`, `row`
 or `col`. `fig.share_axes('x', ['panel_a', 'panel_b'], id='time')` creates an
@@ -49,10 +49,10 @@ requested scale, independently of which layer currently receives interaction.
 
 | Capability | Public construction/configuration | Renderer limits |
 | --- | --- | --- |
-| Polar | `figgy.subplots(subplot_kw={'projection': 'polar'})`; `ax.set_polar(**options)` | Lines, scatter and scatter-lines; fields, histograms, errors, vectors and secondary Y axes rejected |
-| Radar | `ax.radar(categories, values, labels=..., colors=..., **properties)` | Separate bounded document; values are series-by-category; upstream bounded limits apply |
+| Polar | `fg.subplots(subplot_kw={'projection': 'polar'})`; `ax.set_polar(**options)` | Supports lines, scatter, scalar images, contours and polar bars. Histograms, error bars, vectors and secondary Y axes require a Cartesian panel |
+| Radar | `ax.radar(categories, values, labels=..., colors=..., **properties)` | One row per series and one column per spoke. Radar panels can share a grid with Cartesian panels |
 | Point vectors | `ax.quiver(x, y, u, v, scale=20, units='pixels', pivot='middle')` | Equal-length vectors; anchor picking reports components |
-| Grid vectors | `ax.quiver(x, y, u, v)` with 2-D components | Shape `(len(y), len(x))`; Cartesian; 0.18.1 picks drawn arrows; selection outlines the whole cell |
+| Grid vectors | `ax.quiver(x, y, u, v)` with 2-D components | Use shape `(len(y), len(x))` in Cartesian panels. Pick a drawn arrow to outline its cell |
 | Vector colors | `quiver(..., values=..., cmap=..., vmin=..., vmax=...)` | Values match component shape; colorbar owns the scale |
 | Point color map | `ax.scatter(x, y, c=values, cmap=..., vmin=..., vmax=...)` | Explicit aligned numeric values; per-point values use the panel colorbar |
 | Point size map | `scatter(..., s=values, size_domain=(lo, hi), size_range=(2, 12), size_scale='area')` | Size range is marker diameter in Python points; `radius` also supported |
@@ -60,18 +60,18 @@ requested scale, independently of which layer currently receives interaction.
 | Between-series fill | `ax.fill_between(x, upper, lower)` | Shared resident X column, no resampling; lower/upper lines commit together |
 | Steps | `ax.step(x, y, where='pre'/'post'/'mid')`; `plot(..., interpolation=...)` | Upstream line picking follows the stepped geometry |
 | Secondary Y | `right = ax.twinx(id='pressure')`; `right.plot(...)`, `right.set_ylim(...)` | Shares the parent X mapping/plot rectangle; Cartesian only |
-| Subplots | `Figure(grid=...)`, `set_layout`, `subplots`, `share_axes` | Cartesian/polar panels; one level; bounded families require separate Figures |
+| Subplots | `Figure(grid=...)`, `set_layout`, `subplots`, `share_axes` | One level. Bars, boxes and radar can share a grid. Pie, donut and sunburst use separate figures |
 | Annotations | `axhline`, `axvline`, `axhspan`, `axvspan`, `text`, `arrow`, `annotate` | One parent-panel annotation layer; subplot-local annotation spaces rejected |
-| Independent bounded titles | `ax.set_title(text, fontsize=..., color=..., visible=...)` | Up to 512 rich characters / eight lines; preserved before construction; independent of category/data-label fonts |
-| Bounded axis names | `ax.set_xlabel`, `ax.set_ylabel` before or after construction | Bars/boxes map names by orientation; explicit constructor axis names override inherited names; single-line |
-| Cartesian legend location | `ax.legend(loc='upper left')`; `fig.update('legend', corner='TopLeft')` | Four upper/lower left/right corners; bounded legends support visibility only |
-| Cartesian axis inversion | `ax.invert_xaxis()`, `ax.invert_yaxis()` | Keeps increasing limits and ticks; secondary Y is local; polar and bounded charts rejected |
+| Panel and radial titles | `ax.set_title(text, fontsize=..., color=..., visible=...)` | Up to 512 rich characters / eight lines; preserved before construction; independent of category/data-label fonts |
+| Bar and box axis names | `ax.set_xlabel`, `ax.set_ylabel` before or after construction | Orientation determines the category and value axes. Explicit, single-line constructor names override inherited names. |
+| Cartesian legend location | `ax.legend(loc='upper left')`; `fig.update('legend', corner='TopLeft')` | Four corners, including on bars, boxes and radar panels. Radial charts use slice labels |
+| Cartesian axis inversion | `ax.invert_xaxis()`, `ax.invert_yaxis()` | Keeps increasing limits and ticks. Works on Cartesian bar and box panels. Polar and radial charts reject inversion |
 | Heatmap legend swatches | `ax.imshow(..., cmap=...)`, series label, `ax.legend()` | Uses the current colormap and preserves independently edited legend text |
 
-For mixed documents containing fields, vectors, histograms or errorbars, renderer
-0.18 requires the root (first-created) panel to be Cartesian. A Cartesian root
-may contain polar subplots. Unsupported polar-root combinations fail before
-upload; use a Cartesian root or separate Figures. Moving a panel to another grid
+For a mixed document containing vectors, histograms or error bars, use a
+Cartesian root (first-created) panel. A Cartesian root may contain polar
+subplots. A polar root restricts the entire figure to lines, scatter,
+scalar heatmaps and contours, category bars and radar series. Moving a panel to another grid
 slot preserves its identity and does not change which panel is the root.
 
 `ax.configure(**properties)` patches its local upstream Config. Secondary Axes
@@ -101,15 +101,15 @@ Esc cancellation, immediate selection and annotation-specific Properties. The
 forms expose geometry, rich content, strokes, arrow heads, fills, text boxes and
 deletion. **Follow data** chooses data anchors for text/arrows; ratio anchors work
 on every family. Value-axis tools are disabled where unsupported, and drawing is
-scoped to the root panel. Further editor controls remain #17; complete validated settings are already editable
-through Advanced settings and the Python API.
+scoped to the root panel. See [editor commands](EDITOR_COMMANDS.md) for
+the available fields and how to apply changes from Python.
 
-Box plots expose `ax.set_ylim(lo, hi)` for vertical charts and
-`ax.set_xlim(lo, hi)` for horizontal charts. Radar exposes `ax.set_ylim(lo, hi)`
-for the radial value domain. Both hosts offer manual/automatic range controls
-and value-axis wheel zoom; Fit restores automatic bounds. The renderer fixes
-categorical-bar domains from the supplied data and does not expose the same
-manual-domain option. Pie/donut charts have no numeric value axis to zoom.
+Vertical bars and boxes use `ax.set_ylim(lo, hi)` for the value axis.
+Horizontal bars and boxes use `ax.set_xlim(lo, hi)`. Adjust the radial
+domain of a radar plot with `ax.set_ylim(lo, hi)` or the axis controls in
+Properties. Wheel zoom works on Cartesian box plots. Polar and radar panels
+ignore the wheel, including Ctrl and Shift combinations. Fit restores the
+data range. Pie, donut and sunburst charts have no numeric value axis.
 
 Notebook display initially respects the requested Figure size and shrinks to
 fit a smaller output cell. **Fit width** explicitly enables enlargement to the
@@ -131,10 +131,12 @@ the complete topology, series references, identity and tick intent. Its one
 defaults and validates the complete result before committing; it does not merge
 with the target's edited defaults or upload source arrays.
 
-Categorical/box/radar and radial exports use `configure_bounded(reset=True, ...)`
-or `configure_radial(reset=True, ...)`: chart-level appearance defaults are
-restored, exported per-item properties are applied, and destination data values
-are retained. Omit `reset` for the ordinary selective-patch behavior. Expanded
+Bars, boxes and radar plots now use coordinate series. The exported recipe
+checks the matching series and category identities before it applies the
+appearance. Older scripts can still call `fig.configure_bounded(...)` on a
+matching chart. For new code, use the [named chart handles](RENDERER_019.md#named-category-chart-editing).
+Radial exports require a matching slice hierarchy. See the
+[settings migration notes](RENDERER_019.md#saved-settings). Expanded
 diagnostic output remains available as `fig.to_code(compact=False)`.
 
 Plain rich text becomes `text_segments('Text')`; adjacent equal formatting is a
@@ -153,9 +155,8 @@ Unknown versions, invalid references and stale revisions fail explicitly.
 `to_code()` and Copy Python restore complete advanced documents atomically on an
 existing Figure with matching source columns/series IDs and DPI. They preserve
 every supported panel/layer/reference without reuploading arrays. Bounded-chart
-style replay preserves destination values. They do not reconstruct unavailable
-source arrays or generate a standalone data-computation script. Ordinary manual
-use does not create the future review mode's binary cache.
+style replay preserves destination values. To include the source data, choose
+[`fig.to_code(mode="standalone")` or a saved project](RENDERER_019.md#share-an-editable-chart-with-its-data).
 
 Run [renderer_018.py](../examples/renderer_018.py) for a multi-panel dashboard,
 polar chart and radar chart. `python examples/renderer_018.py --output output/018`

@@ -13,11 +13,12 @@ import figgyplot as fg
 import figgyplot.pyplot as plt
 ```
 
-Version 0.3.0 is published (registry and sdist checked 2026-10-20); it uses
-renderer 0.17.0 and model 0.11.0. The 0.4.0 integration uses renderer
-0.19.8 and model 0.13.4. The coordinated release uses the
-published renderer and model pins and the distribution installation checks.
-See the [publishing guide](PUBLISHING.md).
+Version 0.4.1 uses renderer 0.19.8 and model 0.13.4. The same wheel contains
+the native extension and the browser assets. Install the notebook extra for
+JupyterLab, or `python -m pip install 'figgyplot[mcp]'` to run the local MCP server.
+See the [chart gallery](CHART_GALLERY.md), [0.3.0 migration notes](RENDERER_019.md#saved-settings)
+and [publishing guide](PUBLISHING.md).
+
 The GitHub repository remains `shim9610/figgy-python`.
 No `figgy` compatibility package is shipped: that name belongs to an unrelated
 PyPI package. Existing source users should change `import figgy` to
@@ -178,11 +179,17 @@ Wheel builds and publication remain manual; PR validation runs automatically.
 
 ## Release gates and version-specific evidence
 
-Completed 0.2.1 build/install checks below are historical evidence. A future
-renderer-migration release must use a new package version, build and verify its
-own 74 wheels and sdist, then pass both indices' installation checks.
-Its native and WASM renderer sources remain pinned together
-as described in [publishing](PUBLISHING.md#versions-and-coordinated-release-order).
+The [0.4.0 TestPyPI run](https://github.com/shim9610/figgy-python/actions/runs/50803089809)
+validated 74 wheels and one source distribution. All nine index installation
+jobs passed. The [production review](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
+stopped before upload so the illustrated manual could ship with the package.
+Version 0.4.0 is a TestPyPI preview only. Version 0.4.1 has its own artifacts.
+See the [PyPI release history](https://pypi.org/project/figgyplot/#history) for
+published versions. The [host checks](HOST_VALIDATION.md#current-validation) cover
+the Linux desktop and browser. Each new release needs its own builds, manifest
+and index checks. See [publishing](PUBLISHING.md#versions-and-coordinated-release-order).
+
+### Earlier checks and outstanding hardware coverage
 
 - [x] Confirm Trusted Publishing works for `figgyplot` on PyPI/TestPyPI.
 - [x] Run the manual workflow and review all 74 configured wheel results (0.2.1).
@@ -197,7 +204,7 @@ as described in [publishing](PUBLISHING.md#versions-and-coordinated-release-orde
 - [x] Register the production [Trusted Publisher](PUBLISHING.md), validate the
       0.2.1 preview and promote its verified artifacts to PyPI.
 
-Local build/installation results for this change are recorded in
+Earlier local build and installation results are recorded in
 [the packaging report](../reports/figgyplot-packaging.json). Configured targets
 and executed verification are reported separately. Existing renderer benchmarks
 are retained under their originally measured package/source versions.
@@ -249,6 +256,6 @@ Version **0.3.0** was published on 2026-10-16 with figgy-renderer 0.17.0, the fi
 0.2.1, and the corrected installation instructions first prepared as 0.2.2 (never
 uploaded). It adds native/Jupyter editing parity, bounded-chart constructors,
 selected histogram values, numeric label controls and paired-axis convenience
-edits. Its published sdist was checked directly on 2026-10-20. The current
-renderer 0.18 migration is a subsequent source change and has not been uploaded.
+edits. Its published sdist was checked directly on 2026-10-20. The intermediate
+0.18 integrations were development checkpoints on the way to 0.4.0.
 Passing PR tests does not publish a package.

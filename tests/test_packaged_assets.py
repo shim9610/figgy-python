@@ -375,6 +375,12 @@ def test_distribution_descriptions_match_bundled_versions():
     description = (ROOT / "PYPI_README.md").read_text(encoding="utf-8")
     assert f"figgyplot {version}" in description
     assert f"Figgy renderer {renderer}" in description
+    assert "docs/CHART_GALLERY.md" in description
+    assert "examples/interactive.ipynb" in description
+    previews = re.findall(r'src="https://raw\.githubusercontent\.com/shim9610/figgy-python/main/(docs/images/charts/[^"]+)"', description)
+    assert previews and all((ROOT / path).is_file() for path in previews)
+    for path in ("README.md", "docs/CHART_GALLERY.md", "examples/interactive.ipynb"):
+        assert f"figgyplot {version}" in (ROOT / path).read_text(encoding="utf-8"), path
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert f"`figgy-renderer` `{renderer}`" in notices
     assert f"web package `{provenance['web_package_version']}`" in notices

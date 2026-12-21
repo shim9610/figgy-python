@@ -17,6 +17,12 @@ layout, hit geometry, GPU picking and drag policies.
 | figgy-renderer | Chart model, rendering, picking and drag policies |
 | egui | Toolbar, property forms, text fields, buttons and color picker |
 
+For a runnable example, open the [energy-level recipe](CHART_GALLERY.md#hierarchies-and-diagrams)
+with `python examples/chart_gallery.py energy_levels --show`. The selected
+wavelengths use the colors of the corresponding transitions.
+
+![Energy levels with color-matched wavelength labels in the desktop editor](images/renderer-019-desktop-energy.png)
+
 ## Launch
 
 From an existing checkout with an active virtual environment:
@@ -192,7 +198,8 @@ ratio with surrounding space. PNG document dimensions stay unchanged.
 | Line series | Color and width |
 | Scatter series | Color and marker size |
 | Matrix series / colorbar | Shared color limits, linear/log scale, palette, number format and significant digits |
-| Box plot / radar value range | Automatic/manual minimum and maximum; wheel zoom over the plot; Fit restores automatic bounds |
+| Box plot value range | Set limits or use the wheel over the plot. Fit restores automatic bounds. |
+| Radar value range | Set the radial limits in Properties or with `ax.set_ylim(lo, hi)`. The wheel leaves the range unchanged. |
 | Annotation | Visibility, text, anchors/endpoints, line and fill properties |
 | Axis | Limits, scale, tick spacing/direction/visibility, number format, significant digits, line width and color |
 | Copy Python | Export common setters and readable `fig.configure(...)` patches |
@@ -217,8 +224,8 @@ help display wide value ranges. Copy Python retains these settings.
 Text, numeric and color changes immediately update the Figure. Numeric controls
 support dragging and double-click entry. Invalid advanced JSON preserves the
 current chart and reports an error in the settings window. Closing that window
-leaves the chart open. Relative PNG paths resolve against the working directory;
-existing files are overwritten. Create parent directories first.
+leaves the chart open. Relative export paths resolve against the working directory.
+Saving replaces existing files. Create parent directories first.
 
 Clicking a title shows its text, font, size and color:
 
@@ -291,7 +298,7 @@ dragging, plot-area resizing, Copy Python and PNG, SVG or PDF export.
 Category bars, boxplots and radar charts use the coordinate editor and can
 share a grid with other charts. These gestures also apply
 in the Jupyter WebGPU widget, with properties initially hidden until selection. See [chart and style API](CHART_TYPES.md) and the
-[gallery recipes](../examples/README.md) for construction and host coverage.
+[gallery recipes](CHART_GALLERY.md) for construction and host coverage.
 
 ```python
 from figgyplot.desktop import run_events

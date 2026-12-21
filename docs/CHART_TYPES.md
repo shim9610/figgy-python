@@ -6,14 +6,15 @@ constructors, saved-settings migration, themes, SVG/PDF and MCP tools.
 The Python package calls the public upstream models and GPU renderers. Pies and
 donuts use `RadialChart` / `RadialRenderer`; handwriting and star modes use
 Cartesian `DrawStyle`. No chart images are synthesized by a Python drawing engine.
-See the [gallery and runnable examples](../examples/README.md).
+See the [visual guide to each plotting method](CHART_GALLERY.md) and
+[style examples](../examples/README.md).
 
 ## Pie and donut
 
 ```python
-import figgyplot as figgy
+import figgyplot as fg
 
-fig, ax = figgy.subplots(backend="native", figsize=(8, 5), dpi=120)
+fig, ax = fg.subplots(backend="native", figsize=(8, 5), dpi=120)
 ring = ax.donut(
     [40, 25, 20, 15],
     labels=["Search", "Direct", "Email", "Other"],
@@ -32,7 +33,7 @@ finally:
 ```
 
 Use `ax.pie(values, ...)` for a filled circle. `ax.donut` accepts the same options
-and defaults to `inner_radius=0.5`. The stateful `figgy.pyplot.pie()` and
+and defaults to `inner_radius=0.5`. The stateful `figgyplot.pyplot.pie()` and
 `donut()` wrappers are available too.
 
 | Argument | Meaning |
@@ -125,9 +126,9 @@ choices. Constellation requires marker lines, avoiding silently invisible series
 
 ```python
 import numpy as np
-import figgyplot as figgy
+import figgyplot as fg
 
-fig, ax = figgy.subplots(backend="native")
+fig, ax = fg.subplots(backend="native")
 t = np.linspace(0, 12, 1800)
 ax.plot(t, np.sin(t), id="stream")  # No marker: Milkyway is line-only.
 fig.set_draw_style("milkyway", seed=9610, star_density=20,
@@ -176,23 +177,28 @@ Every row below is available on native desktop and Jupyter WebGPU. The browser
 uses the same pinned upstream Rust models/renderers compiled to WASM. Neither
 host transports a PNG for ordinary redraws.
 
-| Python API | Upstream family |
+| Python methods | Renderer representation |
 | --- | --- |
-| `plot`, `scatter` | Line, Scatter, ScatterLine |
-| `errorbar(..., xerr=..., yerr=...)` | ScatterErrorbarX/Y/XY, LineScatterErrorbarX/Y/XY |
+| `plot`, `semilogx`, `semilogy`, `loglog`, `scatter` | Line, Scatter, ScatterLine with the chosen axis scales |
+| `step`, `fill_between`, `stem` | Stepped lines, filled line intervals and stem markers |
+| `errorbar` with `xerr` or `yerr` | ScatterErrorbarX/Y/XY, LineScatterErrorbarX/Y/XY |
 | `hist`, `stairs` | Histogram |
-| `imshow` | Heatmap |
+| `imshow`, `imshow_rgb`, `hexbin` | Heatmap, RgbImage, hexagonal heatmap cells |
 | `contour`, `contourf` | Contour, HeatmapContour |
-| `pie`, `donut` | RadialChart |
-| `bar`, `barh` | CategoryBars |
-| `boxplot`, `bxp` | BoxPlot |
-| `radar` | Radar |
-| `range_bars`, `waterfall` | RangeBars |
-| `range_links` | RangeLinks |
+| `quiver`, `streamplot`, `streamlines` | Vector, Streamlines |
+| `tripcolor`, `tricontour`, `tricontourf` | TriMesh with vertex colors, contours or filled bands |
+| `plot_surface`, `plot_trisurf` | 3D grid and triangle surfaces |
+| `plot3D`, `scatter3D`, `quiver3D` | Line, Scatter and Vector in 3D |
+| `pie`, `donut`, `sunburst` | RadialChart |
+| `bar`, `barh`, `rose` | CategoryBars in Cartesian or polar coordinates |
+| `boxplot`, `bxp`, `violinplot`, `raincloud` | BoxPlot with statistics, density or observations |
+| `radar`, `ternary`, `parallel_coordinates` | Radar, Ternary, Parallel |
+| `range_bars`, `broken_barh`, `waterfall`, `candlestick` | RangeBars |
+| `range_links` | RangeLinks attached to range bars |
 | `energy_levels`, `feynman` | EnergyLevels, Feynman |
 
 ```python
-fig, ax = figgy.subplots()  # auto: Jupyter WebGPU in a kernel, native elsewhere
+fig, ax = fg.subplots()  # auto: Jupyter WebGPU in a kernel, native elsewhere
 bars = ax.bar(["A", "B", "C"], [[4, 2, 6], [3, 5, 1]],
               label=["Before", "After"], mode="grouped")
 ax.set_title("Category comparison")
@@ -240,8 +246,9 @@ default series name.
 Axis names may be set before or after `bar`/`barh`/`boxplot`/`bxp`. Horizontal
 charts map the X name to the value axis and the Y name to the category axis.
 Explicit `category_title`/`value_title` constructor properties override inherited
-names, including an explicit empty string. Category labels and these axis names
-are single-line; use the chart title or annotations for longer descriptions.
+names, including an explicit empty string. Use a single line for category labels and the
+`category_title` and `value_title` constructor arguments. Use the chart title
+or annotations for longer descriptions.
 The hollow circles beyond the whiskers are these individual outlier values.
 They are data points, not extra boxes or selection handles. With the default
 `whis=1.5`, the fences are `Q1 - 1.5*IQR` and `Q3 + 1.5*IQR`; whiskers extend
@@ -263,9 +270,10 @@ See [saved settings and replay](RENDERER_019.md#saved-settings).
 `ax.set_title("Comparison\nObserved sample", fontsize=18)` uses the independent
 rich title, with up to 512 characters and eight lines. It does not change the
 category/data-label font. Titles set before construction keep their text and
-rich formatting. The legacy single-line `title` is only a compatibility fallback;
-`chart_title.text.segments` holds the complete displayed wording. Raw SSOT edits
-still have to satisfy both fields' model constraints.
+rich formatting. Read the displayed title with `ax.get_title()`.
+Coordinate panels store their rich text in `chart_title.text.segments` in
+the panel configuration. In radial charts the optional `radial.chart_title`
+contains `text.segments` once the title is set.
 
 For Cartesian charts, `ax.legend(loc="upper left")` accepts upper/lower left/right
 and their renderer names (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`).

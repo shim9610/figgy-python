@@ -61,15 +61,34 @@ def package_files(root):
     return files
 
 
-def validate_metadata(data, version, requires_python):
+def release_documents(root):
+    """Check the public manual and examples against the sources used for the build."""
+    paths = [root / p for p in ("README.md", "PYPI_README.md", "SECURITY.md",
+                                "docs/CHART_GALLERY.md", "examples/chart_gallery.py",
+                                "examples/interactive.ipynb")]
+    for pattern in ("docs/*.md", "docs/images/**/*.png", "docs/images/**/*.gif",
+                    "examples/*.py", "examples/*.md", "tests/data/nist/*.csv"):
+        paths.extend(root.glob(pattern))
+    # The operator guide may change between TestPyPI and production.
+    return {p.relative_to(root).as_posix(): p.read_bytes()
+            for p in sorted(set(paths)) if p != root / "docs/PUBLISHING.md"}
+
+
+def validate_metadata(data, version, requires_python, description):
     metadata = BytesParser().parsebytes(data)
     if metadata["Name"] != "figgyplot" or metadata["Version"] != version:
         raise ValueError("Distribution metadata name/version differs from the source")
     if metadata["Requires-Python"] is None or SpecifierSet(metadata["Requires-Python"]) != SpecifierSet(requires_python):
         raise ValueError("Distribution Requires-Python differs from the source")
+    content_type = metadata.get("Description-Content-Type", "").split(";")[0].strip()
+    # Windows and Unix builds may use different line endings in METADATA.
+    body = metadata.get_payload(decode=True) or b""
+    if (content_type != "text/markdown" or not body.strip()
+            or body.replace(b"\r\n", b"\n").rstrip(b"\n") != description.replace(b"\r\n", b"\n").rstrip(b"\n")):
+        raise ValueError("Distribution description differs from PYPI_README.md")
 
 
-def validate_wheel(path, expected, version, requires_python, files):
+def validate_wheel(path, expected, version, requires_python, files, documents):
     name, wheel_version, build, tags = parse_wheel_filename(path.name)
     if name != canonicalize_name("figgyplot") or wheel_version != Version(version) or build:
         raise ValueError("Unexpected wheel name/version/build: " + path.name)
@@ -85,7 +104,7 @@ def validate_wheel(path, expected, version, requires_python, files):
         metadata = [n for n in names if n.endswith(".dist-info/METADATA")]
         if len(metadata) != 1:
             raise ValueError("Expected one wheel metadata record")
-        validate_metadata(wheel.read(metadata[0]), version, requires_python)
+        validate_metadata(wheel.read(metadata[0]), version, requires_python, documents["PYPI_README.md"])
         wheel_info = BytesParser().parsebytes(wheel.read(metadata[0].replace("METADATA", "WHEEL")))
         recorded_tags = set()
         for tag in wheel_info.get_all("Tag", []):
@@ -101,28 +120,41 @@ def validate_wheel(path, expected, version, requires_python, files):
                 raise ValueError("Packaged file differs from source: " + relative)
 
 
-def validate_sdist(path, version, requires_python, files):
+def validate_sdist(path, version, requires_python, files, documents):
     name, sdist_version = parse_sdist_filename(path.name)
     if name != "figgyplot" or sdist_version != Version(version):
         raise ValueError("Unexpected sdist name/version: " + path.name)
     prefix = "figgyplot-" + version + "/"
-    with tarfile.open(path, "r:gz") as archive:
-        names = archive.getnames()
-        if len(names) != len(set(names)):
-            raise ValueError("Duplicate paths in sdist")
-
-        def read(relative):
-            member = archive.getmember(prefix + relative)
+    # Visit the compressed tar in order. Random reads of gallery images would
+    # repeatedly decompress the WASM bundle and native sources.
+    package = {"python/figgyplot/" + relative: data for relative, data in files.items()}
+    required = {"PKG-INFO", "Cargo.toml", "Cargo.lock", "pyproject.toml", "src/lib.rs", *documents, *package}
+    seen = set()
+    with tarfile.open(path, "r|gz") as archive:
+        for member in archive:
+            if member.name in seen:
+                raise ValueError("Duplicate paths in sdist")
+            seen.add(member.name)
+            if not member.name.startswith(prefix):
+                continue
+            relative = member.name[len(prefix):]
+            if relative not in required:
+                continue
+            required.remove(relative)
             if not member.isfile():
                 raise ValueError("Expected a regular sdist file: " + relative)
-            return archive.extractfile(member).read()
-
-        validate_metadata(read("PKG-INFO"), version, requires_python)
-        for relative in ("Cargo.toml", "Cargo.lock", "pyproject.toml", "src/lib.rs"):
-            read(relative)
-        for relative, data in files.items():
-            if read("python/figgyplot/" + relative) != data:
+            data = archive.extractfile(member).read()
+            if relative == "PKG-INFO":
+                validate_metadata(data, version, requires_python, documents["PYPI_README.md"])
+            elif relative in documents and data != documents[relative]:
+                raise ValueError("Missing or stale sdist documentation: " + relative)
+            elif relative in package and data != package[relative]:
                 raise ValueError("Packaged sdist file differs from source: " + relative)
+    if required:
+        missing = min(required)
+        if missing in documents:
+            raise ValueError("Missing or stale sdist documentation: " + missing)
+        raise ValueError("Missing sdist file: " + missing)
 
 
 def prepare(root, artifacts, destination, manifest_path):
@@ -139,6 +171,7 @@ def prepare(root, artifacts, destination, manifest_path):
             sorted((set(expected) | {"figgyplot-sdist"}) - actual),
             sorted(actual - (set(expected) | {"figgyplot-sdist"}))))
     files = package_files(root)
+    documents = release_documents(root)
     distributions = []
     for artifact in sorted(actual):
         paths = list((artifacts / artifact).iterdir())
@@ -146,9 +179,9 @@ def prepare(root, artifacts, destination, manifest_path):
             raise ValueError("Expected exactly one distribution in " + artifact)
         path = paths[0]
         if artifact == "figgyplot-sdist":
-            validate_sdist(path, version, project["requires-python"], files)
+            validate_sdist(path, version, project["requires-python"], files, documents)
         else:
-            validate_wheel(path, expected[artifact], version, project["requires-python"], files)
+            validate_wheel(path, expected[artifact], version, project["requires-python"], files, documents)
         distributions.append(path)
     if len({p.name for p in distributions}) != len(distributions):
         raise ValueError("Duplicate distribution filenames")

@@ -10,7 +10,7 @@ import tomllib
 
 import yaml
 
-from prepare_release import expected_artifacts, package_files, validate_sdist, validate_wheel
+from prepare_release import expected_artifacts, package_files, release_documents, validate_sdist, validate_wheel
 from packaging.utils import parse_wheel_filename
 
 
@@ -78,6 +78,7 @@ def validate_files(root, directory, manifest, commit, run_id):
     if len(paths) != len(expected) + 1:
         raise ValueError("Promotion must include every configured wheel and one sdist")
     source_files = package_files(root)
+    documents = release_documents(root)
     seen = set()
     sdists = 0
     for path in paths:
@@ -90,10 +91,10 @@ def validate_files(root, directory, manifest, commit, run_id):
             if len(matches) != 1 or matches & seen:
                 raise ValueError("Duplicate or unexpected promotion wheel platform/ABI")
             expected_tag = next(iter(matches))
-            validate_wheel(path, expected_tag, version, project["requires-python"], source_files)
+            validate_wheel(path, expected_tag, version, project["requires-python"], source_files, documents)
             seen.add(expected_tag)
         else:
-            validate_sdist(path, version, project["requires-python"], source_files)
+            validate_sdist(path, version, project["requires-python"], source_files, documents)
             sdists += 1
     if seen != expected or sdists != 1:
         raise ValueError("Incomplete promotion wheel/sdist coverage")

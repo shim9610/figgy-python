@@ -4,7 +4,7 @@
 
 Security fixes target the latest published figgyplot release and current
 development on `main`; older development commits are not maintained as release
-branches. As of 2026-10-16, PyPI has 0.2.1 and this source tree prepares 0.3.0.
+branches. Check the [PyPI project](https://pypi.org/project/figgyplot/) for the latest release.
 See [distribution status](docs/DISTRIBUTION.md) for platform coverage.
 
 ## Report a vulnerability privately

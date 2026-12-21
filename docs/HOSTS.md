@@ -1,6 +1,6 @@
 # Native surface / notebook WebGPU hosts
 
-The figgyplot 0.4.0 integration uses `figgy-renderer 0.19.8` and
+The figgyplot 0.4.1 integration uses `figgy-renderer 0.19.8` and
 `figgy-model 0.13.4`. The native extension and bundled WebAssembly
 (WASM) use the same renderer and model source files. Figgy provides chart layout, drawing,
 hit testing and drag behavior. See the [renderer 0.19 guide](RENDERER_019.md).
@@ -103,9 +103,13 @@ The UI harness retains bounded before/after input records and timestamps.
 
 ## Jupyter
 
-Native and Jupyter WebGPU hosts support Cartesian, radial, categorical and boxplot
-charts. Both expose click selection, hover, decoration dragging and plot-area
-resize handles. See [chart and style API](CHART_TYPES.md) for constructors and limits.
+The desktop and browser share the [plotting methods](CHART_TYPES.md#python-constructors-and-host-coverage),
+including diagrams, distributions, triangle meshes and 3D views. Both hosts
+support click selection, hover, decoration dragging and plot-area handles.
+See the [ternary example](CHART_GALLERY.md#run-a-recipe) for the notebook
+cells that produce this view.
+
+![Ternary plot and export controls in JupyterLab](images/renderer-019-jupyter-ternary.png)
 
 `backend="auto"` selects `webgpu` inside an IPython kernel and `native` elsewhere.
 Use `Figure(backend="webgpu")` explicitly in shared scripts. Its PyO3
@@ -133,9 +137,14 @@ The kernel, browser JS, WASM linear memory and GPU are different memory domains.
 Initial NumPy snapshot, Jupyter comm transfer, WASM input and GPU staging involve
 copies. This is **not zero-copy**. The caller still owns its NumPy arrays. The
 wrapper's temporary binary snapshots are independent, so later NumPy mutations
-do not change the chart. After successful browser upload, default snapshots and
-widget buffer traits are cleared. JS input buffers become collectible; freed WASM
-input allocations do not shrink the WASM linear memory's reserved capacity.
+do not change the chart. The browser shows `Ready` when its first frame is
+complete. The kernel clears the default transfer snapshots and widget buffers
+when it receives the browser's acknowledgement. That message can arrive just
+after the status changes. To inspect `fig.info["transfer_snapshot_bytes"]`,
+call `await fig.sync()` first. With automatic preparation, `savefig_async()`
+waits for the view itself, so you can call it directly after display.
+JS input buffers then become collectible. Freeing WASM input allocations
+does not shrink the WASM linear memory's reserved capacity.
 Browser GPU resources remain until the widget view is disposed.
 Closing a widget releases its own buffers even if the notebook still references
 it. If you cancel before upload or create the Figure with
@@ -165,14 +174,25 @@ revision-checked rejection message. Browser display can be optimistic until ack;
 `get_settings()` / `to_code()` read the kernel's last accepted revision.
 
 ```python
-fig, ax = figgy.subplots(backend="webgpu")
-ax.plot(x, y, id="signal")
-display(fig)
-# In another cell after interactive edits:
+import figgyplot as fg
+
+fig, ax = fg.subplots(backend="webgpu")
+ax.plot([0, 1, 2], [1, 3, 2], id="signal")
+display(fig.widget())
+```
+
+After editing the chart, run the next cell with the widget still open.
+
+```python
 await fig.sync()               # wait for pending browser edits/ack
 print(fig.to_code())
 await fig.savefig_async("edited.pdf")
 ```
+
+In the WebGPU toolbar, choose PNG, SVG or PDF and 1×, 2× or 3× beside the
+save button. The button label follows the format. Higher scales add raster
+detail at the same physical page size in SVG and PDF. See the
+[export guide](RENDERER_019.md#png-svg-and-pdf) for raster and vector content.
 
 Synchronous `savefig` and `render_rgba` run on the native host. Use
 `await fig.savefig_async(path)` or `await fig.export_async(format)` for

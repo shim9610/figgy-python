@@ -2,10 +2,16 @@
 
 **Plot NumPy data on the GPU. Edit directly. Reuse the settings in Python.**
 
-Explore lines, scatter, errorbars, histograms, heatmaps, contours, polar and radar
-plots, categorical bars, boxplots, pies and donuts in native windows or Jupyter.
-Adjust the axes, text, colors and layout, then copy executable Python to reuse
-the result across datasets. Export the edited chart to PNG, SVG or PDF. SVG and
+Plot time series, distributions, vector fields, triangular meshes and 3D surfaces.
+Build timelines, energy levels and Feynman diagrams. Edit a figure in a native
+window or JupyterLab, save the data and layout together in a `.figgy` project,
+or copy Python settings onto another dataset.
+
+[Moving from 0.3.0](https://github.com/shim9610/figgy-python/blob/main/docs/README.md#moving-from-030-to-041) ·
+[Chart gallery](https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md) ·
+[Interactive notebook](https://github.com/shim9610/figgy-python/blob/main/examples/interactive.ipynb)
+
+Export the edited chart to PNG, SVG or PDF. SVG and
 PDF embed the chart's data as raster images and draw axes and text glyph outlines
 as vectors. Use `fig.savefig("chart.pdf", scale=2)` or
 `fig.savefig("chart.pdf", dpi=300)` to increase raster resolution at the same page size.
@@ -19,6 +25,42 @@ as vectors. Use `fig.savefig("chart.pdf", scale=2)` or
 *100,000 samples per series. Edit the native plot, copy Python, paste into
 VS Code and apply the same settings to three independent datasets.*
 [Demo recipe and recording](https://github.com/shim9610/figgy-python/blob/main/docs/README_DEMO.md).
+
+## Chart gallery
+
+[Browse 47 plotting methods](https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md) with data shapes, full-size images and
+links to the Python code. Choose a preview below to open its section.
+
+<table>
+  <tr>
+    <td align="center">
+      <strong>Timeline dependencies</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#intervals-and-finance"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/range_links.png" alt="Four project stages linked by dependencies" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Raincloud</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#categories-and-distributions"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/raincloud.png" alt="Observed processing times beside their densities" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Streamlines</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#fields-and-flow"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/streamplot.png" alt="Flow through a two-dimensional periodic field" width="180"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <strong>Triangulated surface</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#meshes-and-3d"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/plot_trisurf.png" alt="Two-source potential above a triangular mesh" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Energy levels</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#hierarchies-and-diagrams"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/energy_levels.png" alt="Transitions with color-matched wavelength labels" width="180"></a>
+    </td>
+    <td align="center">
+      <strong>Feynman diagram</strong><br>
+      <a href="https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md#hierarchies-and-diagrams"><img src="https://raw.githubusercontent.com/shim9610/figgy-python/main/docs/images/charts/feynman.png" alt="An electron and a positron annihilate into a muon pair" width="180"></a>
+    </td>
+  </tr>
+</table>
 
 ## Scientific plots
 
@@ -79,7 +121,7 @@ separately. These measurements include RGBA readback and do not measure UI FPS.
 
 ## Install
 
-This distribution is **figgyplot 0.4.0**, using Figgy renderer 0.19.8. It includes
+This distribution is **figgyplot 0.4.1**, using Figgy renderer 0.19.8. It includes
 SVG and PDF export, Gantt timelines, energy levels, Feynman diagrams, and
 reusable styles. See the
 [renderer 0.19 API](https://github.com/shim9610/figgy-python/blob/main/docs/RENDERER_019.md),
@@ -116,10 +158,22 @@ ax.tick_params(direction="out", labelsize=10)
 ax.spines["top"].set_visible(False)
 ax.legend(loc="upper right")
 try:
-    fig.show()                  # Edit; close the window to continue.
-    fig.savefig("edited.png")  # Save the edited chart without the UI.
+    fig.show()  # Edit the chart and close the window to continue.
+    fig.savefig("edited.png")
+    fig.save_project("signal.figgy")
 finally:
     fig.close()
+```
+
+To edit the same series later, look it up by the ID used in the example.
+The figure keeps its data and panel layout in the project file.
+
+```python
+import figgyplot as fg
+
+with fg.load_project("signal.figgy", backend="native") as fig:
+    fig.artist("signal").set_color("C2")
+    fig.savefig("signal.pdf", dpi=300)
 ```
 
 The supported plotting API follows Matplotlib's object and unit conventions.
@@ -143,7 +197,7 @@ allows extra rendering time on software GPUs. The default is 60 seconds.
 Selection and editing run in the notebook's browser. Both hosts expose tick
 visibility/direction, numeric notation/significant digits, rich text editing,
 axis/color logarithms and histogram-bin values. Matching opposite axes share
-only the fields you edit; direct SSOT patches remain exact. Log views omit
+only the fields you edit. Log views omit
 nonpositive samples without changing the source arrays. See the
 [editor guide](https://github.com/shim9610/figgy-python/blob/main/docs/DESKTOP_EDITOR.md)
 for these controls and matrix Fit behavior.
