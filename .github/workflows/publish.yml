@@ -132,7 +132,8 @@ jobs:
           TEST_RUN_ID: ${{ inputs.testpypi-run-id }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN_ID" > tested-run.json
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN_ID/jobs?per_page=100" > tested-jobs.json
+          # Large wheel matrices can time out on GitHub at 100 jobs per page.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN_ID/jobs?per_page=20" > tested-jobs.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: figgyplot-release-files
