@@ -137,9 +137,14 @@ The kernel, browser JS, WASM linear memory and GPU are different memory domains.
 Initial NumPy snapshot, Jupyter comm transfer, WASM input and GPU staging involve
 copies. This is **not zero-copy**. The caller still owns its NumPy arrays. The
 wrapper's temporary binary snapshots are independent, so later NumPy mutations
-do not change the chart. After successful browser upload, default snapshots and
-widget buffer traits are cleared. JS input buffers become collectible; freed WASM
-input allocations do not shrink the WASM linear memory's reserved capacity.
+do not change the chart. The browser shows `Ready` when its first frame is
+complete. The kernel clears the default transfer snapshots and widget buffers
+when it receives the browser's acknowledgement. That message can arrive just
+after the status changes. To inspect `fig.info["transfer_snapshot_bytes"]`,
+call `await fig.sync()` first. With automatic preparation, `savefig_async()`
+waits for the view itself, so you can call it directly after display.
+JS input buffers then become collectible. Freeing WASM input allocations
+does not shrink the WASM linear memory's reserved capacity.
 Browser GPU resources remain until the widget view is disposed.
 Closing a widget releases its own buffers even if the notebook still references
 it. If you cancel before upload or create the Figure with

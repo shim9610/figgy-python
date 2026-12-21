@@ -453,19 +453,30 @@ the Python main thread. For an external main-thread loop, call
 
 ## Reusable style tokens
 
-Apply appearance without replacing the destination data, axis ranges or wording:
+Save a style from one chart and apply it to a second dataset. The destination
+keeps its own axis ranges and labels.
 
 ```python
+import figgyplot as fg
+
+fig, ax = fg.subplots()
+ax.plot([0, 1, 2], [2, 4, 3])
+other, dest = fg.subplots()
+dest.plot([0, 1, 2], [20, 15, 30])
 fig.apply_style("paper")
 style = fig.extract_style()
 style.save("my-style.json")
 other.apply_style(fg.StyleToken.load("my-style.json"), size_scale=1.25)
 ```
 
-Declare defaults once within a script; new Figures and later additions inherit
-them, while explicit constructor arguments take precedence:
+Declare defaults once for new figures. Each figure remembers its style when
+you add data later. Explicit plot arguments take precedence.
 
 ```python
+import figgyplot as fg
+
+time = [0, 2, 4, 6, 8, 10]
+latency = [80, 85, 126, 164, 157, 93]
 fg.use_style("dashboard.operations")
 fig, ax = fg.subplots()
 ax.plot(time, latency, style_key="service-a", label="Service A")
@@ -473,6 +484,7 @@ ax.plot([0, 10], [150, 150], style_key="warning", label="Supplied limit")
 
 with fg.style_context("publication.nature"):
     paper, paper_ax = fg.subplots(figsize=(89 / 25.4, 62 / 25.4), dpi=300)
+paper_ax.errorbar(time, latency, yerr=5)
 fg.use_style(None)
 ```
 

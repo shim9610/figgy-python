@@ -55,7 +55,16 @@ retain their mappings and use the chart's colormap rather than the solid palette
 
 ## Declare defaults within a codebase
 
+These examples use two short time series. Run the Python blocks in this section
+in order. The second figure reuses the same service color on a different scale.
+
 ```python
+import figgyplot as fg
+
+time = [0, 2, 4, 6, 8, 10]
+latency = [80, 85, 126, 164, 157, 93]
+throughput = [320, 310, 260, 230, 250, 280]
+
 fg.use_style("dashboard.operations")
 first, ax = fg.subplots()
 ax.plot(time, latency, style_key="api-service", label="API")
@@ -66,7 +75,7 @@ ax2.plot(time, throughput, style_key="api-service", label="API")
 
 with fg.style_context("publication.nature"):
     paper, paper_ax = fg.subplots(figsize=(89 / 25.4, 62 / 25.4), dpi=300)
-paper_ax.errorbar(x, y, yerr=error)  # inherits even outside the context
+paper_ax.errorbar(time, latency, yerr=5)  # retains the publication style
 
 fg.use_style(None)  # subsequent Figures return to ordinary defaults
 ```
@@ -111,16 +120,23 @@ use `apply_scales` or explicit text opt-in for those operations.
 Use keys consistently for categorical series; anonymous series use each
 Figure's local cycle. User-specified colors/shapes may intentionally reuse an
 encoding. A named semantic role (`focus`, `context`, `reference`, `warning`,
-`critical`, `positive`) applies its declared role instead. These are labels
-supplied by the caller, never inferred from numeric values:
+`critical`, `positive`) applies its declared role. Choose the role when adding a
+series, or pass a `role_map` keyed by existing series IDs.
+
+The previous example cleared the defaults on `first`. Restore them before
+adding flagged samples with `style_key`. The horizontal line gets its own ID
+so you can assign its role after creation.
 
 ```python
-ax.plot(time, latency, style_key="api-service")
-ax.plot([0, 10], [150, 150], style_key="warning", label="Supplied limit")
-ax.scatter(events, values, style_key="critical", label="Flagged events")
-# Explicit marker='o' would take precedence over the role's diamond marker.
-first.apply_style("dashboard.operations", role_map={"limit-series-id": "warning"})
+first.set_style("dashboard.operations")
+ax.plot([0, 10], [150, 150], id="limit", label="Supplied limit")
+first.apply_style("dashboard.operations", role_map={"limit": "warning"})
+ax.scatter([6, 8], [164, 157], style_key="critical", label="Flagged events")
+ax.set(title="API response time", xlabel="Elapsed time (min)", ylabel="Latency (ms)")
+ax.legend(loc="upper left")
 ```
+
+![A dashed warning line at 150 ms and two red diamonds mark the supplied events at 6 and 8 minutes](images/style-roles.png)
 
 Keys address Cartesian series or a single-series bounded chart. A bounded
 chart with multiple series/slices requires explicit `colors`; one key cannot
@@ -134,7 +150,18 @@ their colormap remains a separate explicit choice.
 
 ## Extract, save, and reuse
 
+Here the two figures have the same series ID and different measurements.
+Keep both figures open for the scale and text examples below.
+
 ```python
+import figgyplot as fg
+
+fig, ax = fg.subplots(style="paper")
+ax.plot([0, 1, 2], [2, 4, 3], id="signal")
+ax.set_xlabel("Time (s)")
+other, dest = fg.subplots()
+dest.plot([0, 1, 2], [3, 2, 4], id="signal")
+
 style = fig.extract_style()
 style.save("my-style.json")
 style = fg.StyleToken.load("my-style.json")
@@ -150,7 +177,8 @@ The token has `version=1`, `appearance`, `scales`, and `text` fields. The option
 payloads are `None` unless captured explicitly. Unknown appearance/schema fields
 and unsupported token versions are rejected. Numeric values must be finite.
 
-For pending edits made in a notebook browser, synchronize before extraction:
+In a notebook, display `fig.widget()` first. Run the next block only with
+that WebGPU view open to include pending edits in the extracted style.
 
 ```python
 style = await fig.extract_style_async()
@@ -217,12 +245,20 @@ not a cumulative multiplication of the previous appearance.
 
 Grid styles preserve current topology by default, while reusing applicable gap
 and row/column weights. Axis/title margins reuse the renderer's existing layout
-fields; automatic plot rectangles remain derived from those fields. To copy the
-captured grid topology explicitly, use matching panel counts:
+fields. The renderer derives automatic plot rectangles. To copy the grid
+topology, use matching panel counts. This example rearranges a horizontal pair
+into a vertical stack. The second call chooses which panel goes on top.
 
 ```python
-other.apply_style(style, layout=True)
-other.apply_style(style, layout=True, panel_map={0: "right", 1: "left"})
+import figgyplot as fg
+
+with fg.Figure(grid=[["top"], ["bottom"]]) as source:
+    layout_style = source.extract_style()
+pair = fg.Figure(grid=[["left", "right"]])
+pair.subplots["left"].plot([0, 1], [1, 2])
+pair.subplots["right"].plot([0, 1], [2, 1])
+pair.apply_style(layout_style, layout=True)
+pair.apply_style(layout_style, layout=True, panel_map={0: "right", 1: "left"})
 ```
 
 The token stores numeric panel slots, not source IDs. Figure size, DPI, source
