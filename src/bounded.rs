@@ -1,6 +1,10 @@
+#![allow(deprecated)]
 //! Bounded chart hosts delegate geometry, picking and drag policy to figgy-renderer.
 use super::*;
-use renderer::{DecorationLayout, boxplot::*, categorical::*, radar::*, radial::*};
+use model::legacy::RadarTarget;
+use renderer::{
+    DecorationLayout, RadarChart, RadialChart, RadialTarget, boxplot::*, categorical::*,
+};
 
 #[derive(Clone, PartialEq)]
 pub(super) enum DocumentChart {
@@ -10,15 +14,6 @@ pub(super) enum DocumentChart {
     Radar(RadarChart),
 }
 impl DocumentChart {
-    pub fn value(&self) -> Value {
-        match self {
-            Self::Radial(c) => serde_json::to_value(c),
-            Self::Categorical(c) => serde_json::to_value(c),
-            Self::BoxPlot(c) => serde_json::to_value(c),
-            Self::Radar(c) => serde_json::to_value(c),
-        }
-        .unwrap()
-    }
     pub fn family(&self) -> &'static str {
         match self {
             Self::Radial(_) => "radial",
@@ -54,16 +49,16 @@ impl DocumentChart {
     pub fn set_active_layer(&mut self, layer: renderer::LayerRef) {
         match self {
             Self::Radial(c) => {
-                c.set_active_layer(layer);
+                c.active_layer = layer;
             }
             Self::Categorical(c) => {
-                c.set_active_layer(layer);
+                c.active_layer = layer;
             }
             Self::BoxPlot(c) => {
-                c.set_active_layer(layer);
+                c.active_layer = layer;
             }
             Self::Radar(c) => {
-                c.set_active_layer(layer);
+                c.active_layer = layer;
             }
         }
     }
@@ -74,6 +69,20 @@ impl DocumentChart {
             Self::BoxPlot(c) => c.background,
             Self::Radar(c) => c.background,
         }
+    }
+    /// Override the background only on the copy used for this export.
+    pub(super) fn for_export(&self, clear: Option<Color>) -> std::borrow::Cow<'_, Self> {
+        let Some(color) = clear else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let mut chart = self.clone();
+        match &mut chart {
+            Self::Radial(c) => c.background = color,
+            Self::Categorical(c) => c.background = color,
+            Self::BoxPlot(c) => c.background = color,
+            Self::Radar(c) => c.background = color,
+        }
+        std::borrow::Cow::Owned(chart)
     }
     pub fn decorations(&self) -> &DecorationLayout {
         match self {
@@ -149,75 +158,29 @@ impl DocumentChart {
         }
     }
     pub fn select_at(&mut self, frame: &DocumentFrame, point: [f32; 2], toggle: bool) {
-        match (self, frame) {
-            (Self::Radial(c), DocumentFrame::Radial(f)) => {
-                let hit = f.hit_test(point).or_else(|| {
-                    f.hit_test_at_rest(point)
-                        .filter(|t| Some(*t) == c.interaction.hovered)
-                });
-                c.interaction.selected = if toggle && hit == c.interaction.selected {
-                    None
-                } else {
-                    hit
-                };
-            }
-            (Self::Categorical(c), DocumentFrame::Categorical(f)) => {
-                let hit = f.hit_test(point);
-                c.selected = if toggle && hit == c.selected {
-                    None
-                } else {
-                    hit
-                };
-            }
-            (Self::BoxPlot(c), DocumentFrame::BoxPlot(f)) => {
-                let hit = f.hit_test(point).map(|p| p.target);
-                c.selected = if toggle && hit == c.selected {
-                    None
-                } else {
-                    hit
-                };
-            }
-            (Self::Radar(c), DocumentFrame::Radar(f)) => {
-                let hit = f.hit_test(point).map(|p| p.target);
-                c.selected = if toggle && hit == c.selected {
-                    None
-                } else {
-                    hit
-                };
-            }
-            _ => unreachable!(),
+        if let (Self::Radial(c), DocumentFrame::Radial(f)) = (self, frame) {
+            let hit = f.hit_test(point).or_else(|| {
+                f.hit_test_at_rest(point)
+                    .filter(|t| Some(*t) == c.interaction.hovered)
+            });
+            c.interaction.selected = if toggle && hit == c.interaction.selected {
+                None
+            } else {
+                hit
+            };
         }
     }
     pub fn hover(&mut self, frame: &DocumentFrame, point: Option<[f32; 2]>, dt: f32) -> bool {
-        match (self, frame) {
-            (Self::Radial(c), DocumentFrame::Radial(f)) => {
-                let hit = point.and_then(|p| {
-                    f.hit_test(p).or_else(|| {
-                        f.hit_test_at_rest(p)
-                            .filter(|t| Some(*t) == c.interaction.hovered)
-                    })
-                });
-                c.interaction.animate_hover(hit, dt, 0.16)
-            }
-            (Self::Categorical(c), DocumentFrame::Categorical(f)) => {
-                let hit = point.and_then(|p| f.hit_test(p));
-                let changed = hit != c.hovered;
-                c.hovered = hit;
-                changed
-            }
-            (Self::BoxPlot(c), DocumentFrame::BoxPlot(f)) => {
-                let hit = point.and_then(|p| f.hit_test(p)).map(|p| p.target);
-                let changed = hit != c.hovered;
-                c.hovered = hit;
-                changed
-            }
-            (Self::Radar(c), DocumentFrame::Radar(f)) => {
-                let hit = point.and_then(|p| f.hit_test(p)).map(|p| p.target);
-                let changed = hit != c.hovered;
-                c.hovered = hit;
-                changed
-            }
-            _ => unreachable!(),
+        if let (Self::Radial(c), DocumentFrame::Radial(f)) = (self, frame) {
+            let hit = point.and_then(|p| {
+                f.hit_test(p).or_else(|| {
+                    f.hit_test_at_rest(p)
+                        .filter(|t| Some(*t) == c.interaction.hovered)
+                })
+            });
+            c.interaction.animate_hover(hit, dt, 0.16)
+        } else {
+            false
         }
     }
     pub fn step(&mut self, backwards: bool) {
@@ -260,23 +223,12 @@ impl DocumentChart {
                 next(items, &mut c.selected, backwards);
             }
             Self::Radial(c) => {
-                let mut items = c
-                    .slices
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| s.value > 0.)
-                    .map(|(i, _)| RadialTarget::main(i))
-                    .collect::<Vec<_>>();
-                if let Some(split) = &c.split {
-                    items.extend(
-                        split
-                            .children
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, s)| s.value > 0.)
-                            .map(|(i, _)| RadialTarget::detail(i)),
-                    );
-                }
+                let items = (0..c.group_count())
+                    .flat_map(|group| {
+                        (0..c.group_len(group)).map(move |index| RadialTarget { group, index })
+                    })
+                    .filter(|target| c.slice(*target).is_some_and(|node| node.value > 0.))
+                    .collect();
                 next(items, &mut c.interaction.selected, backwards);
             }
             Self::Categorical(c) => {
@@ -313,7 +265,7 @@ impl DocumentChart {
 
 pub(super) struct BoundedDocument {
     pub chart: DocumentChart,
-    renderer: Option<DocumentRenderer>,
+    pub(super) renderer: Option<DocumentRenderer>,
 }
 impl BoundedDocument {
     pub fn gpu_bytes(&self) -> u64 {
@@ -323,175 +275,126 @@ impl BoundedDocument {
     }
 }
 pub(super) enum DocumentRenderer {
-    Radial(RadialRenderer),
-    Categorical(CategoricalRenderer),
-    BoxPlot(BoxPlotRenderer),
-    Radar(RadarRenderer),
+    Radial {
+        renderer: Renderer,
+        id: renderer::RadialChartId,
+    },
 }
 pub(super) enum DocumentFrame {
-    Radial(Arc<RadialFrame>),
-    Categorical(Arc<CategoricalFrame>),
-    BoxPlot(Arc<BoxPlotFrame>),
-    Radar(Arc<RadarFrame>),
+    Radial(Arc<crate::radial_compat::Frame>),
 }
 impl DocumentRenderer {
     pub fn new(gpu: RendererDevice, chart: &DocumentChart) -> PyResult<Self> {
-        Ok(match chart {
-            DocumentChart::Radial(_) => Self::Radial(
-                RadialRenderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm).map_err(runtime)?,
-            ),
-            DocumentChart::Categorical(_) => Self::Categorical(
-                CategoricalRenderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm).map_err(runtime)?,
-            ),
-            DocumentChart::BoxPlot(_) => Self::BoxPlot(
-                BoxPlotRenderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm).map_err(runtime)?,
-            ),
-            DocumentChart::Radar(_) => Self::Radar(
-                RadarRenderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm).map_err(runtime)?,
-            ),
-        })
+        let DocumentChart::Radial(chart) = chart else {
+            return Err(invalid(
+                "legacy charts must migrate to column-backed series",
+            ));
+        };
+        let mut renderer =
+            Renderer::try_new(gpu, wgpu::TextureFormat::Rgba8Unorm, 64 * 1024).map_err(runtime)?;
+        let id = renderer
+            .register_radial_chart(chart.clone())
+            .map_err(runtime)?;
+        Ok(Self::Radial { renderer, id })
     }
+
+    pub fn radial(&mut self, chart: &DocumentChart) -> PyResult<renderer::RadialChartMut<'_>> {
+        let (Self::Radial { renderer, id }, DocumentChart::Radial(chart)) = (self, chart) else {
+            return Err(invalid("legacy chart requires migration"));
+        };
+        let mut target = renderer.radial_chart(*id).map_err(runtime)?;
+        if target.chart().map_err(runtime)? != chart {
+            target.set_chart(chart.clone()).map_err(runtime)?;
+        }
+        Ok(target)
+    }
+
     pub fn prepare(
         &mut self,
         chart: &DocumentChart,
         size: (u32, u32),
         scale: f32,
     ) -> PyResult<DocumentFrame> {
-        let background = if chart.annotations().visible
-            && chart
-                .annotations()
-                .items
-                .iter()
-                .any(|a| a.visible && matches!(a.kind, renderer::AnnotationKind::Span { .. }))
-        {
-            renderer::annotation::FrameBackground::HostClear
-        } else {
-            renderer::annotation::FrameBackground::Opaque
-        };
-        match (self, chart) {
-            (Self::Radial(r), DocumentChart::Radial(c)) => {
-                r.set_background(background);
-                Ok(DocumentFrame::Radial(
-                    r.prepare(c, size, scale).map_err(runtime)?,
-                ))
-            }
-            (Self::Categorical(r), DocumentChart::Categorical(c)) => {
-                r.set_background(background);
-                Ok(DocumentFrame::Categorical(
-                    r.prepare(c, size, scale).map_err(runtime)?,
-                ))
-            }
-            (Self::BoxPlot(r), DocumentChart::BoxPlot(c)) => {
-                r.set_background(background);
-                Ok(DocumentFrame::BoxPlot(
-                    r.prepare(c, size, scale).map_err(runtime)?,
-                ))
-            }
-            (Self::Radar(r), DocumentChart::Radar(c)) => {
-                r.set_background(background);
-                Ok(DocumentFrame::Radar(
-                    r.prepare(c, size, scale).map_err(runtime)?,
-                ))
-            }
-            _ => Err(invalid("cannot change chart family")),
-        }
+        let mut target = self.radial(chart)?;
+        let inner = target.prepare(size, scale).map_err(runtime)?;
+        let resolved = target.chart().map_err(runtime)?.clone();
+        Ok(DocumentFrame::Radial(Arc::new(
+            crate::radial_compat::Frame::new(inner, resolved),
+        )))
     }
+
     pub fn prepare_annotations(
         &mut self,
         chart: &DocumentChart,
         size: (u32, u32),
         scale: f32,
-    ) -> PyResult<Arc<renderer::annotation::BoundedAnnotationFrame>> {
-        match (self, chart) {
-            (Self::Radial(r), DocumentChart::Radial(c)) => {
-                r.prepare_annotations(c, size, scale).map_err(runtime)
-            }
-            (Self::Categorical(r), DocumentChart::Categorical(c)) => {
-                r.prepare_annotations(c, size, scale).map_err(runtime)
-            }
-            (Self::BoxPlot(r), DocumentChart::BoxPlot(c)) => {
-                r.prepare_annotations(c, size, scale).map_err(runtime)
-            }
-            (Self::Radar(r), DocumentChart::Radar(c)) => {
-                r.prepare_annotations(c, size, scale).map_err(runtime)
-            }
-            _ => Err(invalid("cannot change chart family")),
-        }
+    ) -> PyResult<Arc<renderer::BoundedAnnotationFrame>> {
+        self.radial(chart)?
+            .prepare_annotations(size, scale)
+            .map_err(runtime)
     }
+
     pub fn export(
         &mut self,
         chart: &DocumentChart,
         size: (u32, u32),
         scale: f32,
     ) -> PyResult<renderer::RasterImage> {
-        match (self, chart) {
-            (Self::Radial(r), DocumentChart::Radial(c)) => {
-                r.export_rgba(c, size, scale).map_err(runtime)
-            }
-            (Self::Categorical(r), DocumentChart::Categorical(c)) => {
-                r.export_rgba(c, size, scale).map_err(runtime)
-            }
-            (Self::BoxPlot(r), DocumentChart::BoxPlot(c)) => {
-                r.export_rgba(c, size, scale).map_err(runtime)
-            }
-            (Self::Radar(r), DocumentChart::Radar(c)) => {
-                r.export_rgba(c, size, scale).map_err(runtime)
-            }
-            _ => Err(invalid("cannot change chart family")),
-        }
+        self.radial(chart)?
+            .export_rgba_blocking(size, renderer::ExportOptions::document(scale))
+            .map_err(runtime)
     }
+
     pub fn gpu_bytes(&self) -> u64 {
-        match self {
-            Self::Radial(r) => r.gpu_memory_usage().total_bytes(),
-            Self::Categorical(r) => r.gpu_memory_usage().total_bytes(),
-            Self::BoxPlot(r) => r.gpu_memory_usage().total_bytes(),
-            Self::Radar(r) => r.gpu_memory_usage().total_bytes(),
-        }
+        let Self::Radial { renderer, .. } = self;
+        renderer.gpu_memory_usage().total_bytes()
     }
-    pub fn end_frame(&self) {
-        match self {
-            Self::Radial(r) => r.end_frame(),
-            Self::Categorical(r) => r.end_frame(),
-            Self::BoxPlot(r) => r.end_frame(),
-            Self::Radar(r) => r.end_frame(),
-        }
+
+    pub fn end_frame(&mut self) {
+        let Self::Radial { renderer, .. } = self;
+        renderer.end_gpu_frame();
     }
 }
 impl DocumentFrame {
-    pub fn annotation_space(&self) -> renderer::annotation::PixelSpace {
-        match self {
-            Self::Radial(f) => f.annotation_space(),
-            Self::Categorical(f) => f.annotation_space(),
-            Self::BoxPlot(f) => f.annotation_space(),
-            Self::Radar(f) => f.annotation_space(),
-        }
+    pub fn annotation_space(&self) -> model::annotation::PixelSpace {
+        let Self::Radial(f) = self;
+        f.annotation_space()
     }
-
-    pub fn decorations(&self) -> &renderer::decoration::DecorationMap {
-        match self {
-            Self::Radial(f) => f.decorations(),
-            Self::Categorical(f) => f.decorations(),
-            Self::BoxPlot(f) => f.decorations(),
-            Self::Radar(f) => f.decorations(),
-        }
+    pub fn decorations(&self) -> &crate::radial_compat::Decorations {
+        let Self::Radial(f) = self;
+        f.decorations()
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        match self {
-            Self::Radial(f) => f.draw(pass),
-            Self::Categorical(f) => f.draw(pass),
-            Self::BoxPlot(f) => f.draw(pass),
-            Self::Radar(f) => f.draw(pass),
-        }
+        let Self::Radial(f) = self;
+        f.draw(pass);
     }
     pub fn has_data(&self, p: [f32; 2]) -> bool {
+        let Self::Radial(f) = self;
+        f.hit_test(p).is_some() || f.hit_test_at_rest(p).is_some()
+    }
+}
+// A hit ID is meaningful only in the map that produced it. Keep bounds,
+// resize handles and drag operations on the same renderer-owned geometry.
+pub(super) enum DocumentTarget {
+    Annotation(Arc<renderer::BoundedAnnotationFrame>, HitId),
+    Decoration(DocumentFrame, HitId),
+}
+
+impl DocumentTarget {
+    pub(super) fn selection_box(&self) -> Option<renderer::SelectionBox> {
         match self {
-            Self::Radial(f) => f.hit_test(p).is_some() || f.hit_test_at_rest(p).is_some(),
-            Self::Categorical(f) => f.hit_test(p).is_some(),
-            Self::BoxPlot(f) => f.hit_test(p).is_some(),
-            Self::Radar(f) => f.hit_test(p).is_some(),
+            Self::Annotation(frame, id) => frame.annotations().selection_box(*id),
+            Self::Decoration(frame, id) => frame.decorations().selection_box(*id),
+        }
+    }
+    pub(super) fn resize_handle(&self, point: [f32; 2]) -> Option<ResizeHandle> {
+        match self {
+            Self::Annotation(frame, id) => frame.annotations().hit_resize_handle(*id, point),
+            Self::Decoration(frame, id) => frame.decorations().hit_resize_handle(*id, point),
         }
     }
 }
+
 impl FigureAccess<'_> {
     pub(super) fn set_radial(&mut self, json: &str) -> PyResult<()> {
         self.set_document(DocumentChart::Radial(parse(json)?))
@@ -504,16 +407,18 @@ impl FigureAccess<'_> {
             _ => return Err(invalid("unknown chart family")),
         })
     }
-    pub(super) fn set_document(&mut self, chart: DocumentChart) -> PyResult<()> {
+    pub(super) fn set_document(&mut self, mut chart: DocumentChart) -> PyResult<()> {
+        if let DocumentChart::Radial(c) = &mut chart {
+            c.regenerate_labels();
+        }
         if self
             .data
             .document
             .as_ref()
             .is_some_and(|d| d.chart.family() == chart.family())
         {
-            let mut state = serde_json::to_value(self.snapshot()).map_err(runtime)?;
-            state[chart.family()] = chart.value();
-            return self.apply_settings(&state.to_string());
+            let state = self.snapshot_with_document(Some(chart));
+            return self.apply_settings_model(state);
         }
         if !matches!(
             self.data.chart.config().draw_style,
@@ -527,7 +432,7 @@ impl FigureAccess<'_> {
             || !self.data.columns.is_empty()
             || !self.data.chart.config().subplots.is_empty()
             || !self.data.chart.config().overlays.is_empty()
-            || self.data.chart.config().polar.is_some()
+            || self.data.chart.config().polar().is_some()
         {
             return Err(invalid("create a separate Figure for bounded charts"));
         }
@@ -547,7 +452,7 @@ impl FigureAccess<'_> {
         self.data.history = Default::default();
         Ok(())
     }
-    fn document_renderer(&mut self) -> PyResult<&mut BoundedDocument> {
+    pub(super) fn document_renderer(&mut self) -> PyResult<&mut BoundedDocument> {
         let doc = self
             .data
             .document
@@ -558,7 +463,8 @@ impl FigureAccess<'_> {
                 RendererDevice::new(
                     self.renderer.device().clone(),
                     self.renderer.queue().clone(),
-                ),
+                )
+                .map_err(runtime)?,
                 &doc.chart,
             )?);
         }
@@ -574,7 +480,7 @@ impl FigureAccess<'_> {
     }
     pub(super) fn document_annotations(
         &mut self,
-    ) -> PyResult<Arc<renderer::annotation::BoundedAnnotationFrame>> {
+    ) -> PyResult<Arc<renderer::BoundedAnnotationFrame>> {
         let r = self.data.chart.config().chart_area.0;
         let d = self.document_renderer()?;
         d.renderer
@@ -582,7 +488,11 @@ impl FigureAccess<'_> {
             .unwrap()
             .prepare_annotations(&d.chart, (r.width, r.height), 1.)
     }
-    pub(super) fn render_document(&mut self, scale: f32) -> PyResult<renderer::RasterImage> {
+    pub(super) fn render_document(
+        &mut self,
+        scale: f32,
+        clear: Option<Color>,
+    ) -> PyResult<renderer::RasterImage> {
         if !scale.is_finite() || !(0.5..=4.).contains(&scale) {
             return Err(invalid("bounded chart export scale must be 0.5..4"));
         }
@@ -591,7 +501,7 @@ impl FigureAccess<'_> {
         d.renderer
             .as_mut()
             .unwrap()
-            .export(&d.chart, (r.width, r.height), scale)
+            .export(&d.chart.for_export(clear), (r.width, r.height), scale)
     }
     pub(super) fn pick_document(&mut self, x: f32, y: f32) -> PyResult<String> {
         let frame = self.document_frame()?;
@@ -609,6 +519,22 @@ impl FigureAccess<'_> {
         };
         serde_json::to_string(&value).map_err(runtime)
     }
+    pub(super) fn document_target(&mut self, target: &str) -> PyResult<Option<DocumentTarget>> {
+        if let Some(index) = target
+            .strip_prefix("annotation_")
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            let frame = self.document_annotations()?;
+            let hit = frame.annotations().find(index);
+            return Ok(hit.map(|id| DocumentTarget::Annotation(frame, id)));
+        }
+        let frame = self.document_frame()?;
+        let hit = frame
+            .decorations()
+            .entries()
+            .find(|(_, e)| e.id.element_id() == target);
+        Ok(hit.map(|(id, _)| DocumentTarget::Decoration(frame, id)))
+    }
     pub(super) fn document_drag(
         &mut self,
         target: &str,
@@ -616,56 +542,47 @@ impl FigureAccess<'_> {
         dy: f32,
         handle: Option<&str>,
     ) -> PyResult<bool> {
-        if let Some(index) = target
-            .strip_prefix("annotation_")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            let frame = self.document_annotations()?;
-            let map = frame.annotations();
-            let id = map
-                .find(index)
-                .ok_or_else(|| invalid("annotation is not visible"))?;
-            let mut chart = self.data.document.as_ref().unwrap().chart.clone();
-            let result = if let Some(handle) = handle {
-                let handle = ALL_HANDLES
+        let target = self
+            .document_target(target)?
+            .ok_or_else(|| invalid("unknown or hidden decoration"))?;
+        let handle = handle
+            .map(|name| {
+                ALL_HANDLES
                     .into_iter()
-                    .find(|h| format!("{h:?}") == handle)
-                    .ok_or_else(|| invalid("unknown resize handle"))?;
-                map.resize_by(chart.annotations_mut(), id, handle, dx, dy)
-            } else {
-                map.drag_by(chart.annotations_mut(), id, dx, dy)
-            };
-            if result == Some(renderer::layout::NudgeResult::Moved) {
-                self.set_document(chart)?;
-                return Ok(true);
-            }
-            return Ok(false);
-        }
-        let frame = self.document_frame()?;
-        let map = frame.decorations();
-        let (id, _) = map
-            .entries()
-            .find(|(_, e)| e.id.element_id() == target)
-            .ok_or_else(|| invalid("unknown decoration"))?;
+                    .find(|h| format!("{h:?}") == name)
+                    .ok_or_else(|| invalid("unknown resize handle"))
+            })
+            .transpose()?;
         let mut chart = self.data.document.as_ref().unwrap().chart.clone();
-        let result = if let Some(handle) = handle {
-            let h = ALL_HANDLES
-                .into_iter()
-                .find(|h| format!("{h:?}") == handle)
-                .ok_or_else(|| invalid("unknown resize handle"))?;
-            map.resize_by(chart.decorations_mut(), id, h, dx, dy)
-        } else {
-            map.drag_by(chart.decorations_mut(), id, dx, dy)
+        let result = match &target {
+            DocumentTarget::Annotation(frame, id) => match handle {
+                Some(h) => frame
+                    .annotations()
+                    .resize_by(chart.annotations_mut(), *id, h, dx, dy),
+                None => frame
+                    .annotations()
+                    .drag_by(chart.annotations_mut(), *id, dx, dy),
+            },
+            DocumentTarget::Decoration(frame, id) => match handle {
+                Some(h) => frame
+                    .decorations()
+                    .resize_by(chart.decorations_mut(), *id, h, dx, dy),
+                None => frame
+                    .decorations()
+                    .drag_by(chart.decorations_mut(), *id, dx, dy),
+            },
         };
         if result != Some(renderer::layout::NudgeResult::Moved) {
             return Ok(false);
         }
-        let rect = self.data.chart.config().chart_area.0;
-        self.document_renderer()?
-            .renderer
-            .as_mut()
-            .unwrap()
-            .prepare(&chart, (rect.width, rect.height), 1.)?;
+        if matches!(target, DocumentTarget::Decoration(..)) {
+            let rect = self.data.chart.config().chart_area.0;
+            self.document_renderer()?
+                .renderer
+                .as_mut()
+                .unwrap()
+                .prepare(&chart, (rect.width, rect.height), 1.)?;
+        }
         self.set_document(chart)?;
         Ok(true)
     }

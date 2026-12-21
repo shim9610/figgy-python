@@ -6,10 +6,9 @@ import json
 from pathlib import Path
 import subprocess
 import tarfile
-import tomllib
 from urllib.request import urlopen
 
-from check_assets import NATIVE_PACKAGES, host_patch_record, native_registry_packages
+from check_assets import NATIVE_PACKAGES, host_patch_record, native_registry_packages, read_toml
 
 
 def verify_archive(data, name, package, upstream, revision):
@@ -36,7 +35,7 @@ def verify_archive(data, name, package, upstream, revision):
         if (vcs.get("git", {}).get("sha1") != revision
                 or vcs.get("git", {}).get("dirty", False)
                 or vcs.get("path_in_vcs") != path):
-            raise ValueError("Published archive and WASM must use the same clean upstream revision: " + name)
+            raise ValueError("Published archive does not identify the pinned clean package revision: " + name)
         source = upstream / path
         if read("Cargo.toml.orig") != (source / "Cargo.toml").read_bytes():
             raise ValueError("Published manifest differs from WASM source: " + name)
@@ -50,20 +49,33 @@ def verify_archive(data, name, package, upstream, revision):
     return dict(package, upstream_revision=revision, path_in_vcs=path)
 
 
-def verify_registry_sources(root, upstream, revision):
+def verify_registry_sources(root, upstream, revision, *, model_revision=None):
     actual = subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
     if actual != revision:
         raise ValueError("WASM checkout is not at the requested upstream revision")
     # Include staged edits; never attest a patched tree merely because HEAD matches.
     subprocess.run(["git", "-C", str(upstream), "diff", "--quiet", "HEAD", "--"], check=True)
+    model_revision = model_revision or revision
+    if model_revision != revision:
+        # A later renderer release can reuse a previously published model.
+        # Require the exact same model tree at both upstream commits.
+        git = ["git", "-C", str(upstream)]
+        subprocess.run([*git, "merge-base", "--is-ancestor", model_revision, revision], check=True)
+        subprocess.run([*git, "diff", "--quiet", model_revision, revision, "--",
+                        NATIVE_PACKAGES["figgy-model"]], check=True)
     patch = host_patch_record(root)
     records = {}
     for name, package in native_registry_packages(root).items():
+        if package['source'].startswith('git+'):
+            if not package['source'].endswith('#'+revision):raise ValueError('Native Git source and WASM commit differ')
+            records[name]=dict(package,upstream_revision=revision,path_in_vcs=NATIVE_PACKAGES[name])
+            continue
         url = "https://static.crates.io/crates/{0}/{0}-{1}.crate".format(name, package["version"])
         with urlopen(url, timeout=60) as response:
             data = response.read()
-        records[name] = verify_archive(data, name, package, upstream, revision)
-    web = tomllib.loads((upstream / "crates/web/Cargo.toml").read_text())
+        published = model_revision if name == "figgy-model" else revision
+        records[name] = verify_archive(data, name, package, upstream, published)
+    web = read_toml(upstream / "crates/web/Cargo.toml")
     return {
         "upstream_repository": "https://github.com/shim9610/figgy",
         "upstream_revision": revision,
@@ -80,6 +92,8 @@ if __name__ == "__main__":
     parser.add_argument("upstream", type=Path)
     parser.add_argument("revision")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--model-revision")
     args = parser.parse_args()
-    metadata = verify_registry_sources(args.root, args.upstream, args.revision)
+    metadata = verify_registry_sources(args.root, args.upstream, args.revision,
+                                       model_revision=args.model_revision)
     args.output.write_text(json.dumps(metadata, indent=2) + "\n")

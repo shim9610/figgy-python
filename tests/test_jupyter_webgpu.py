@@ -1,9 +1,10 @@
-from object_navigation import ObjectNavigator
 """Real JupyterLab/comm/WASM/WebGPU integration. Opt in with FIGGY_TEST_JUPYTER=1."""
 import json,os,shutil,socket,subprocess,sys,time,urllib.request,uuid,io
-from pathlib import Path
 import numpy as np
 import pytest
+from export_assertions import assert_page_size
+from jupyter_harness import chromium_webgpu_args
+from object_navigation import ObjectNavigator
 
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER')!='1',reason='set FIGGY_TEST_JUPYTER=1 for real JupyterLab/WebGPU integration')
 @pytest.mark.parametrize('auto_prepare', [True, False])
@@ -38,14 +39,20 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
         deadline=time.monotonic()+40
         while True:
             try:urllib.request.urlopen(base+'/api/status',timeout=1).close();break
-            except Exception:
-                if time.monotonic()>deadline:raise RuntimeError((tmp_path/'server.log').read_text())
+            except Exception as exc:
+                if time.monotonic() > deadline:
+                    raise RuntimeError((tmp_path/'server.log').read_text()) from exc
                 time.sleep(.1)
         with sync_playwright() as p:
             browser_env=dict(os.environ)
             if os.environ.get('FIGGY_BROWSER_VK_DRIVER'):
                 browser_env['VK_DRIVER_FILES']=os.environ['FIGGY_BROWSER_VK_DRIVER']
-            browser=p.chromium.launch(headless=os.environ.get('FIGGY_TEST_HEADFUL')!='1',env=browser_env,executable_path=os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-webgpu','--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface'])
+            headless = os.environ.get('FIGGY_TEST_HEADFUL') != '1'
+            browser = p.chromium.launch(
+                headless=headless, env=browser_env,
+                executable_path=os.environ.get('BROWSER_EXECUTABLE_PATH') or shutil.which('chromium'),
+                args=chromium_webgpu_args(headless=headless),
+            )
             context=browser.new_context(viewport={'width':1500,'height':1000},permissions=['clipboard-read','clipboard-write'],accept_downloads=True)
             context.route('https://**/*',lambda route:route.abort())
             page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -56,9 +63,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             page.evaluate('''async()=>{const app=window.jupyterapp;await app.restored;const panel=app.shell.currentWidget;await panel.context.ready;await panel.sessionContext.ready;await app.commands.execute('notebook:run-all-cells');}''')
             try:
                 page.wait_for_function("document.querySelector('.figgy-editor [data-status]')?.textContent.includes(" + ("'Ready'" if auto_prepare else "'Not prepared'") + ")",timeout=30000)
-            except Exception:
+            except Exception as exc:
                 page.screenshot(path=str(tmp_path/'failed.png'))
-                raise AssertionError(str(page.locator('.jp-OutputArea').all_text_contents()) + str(errors))
+                raise AssertionError(str(page.locator('.jp-OutputArea').all_text_contents()) + str(errors)) from exc
             with urllib.request.urlopen(base+'/api/sessions') as response:session=next(s for s in json.load(response) if s['path']=='check.ipynb')
             client=BlockingKernelClient(connection_file=str(runtime/f"kernel-{session['kernel']['id']}.json"));client.load_connection_file();client.start_channels()
             def execute(code):
@@ -78,6 +85,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                 execute("ax.set_title('Deferred title')")
             report=json.loads(execute("import json; print(json.dumps(await fig.prepare_async()))"))
             assert report['ready'] and report['backend']=='webgpu' and report['stages']
+            assert report['prewarm_scope'] == 'chart'
+            assert [stage['stage'] for stage in report['stages']] == ['first-frame']
+            assert report['prewarm_complete'] and report['prewarm_warning'] is None
             assert report['persistent_cache_supported'] is False and report['elapsed_ms'] > 0
             page.wait_for_function("document.querySelector('.figgy-editor [data-status]')?.textContent.includes('Ready')")
             assert page.evaluate('window.figgyAdapterRequests') >= 1
@@ -115,7 +125,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             page.mouse.move(rect['x']+rect['width']/2+20,rect['y']+18,steps=4);page.mouse.up()
             page.wait_for_function(root+'.snapshot().config.chart_title.offset_x > 0')
             execute("await fig.sync(); assert fig.get_settings()['config']['chart_title']['offset_x'] > 0")
-            ObjectNavigator(page).choose('signal');page.locator('[data-fields] input[type=color]').fill('#ff0000');page.locator('[data-fields] input[type=color]').dispatch_event('change')
+            ObjectNavigator(page).choose('signal')
+            line_color=page.locator('[data-catalog-field="Line/line_color"]')
+            line_color.fill('#ff0000');line_color.dispatch_event('change')
             execute("await fig.sync(); assert fig.get_settings()['series'][0]['render_type']['Line']['line']['line_color']['r'] == 1")
             # Inspect the actual composited canvas, not only export output.
             page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
@@ -129,7 +141,7 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                 import random
                 rng=random.Random(9610)
                 rejected=accepted=0
-                page.locator('.figgy-properties details').first.evaluate('(el)=>el.open=true')
+                page.locator('[data-advanced]').evaluate('(el)=>el.open=true')
                 before_stats=page.evaluate(root+'.stats')
                 for index in range(300):
                     original=page.evaluate(root+'.snapshot()')
@@ -149,6 +161,7 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
                     page.locator('[data-settings]').fill(json.dumps(original));page.locator('[data-apply]').click()
                     page.evaluate('''async()=>{const f=document.querySelector('.figgy-editor').figgy;await Promise.race([f.flush(),new Promise((_,reject)=>setTimeout(()=>reject(Error('fuzz restore timed out')),5000))]);}''')
                     assert page.locator('.figgy-error').inner_text()=='',(index,detail,'error survived a successful restore')
+                    assert page.evaluate(root+'.snapshot()')==original,(index,detail,'restore changed the document')
                     assert not errors,(index,detail,errors)
                 after_stats=page.evaluate(root+'.stats')
                 assert rejected>200 and accepted>0
@@ -167,7 +180,9 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             execute('exec('+repr(copied)+')')
             assert page.evaluate(root+'.stats.png_exports')==0
             assert page.evaluate(root+'.stats.column_uploads')==2
-            with page.expect_download() as download:page.locator('[data-save]').click()
+            with page.expect_download() as download:
+                page.get_by_role('button', name='Save PNG', exact=True).click()
+            assert download.value.suggested_filename == 'figure.png'
             download.value.save_as(tmp_path/'download.png');assert Image.open(tmp_path/'download.png').size==(960,600)
             path=tmp_path/'kernel-export.png';execute(f"await fig.savefig_async({str(path)!r})")
             assert Image.open(path).size==(960,600)
@@ -178,6 +193,27 @@ display(widget)'''.replace('widget = fig.widget()', f'widget = fig.widget(auto_p
             (tmp_path/'browser-stats.json').write_text(json.dumps(final,indent=2))
             page.screenshot(path=str(tmp_path/'webgpu.png'));assert not errors
             assert page.locator('.figgy-error').inner_text()==''
+            if auto_prepare and os.environ.get('FIGGY_FUZZ_BROWSER') != '1':
+                formats = page.get_by_role('combobox', name='Export format', exact=True)
+                scale = page.get_by_role('combobox', name='Export resolution scale', exact=True)
+                scale.select_option('2')
+                for extension, signature in [('svg', b'<svg'), ('pdf', b'%PDF-')]:
+                    formats.select_option(extension)
+                    label = f'Save {extension.upper()}'
+                    save_button = page.get_by_role('button', name=label, exact=True)
+                    assert save_button.get_attribute('title') == label
+                    with page.expect_download() as download:
+                        save_button.click()
+                    assert download.value.suggested_filename == f'figure.{extension}'
+                    data = download.value.path().read_bytes()
+                    assert signature in data[:1024]
+                    assert_page_size(data, extension, inches=(8, 5))
+                formats.select_option('png')
+                assert page.get_by_role('button', name='Save PNG', exact=True).get_attribute('title') == 'Save PNG'
+                full = json.loads(execute("print(json.dumps(await fig.prepare_async(full=True)))"))
+                assert full['ready'] and full['prewarm_scope'] == 'all'
+                assert len(full['stages']) > 1 and full['stages'][-1]['stage'] == 'first-frame'
+                assert full['prewarm_complete'] == (full['prewarm_warning'] is None)
             if not auto_prepare:
                 count=page.evaluate('window.figgyAdapterRequests')
                 # Display messages from a direct kernel client have no notebook

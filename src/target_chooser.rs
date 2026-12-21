@@ -91,14 +91,11 @@ impl Choice {
     pub fn apply(&self, c: &mut FigureAccess<'_>) -> PyResult<()> {
         let mut cfg = c.data.chart.config().clone();
         cfg.set_active_layer(self.layer);
-        cfg.picked_points = None;
+
         cfg.picked_data = self
             .pick
             .clone()
-            .map(|p| renderer::config::DataSelectionsConfig {
-                refs: vec![p],
-                ..Default::default()
-            });
+            .map(|p| renderer::config::DataSelectionsConfig::new().with_refs(vec![p]));
         if cfg != *c.data.chart.config() {
             c.commit_config(cfg)?;
         }
@@ -114,7 +111,7 @@ pub(super) struct Chooser {
     pub rect: egui::Rect,
 }
 pub(super) enum Action {
-    Choose(Choice),
+    Choose(usize),
     Cancel,
 }
 impl Chooser {
@@ -139,14 +136,16 @@ impl Chooser {
         controls: &mut HashMap<String, egui::Rect>,
     ) -> Option<Action> {
         let mut action = None;
+        let query = self.filter.to_lowercase();
         let indices: Vec<_> = self
             .choices
             .iter()
             .enumerate()
             .filter(|(_, v)| {
-                format!("{} {}", v.label, v.detail)
-                    .to_lowercase()
-                    .contains(&self.filter.to_lowercase())
+                query.is_empty()
+                    || format!("{} {}", v.label, v.detail)
+                        .to_lowercase()
+                        .contains(&query)
             })
             .map(|(i, _)| i)
             .collect();
@@ -173,16 +172,11 @@ impl Chooser {
             if let Some(next) = next.and_then(|n| indices.get(n)) {
                 self.active = *next;
             }
-            if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                action = self
-                    .choices
-                    .get(self.active)
-                    .filter(|_| !indices.is_empty())
-                    .cloned()
-                    .map(Action::Choose);
+            if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) && !indices.is_empty() {
+                action = Some(Action::Choose(self.active));
             }
         });
-        let width = stage.width().min(340.).max(180.);
+        let width = stage.width().clamp(180., 340.);
         let height = (100. + indices.len().min(8) as f32 * 52.).min(stage.height());
         let pos = egui::pos2(
             (self.point.0 / dpr + 12.)
@@ -246,7 +240,7 @@ impl Chooser {
                                         self.active = index;
                                     }
                                     if response.clicked() {
-                                        action = Some(Action::Choose(choice.clone()));
+                                        action = Some(Action::Choose(index));
                                     }
                                 }
                                 if indices.is_empty() {

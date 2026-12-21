@@ -27,7 +27,7 @@ def test_readable_setters_replay_rich_layout_and_styles(variable, dpi):
         source.apply_settings(state)
         state = source.get_settings()
         target.axes[0].set_title("Unrelated", fontsize=40, color="orange")
-        code = source.to_code(variable)
+        code = source.to_code(variable, mode='exact')
         ast.parse(code)
         assert ".set_title(" in code and "fontsize=18.0" in code
         assert ".set_xlabel('Time (s)'" in code and ".set_ylabel('Amplitude'" in code
@@ -46,9 +46,27 @@ def test_invalid_export_variable_and_configure_are_atomic():
         before = figure.get_settings()
         for variable in ("fig.axes[0]", "class", 1):
             with pytest.raises(ValueError, match="identifier"):
-                figure.to_code(variable)
+                figure.to_code(variable, mode='exact')
         with pytest.raises(ValueError, match="unknown series"):
             figure.configure(config={"chart_title": {"visible": False}}, series={"missing": {}})
         with pytest.raises(ValueError, match="source columns"):
             figure.configure(series={"signal": {"x_column": "other"}})
         assert figure.get_settings() == before
+
+
+@pytest.mark.parametrize("backend", ["webgpu", "native"])
+@pytest.mark.parametrize("mode", ["api", "exact"])
+@pytest.mark.parametrize("compact", [True, False])
+def test_replay_keeps_identity_policy_and_commits_once(backend, mode, compact):
+    with figgy.Figure(backend=backend) as source, figgy.Figure(backend=backend) as target:
+        source.axes[0].plot([1, 2, 3], [1, 2, 3], id="curve")
+        target.axes[0].plot([1, 2, 3], [2, 1, 2], id="curve")
+        source.axes[0].set_title("Edited").set_color("purple")
+        source.set_draw_style("sketch")
+        state = source.get_settings()
+        before, revision = target.id, target.revision
+        exec(source.to_code(mode=mode, compact=compact), {"fig": target})
+        assert target.revision == revision + 1
+        assert target.id == (before if mode == "api" else source.id)
+        assert target.get_settings()["config"] == state["config"]
+        assert source.get_settings() == state

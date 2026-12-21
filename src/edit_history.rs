@@ -96,6 +96,9 @@ impl FigureAccess<'_> {
         self.data.history.begin(state, self.data.revision, label);
     }
     pub(crate) fn end_edit(&mut self) {
+        if self.data.history.gesture.is_none() {
+            return;
+        }
         let state = serde_json::to_value(self.snapshot()).unwrap();
         self.data.history.finish(state, self.data.revision);
     }
@@ -117,23 +120,21 @@ fn object_id(state: &Value, path: &str) -> String {
     let figure = state["identity"]["figure"].as_str().unwrap_or("figure");
     let mut result = format!("figure/{figure}");
     for (index, part) in parts.iter().enumerate() {
-        if *part == "series" {
-            if let Some(id) = parts
+        if *part == "series"
+            && let Some(id) = parts
                 .get(index + 1)
                 .and_then(|v| v.parse::<usize>().ok())
                 .and_then(|i| state["series"][i]["series_id"].as_str())
-            {
-                return format!("{result}/series/{id}");
-            }
+        {
+            return format!("{result}/series/{id}");
         }
-        if *part == "subplots" {
-            if let Some(id) = parts
+        if *part == "subplots"
+            && let Some(id) = parts
                 .get(index + 1)
                 .and_then(|v| v.parse::<usize>().ok())
                 .and_then(|i| state["identity"]["panels"][i + 1]["id"].as_str())
-            {
-                result.push_str(&format!("/panel/{id}"));
-            }
+        {
+            result.push_str(&format!("/panel/{id}"));
         }
         if *part == "items"
             && index + 1 < parts.len()
@@ -270,6 +271,26 @@ impl History {
         if let Some((before, base, label)) = self.gesture.take() {
             self.record(before, state, base, revision, &label);
         }
+    }
+    /// Two phases of one edit can share an undo entry if no edit came between them.
+    pub fn join_adjacent(&mut self, base: u64, middle: u64, revision: u64) {
+        if base == middle || middle == revision || self.undo.len() < 2 {
+            return;
+        }
+        let first = &self.undo[self.undo.len() - 2];
+        let second = self.undo.back().unwrap();
+        if (
+            first.base_revision,
+            first.revision,
+            second.base_revision,
+            second.revision,
+        ) != (base, middle, middle, revision)
+        {
+            return;
+        }
+        let second = self.undo.pop_back().unwrap();
+        let first = self.undo.pop_back().unwrap();
+        self.record(first.before, second.after, base, revision, &first.label);
     }
     pub fn status(&self) -> Value {
         json!({"can_undo":!self.undo.is_empty(),"can_redo":!self.redo.is_empty(),

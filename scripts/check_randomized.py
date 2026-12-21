@@ -11,6 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import copy
 import faulthandler
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -133,6 +134,24 @@ def mutate(state, rng):
     else:
         parent[key] = value
     return state, {"path": path, "kind": kind, "value": value}
+
+
+def restore_settings(fig, before):
+    """Reset after one accepted mutation and verify the entire document."""
+    after = fig.get_settings()
+    if after == before:
+        return
+    # Only history may restore retired IDs. Replacing the figure itself
+    # starts a new history, so replay the snapshot for ordinary mutations.
+    if (
+        after["identity"]["figure"] == before["identity"]["figure"]
+        and after["identity"]["retired"] != before["identity"]["retired"]
+    ):
+        fig.undo()
+    else:
+        fig.apply_settings(before)
+    if fig.get_settings() != before:
+        raise AssertionError("failed to restore the pre-mutation document")
 
 
 def fresh(backend):
@@ -357,14 +376,12 @@ def worker(args):
                         if not str(e):
                             local_failures.append({"kind": "empty_error", **event})
                     except BaseException as e:
-                        local_failures.append(
-                            {
-                                "kind": "unexpected_exception",
-                                **event,
-                                "exception": str(e),
-                                "type": type(e).__name__,
-                            }
-                        )
+                        detail = {**event, "exception": str(e), "type": type(e).__name__}
+                        local_failures.append({"kind": "unexpected_exception", **detail})
+                        with log_lock:
+                            record({"stage": "unexpected_exception", **detail})
+                        if type(e).__name__ == "PanicException":
+                            break
                     with log_lock:
                         record({"stage": "returned", **event})
                 return local_counts, local_failures
@@ -385,10 +402,18 @@ def worker(args):
         fail("fatal", {"type": type(e).__name__, "exception": str(e)})
         record({"stage": "fatal", "type": type(e).__name__, "error": str(e)})
     finally:
-        fig.close()
-        sentinel.close()
+        # A poisoned native lock can also fail during cleanup. Keep the
+        # original operation and the result artifact even in that case.
+        cleanup = [("figure", fig.close), ("sentinel", sentinel.close)]
         if args.backend == "native":
-            figgy.release_gpu()
+            cleanup.append(("gpu", figgy.release_gpu))
+        for target, close in cleanup:
+            try:
+                close()
+            except BaseException as e:
+                detail = {"target": target, "type": type(e).__name__, "exception": str(e)}
+                fail("cleanup", detail)
+                record({"stage": "cleanup", **detail})
         result = {
             "seed": args.seed,
             "phase": args.phase,
@@ -412,10 +437,10 @@ def sequential(args, rng, fig, ax, counts, fail, record):
                 fn = rng.choice(
                     [
                         fig.get_settings,
-                        lambda: fig.update("chart_title", text="closed"),
-                        lambda: ax.plot([1, 2]),
+                        partial(fig.update, "chart_title", text="closed"),
+                        partial(ax.plot, [1, 2]),
                         fig.fit,
-                        lambda: fig.show(block=False),
+                        partial(fig.show, block=False),
                     ]
                 )
                 try:
@@ -432,7 +457,7 @@ def sequential(args, rng, fig, ax, counts, fail, record):
             if args.phase == "settings":
                 value, detail = mutate(before[0], rng)
                 name = "apply_settings"
-                fn = lambda: fig.apply_settings(value)
+                fn = partial(fig.apply_settings, value)
             else:
                 name, detail, fn = operation(fig, ax, rng)
             event = {"index": i, "operation": name, "input": detail}
@@ -494,7 +519,7 @@ def sequential(args, rng, fig, ax, counts, fail, record):
                     fig.render_rgba()
                     counts["renders"] += 1
             if args.phase == "settings":
-                fig.apply_settings(before[0])
+                restore_settings(fig, before[0])
             elif i % 50 == 49:
                 fig.close()
                 fig, ax = fresh(args.backend)
@@ -530,10 +555,8 @@ def run_one(args, seed, backend, phase):
         str(directory),
     ]
     start = time.monotonic()
-    with (
-        open(directory / "stdout.log", "w") as out,
-        open(directory / "stderr.log", "w") as err,
-    ):
+    stdout, stderr = directory / "stdout.log", directory / "stderr.log"
+    with stdout.open("w") as out, stderr.open("w") as err:
         process = subprocess.Popen(
             command,
             stdout=out,

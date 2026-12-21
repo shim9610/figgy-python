@@ -20,6 +20,8 @@ export function render({ model, el }) {
   let request = 0, pending = null, queue = [], decode = 0, frame = null;
   let pointer = null, dragTimer = null, dragDelta = [0, 0], handle = null;
   let localTarget = null;
+  let notice = null;
+  const idleWaiters = [];
   const finite = value => Number.isFinite(Number(value));
   // Kernel-provided text for a rich node (keeps "10⁻³" as typed); the joined
   // characters only when the kernel sent none for it.
@@ -28,12 +30,28 @@ export function render({ model, el }) {
   const sideKey = {bottom: "bottom_x", top: "top_x", left: "left_y", right: "right_y"};
 
   function dispatch(message) {
+    notice = null;
     queue.push(message); pump();
+  }
+  const commandsIdle = () => !pending && !queue.length && !dragTimer && !pointer;
+  function idle() {
+    if (commandsIdle()) return Promise.resolve();
+    return new Promise((resolve, reject) => idleWaiters.push({resolve, reject}));
+  }
+  function settleIdle() {
+    if (commandsIdle()) for (const waiter of idleWaiters.splice(0)) waiter.resolve();
+  }
+  function updateHistoryButtons() {
+    for (const action of ["undo", "redo"]) {
+      root.querySelector(`[data-${action}]`).disabled =
+        !commandsIdle() || !current.edit_history?.[`can_${action}`] || current.edit_history.gesture_active;
+    }
   }
   function pump() {
     if (disposed || pending || !current || !queue.length) return;
     const message = queue.shift();
     pending = ++request;
+    updateHistoryButtons();
     model.send({...message, request_id: pending, revision: current.revision});
     status.textContent = "Rendering…";
   }
@@ -85,15 +103,17 @@ export function render({ model, el }) {
   }
   function refresh() {
     if (disposed) return;
+    const previousRevision = current?.revision;
     current = model.get("state");
     if (!current?.settings) return;
-    for(const action of ['undo','redo'])root.querySelector(`[data-${action}]`).disabled=!!pending||!current.edit_history?.[`can_${action}`]||current.edit_history.gesture_active;
+    if (previousRevision !== undefined && previousRevision !== current.revision) notice = null;
     if (pending === current.last_request) {
       pending = null; handle = current.handle;
       if (pointer) pointer.target = current.selection;
       pump();
     }
-    status.textContent = pending ? "Rendering…" : `Revision ${current.revision}`;
+    updateHistoryButtons();
+    status.textContent = pending ? "Rendering…" : notice ?? `Revision ${current.revision}`;
     error.textContent = current.error || "";
     const choices = ["chart_title", "axis_title_bottom", "axis_title_left", "axis_bottom", "axis_left", "tick_labels_bottom", "tick_labels_left", "legend", "data_area", ...current.settings.series.map(s => s.series_id)];
     localTarget = current.selection || localTarget || choices[0];
@@ -102,7 +122,7 @@ export function render({ model, el }) {
     properties();
     root.querySelector("[data-code]").value = current.code;
     const settings = root.querySelector("[data-settings]");
-    if (document.activeElement !== settings) settings.value = JSON.stringify(current.settings, null, 2);
+    if (document.activeElement !== settings) settings.value = current.settings_json ?? JSON.stringify(current.settings, null, 2);
     const image = model.get("image");
     if (image && image.byteLength !== 0 && image !== imageRef) {
       imageRef = image; const token = ++decode;
@@ -113,22 +133,30 @@ export function render({ model, el }) {
         bitmap?.close(); bitmap = next; draw();
       }).catch(e => { error.textContent = e.message; });
     } else draw();
+    settleIdle();
   }
   function schedule() { if (frame === null) frame = requestAnimationFrame(() => { frame = null; refresh(); }); }
   function xy(event) {
     const rect = canvas.getBoundingClientRect();
     return [(event.clientX - rect.left) * current.width / rect.width, (event.clientY - rect.top) * current.height / rect.height];
   }
-  function flushDrag() {
+  function flushDrag(release = false) {
     dragTimer = null;
-    if (pending) { dragTimer = setTimeout(flushDrag, 100); return; }
-    if (current.selection && (dragDelta[0] || dragDelta[1])) {
+    // A quick pointer-up can arrive before the pick acknowledgement. Send
+    // the last motion before release so Undo treats the drag as one edit.
+    if (pending && (dragDelta[0] || dragDelta[1])) {
+      dragTimer = setTimeout(() => flushDrag(release), 100);
+      return;
+    }
+    if (!current.error && current.bounds && (dragDelta[0] || dragDelta[1])) {
       dispatch({action: "drag", target: current.selection, dx: dragDelta[0], dy: dragDelta[1], handle});
     }
     dragDelta = [0, 0];
+    if (release) dispatch({action: "release"});
+    settleIdle();
   }
   canvas.addEventListener("pointerdown", event => {
-    if (!current || pending || current.image_revision !== current.revision) return;
+    if (!current || !commandsIdle() || current.image_revision !== current.revision) return;
     const [x, y] = xy(event); pointer = {x, y, target: current.selection}; dragDelta = [0, 0]; handle = null;
     canvas.setPointerCapture(event.pointerId);
     dispatch({action: "pick", x, y, edit_area: root.querySelector("[data-area]").checked});
@@ -139,33 +167,52 @@ export function render({ model, el }) {
     pointer.x = x; pointer.y = y;
     if (!dragTimer) dragTimer = setTimeout(flushDrag, 100);
   });
-  const stop = () => { if(!pointer)return;pointer = null; if (dragTimer) clearTimeout(dragTimer); flushDrag();dispatch({action:'release'}); };
-  canvas.addEventListener("pointerup", stop); canvas.addEventListener("pointercancel", stop);
+  const stop = () => {
+    if (!pointer) return;
+    pointer = null;
+    if (dragTimer) clearTimeout(dragTimer);
+    flushDrag(true);
+  };
+  canvas.addEventListener("pointerup", stop);
+  canvas.addEventListener("pointercancel", stop);
+  canvas.addEventListener("lostpointercapture", stop);
   target.addEventListener("change", () => { localTarget = target.value; properties(); dispatch({action: "select", target: localTarget}); });
   root.querySelector("[data-fit]").addEventListener("click", () => dispatch({action: "fit"}));
   for(const action of ['undo','redo'])root.querySelector(`[data-${action}]`).addEventListener('click',()=>dispatch({action}));
   root.querySelector("[data-apply]").addEventListener("click", () => {
-    try { dispatch({action: "settings", settings: JSON.parse(root.querySelector("[data-settings]").value)}); }
+    try { dispatch({action: "settings", settings_json: root.querySelector("[data-settings]").value}); }
     catch (e) { error.textContent = e.message; }
   });
   root.querySelector("[data-copy]").addEventListener("click", async () => {
     const code = root.querySelector("[data-code]");
     try {
+      notice = null;
+      await idle();
+      if (disposed) return;
+      const copiedRevision = current.revision;
       if (globalThis.figgyDesktopCopy) globalThis.figgyDesktopCopy(code.value);
       else await navigator.clipboard.writeText(code.value);
-      status.textContent = "Python code copied";
+      if (commandsIdle() && current.revision === copiedRevision) {
+        notice = "Python code copied";
+        status.textContent = notice;
+      }
     } catch {
+      if (disposed) return;
       root.querySelector("[data-code-panel]").open = true; code.focus(); code.select();
-      status.textContent = "Press Ctrl/Cmd+C to copy Python code";
+      notice = "Press Ctrl/Cmd+C to copy Python code";
+      status.textContent = notice;
     }
   });
-  root.querySelector("[data-save]").addEventListener("click", () => {
+  root.querySelector("[data-save]").addEventListener("click", async () => {
+    try { await idle(); } catch { return; }
+    if (disposed || !current || current.image_revision !== current.revision) return;
     if (globalThis.figgyDesktopSave) { globalThis.figgyDesktopSave(); return; }
     if (imageURL) { const link = document.createElement("a"); link.href = imageURL; link.download = "figure.png"; link.click(); }
   });
   model.on("change:state", schedule); model.on("change:image", schedule); refresh();
   return () => {
     disposed = true; ++decode; if (frame !== null) cancelAnimationFrame(frame);
+    for (const waiter of idleWaiters.splice(0)) waiter.reject(new Error("Editor closed"));
     if (dragTimer) clearTimeout(dragTimer); bitmap?.close(); if (imageURL) URL.revokeObjectURL(imageURL);
     model.off("change:state", schedule); model.off("change:image", schedule); root.remove();
   };

@@ -6,10 +6,17 @@
 | --- | --- |
 | [Project README](../README.md) | Installation, quick start, interactive demo and chart gallery |
 | [Example index](../examples/README.md) | Runnable chart recipes, image links and commands |
+| [Matplotlib-shaped API](MATPLOTLIB_API.md) | Public plotting objects, argument conventions, export modes and supported subset |
 | [Chart and style API](CHART_TYPES.md) | All chart constructors, host coverage, procedural materials and draw modes |
+| [Renderer 0.19 API](RENDERER_019.md) | Gantt, diagrams, insets, themes, SVG/PDF, NumPy types and MCP |
+| [Renderer 0.19 audit](RENDERER_019_AUDIT.md) | Current integration checks and earlier migration results |
+| [Style tokens](STYLE_TOKENS.md) | Appearance presets, extraction, JSON reuse, DPI scaling and opt-in axes/text |
+| [Style profiles](STYLE_PROFILES.md) | Execution-local defaults, publication targets and dashboard task catalog with actual renders |
+| [Preset research](STYLE_PRESET_RESEARCH.md) | Verified source guidance, measured palette gaps and profile design decisions |
 | [Renderer 0.18 features](RENDERER_018_FEATURES.md) | ID-addressed grids, polar/radar, vectors, maps, fills, layers, annotations and complete-document replay |
 | [Desktop editor](DESKTOP_EDITOR.md) | Zoom/pan, selection, visibility, properties, code export and windows |
 | [Editor commands and history](EDITOR_COMMANDS.md) | Shared property commands, Undo/Redo, reset, atomic validation and field inventory |
+| [Review feedback views](REVIEW_FEEDBACK_VIEWS.md) | Object summaries, exact snapshot changes, targeted comments and agent detail queries |
 | [Edit and reuse demo](README_DEMO.md) | Real clipboard paste, batch application and recording reproduction |
 | [Hosts](HOSTS.md) | Native surface and browser WebGPU behavior, data transfer and export |
 | [GPU preparation](PREPARATION.md) | Explicit prewarming and cache boundaries |
@@ -27,6 +34,7 @@ integration. It describes planned APIs, not additional released functionality.
 | [Randomized validation](RANDOMIZED_VALIDATION.md) | Invalid state, recovery, concurrency and real-host campaigns |
 | [Linux GPU benchmarks](../benchmarks/LINUX_GPU_RESULTS.md) | Radeon 8060S / Vulkan and OpenGL |
 | [Windows GPU comparison](../benchmarks/WINDOWS_GPU_RESULTS.md) | RTX 4070 Ti, Figgy and other GPU plotting paths |
+| [macOS GPU comparison](../benchmarks/MACOS_GPU_RESULTS.md) | Apple M4 / Metal, 0.4.0 candidate versus other GPU paths and 0.3.0, and the renderer #692 fix (figgy `ef1487aa`) |
 | [Earlier Windows benchmarks](../benchmarks/WINDOWS_RESULTS.md) | RTX 4070 Ti, Agg and QPainter comparison |
 | [Software Vulkan benchmarks](../benchmarks/RESULTS.md) | llvmpipe campaign and historical package checks |
 | [First-frame reuse](../benchmarks/FIRST_FRAME_REUSE_RESULTS.md) | Process-local shared context versus reset |

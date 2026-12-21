@@ -1,0 +1,353 @@
+{
+  "method": "isolated workers; identical float64 arrays; completed RGBA readback at 960x600; no figgy downsampling; medians of repeated calls; PNG includes render and encoding",
+  "python": "3.12.16 (main, Oct 25 2026, 18:24:37) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "processor": "arm",
+  "cpu_affinity": null,
+  "cpu_quota": null,
+  "versions": {
+    "figgyplot": "0.4.0",
+    "figgy-python": null,
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2",
+    "pyqtgraph": "0.14.0",
+    "PySide6": "6.12.1",
+    "psutil": "7.2.2",
+    "fastplotlib": "0.7.0",
+    "pygfx": "0.17.0",
+    "wgpu": "0.33.0",
+    "vispy": "0.17.0"
+  },
+  "environment": {
+    "WGPU_BACKEND": null,
+    "VK_DRIVER_FILES": null,
+    "QT_QPA_PLATFORM": null,
+    "LP_NUM_THREADS": null,
+    "QT_SCALE_FACTOR": null,
+    "QT_AUTO_SCREEN_SCALE_FACTOR": null,
+    "QT_ENABLE_HIGHDPI_SCALING": null,
+    "QT_SCREEN_SCALE_FACTORS": null,
+    "WAYLAND_DISPLAY": null
+  },
+  "rows": [
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 99856,
+      "input_bytes": 801376,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.02994841698091477,
+      "register_and_fit_s": 0.024460957967676222,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.012884291936643422,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.06729366688523442,
+      "redraw_samples_s": [
+        0.0013506250688806176,
+        0.0007968340069055557,
+        0.0007719170534983277,
+        0.0007561249658465385,
+        0.0007537500932812691
+      ],
+      "redraw_median_s": 0.0007719170534983277,
+      "view_change_samples_s": [
+        0.0059425829676911235,
+        0.005971833015792072,
+        0.004959208075888455,
+        0.004725625040009618,
+        0.005042165983468294
+      ],
+      "view_change_median_s": 0.005042165983468294,
+      "png_s": 0.017848666990175843,
+      "png_bytes": 115128,
+      "peak_rss_mb": 117.84375,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 318,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 814080,
+      "known_gpu_bytes": 22216152
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 99856,
+      "input_bytes": 801376,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.0049386250320822,
+      "register_and_fit_s": 0.003740917076356709,
+      "first_draw_s": 0.02070116705726832,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.02938070916570723,
+      "redraw_samples_s": [
+        0.014159042038954794,
+        0.01371020800434053,
+        0.013687250087969005,
+        0.013750834041275084,
+        0.013627832988277078
+      ],
+      "redraw_median_s": 0.01371020800434053,
+      "view_change_samples_s": [
+        0.013790500001050532,
+        0.013325040927156806,
+        0.013402374926954508,
+        0.013519000029191375,
+        0.012984083034098148
+      ],
+      "view_change_median_s": 0.013402374926954508,
+      "png_s": 0.02583895903080702,
+      "png_bytes": 103798,
+      "peak_rss_mb": 93.703125,
+      "data_visible_after_edits": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 1000000,
+      "input_bytes": 8008000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.029927457915619016,
+      "register_and_fit_s": 0.07919345796108246,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.011106332996860147,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.12022724887356162,
+      "redraw_samples_s": [
+        0.0014989579794928432,
+        0.000955583993345499,
+        0.0009454999817535281,
+        0.000898792059160769,
+        0.0018627910176292062
+      ],
+      "redraw_median_s": 0.000955583993345499,
+      "view_change_samples_s": [
+        0.00676274998113513,
+        0.006128582987003028,
+        0.006142208003439009,
+        0.006033499957993627,
+        0.005719207925722003
+      ],
+      "view_change_median_s": 0.006128582987003028,
+      "png_s": 0.046418917016126215,
+      "png_bytes": 234312,
+      "peak_rss_mb": 127.734375,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 1002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 8208384,
+      "known_gpu_bytes": 22221624
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 1000000,
+      "input_bytes": 8008000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.005050166975706816,
+      "register_and_fit_s": 0.0045069579500705,
+      "first_draw_s": 0.03415475005749613,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.04371187498327345,
+      "redraw_samples_s": [
+        0.02696775004733354,
+        0.026082790922373533,
+        0.025606082985177636,
+        0.02611383399926126,
+        0.026194875012151897
+      ],
+      "redraw_median_s": 0.02611383399926126,
+      "view_change_samples_s": [
+        0.025953334057703614,
+        0.025582333095371723,
+        0.0264352090889588,
+        0.026763750007376075,
+        0.026354667032137513
+      ],
+      "view_change_median_s": 0.026354667032137513,
+      "png_s": 0.04582341597415507,
+      "png_bytes": 211744,
+      "peak_rss_mb": 155.40625,
+      "data_visible_after_edits": true
+    },
+    {
+      "backend": "figgy",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 4000000,
+      "input_bytes": 32016000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "initialize_s": 0.02999045792967081,
+      "register_and_fit_s": 0.22004691697657108,
+      "adapter": {
+        "backend": "Metal",
+        "device_type": "IntegratedGpu",
+        "driver": "",
+        "initial_pool_capacity_bytes": 8388608,
+        "maximum_column_pool_bytes": 4294967292,
+        "name": "Apple M4"
+      },
+      "sample_count": 1,
+      "first_draw_s": 0.012236790964379907,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.2622741658706218,
+      "redraw_samples_s": [
+        0.0017491671023890376,
+        0.001158083905465901,
+        0.0012727499706670642,
+        0.0011296248994767666,
+        0.0010963750537484884
+      ],
+      "redraw_median_s": 0.001158083905465901,
+      "view_change_samples_s": [
+        0.008310541044920683,
+        0.008042083005420864,
+        0.00796499999705702,
+        0.008022124995477498,
+        0.0072684589540585876
+      ],
+      "view_change_median_s": 0.008022124995477498,
+      "png_s": 0.04695587500464171,
+      "png_bytes": 227244,
+      "peak_rss_mb": 164.234375,
+      "data_visible_after_edits": true,
+      "column_uploads_after_redraws": 2002,
+      "allocation_mode": "resident",
+      "pool_used_bytes": 32288256,
+      "known_gpu_bytes": 47395448
+    },
+    {
+      "backend": "matplotlib-default",
+      "kind": "heatmap",
+      "signal": "smooth",
+      "size": 4000000,
+      "input_bytes": 32016000,
+      "repeats": 5,
+      "width": 960,
+      "height": 600,
+      "status": "ok",
+      "line_width_pixels": 2.5,
+      "scatter_marker_diameter_pixels": 5.0,
+      "path_simplify": true,
+      "path_simplify_threshold": 0.111111111111,
+      "initialize_s": 0.004864000016823411,
+      "register_and_fit_s": 0.007347124977968633,
+      "first_draw_s": 0.07940825005061924,
+      "plot_area_px": [
+        115.0,
+        62.0,
+        724.0,
+        453.0
+      ],
+      "first_frame_total_s": 0.09161937504541129,
+      "redraw_samples_s": [
+        0.0690596669446677,
+        0.0681098330533132,
+        0.06783174991142005,
+        0.06797475006897002,
+        0.06878416705876589
+      ],
+      "redraw_median_s": 0.0681098330533132,
+      "view_change_samples_s": [
+        0.06780195899773389,
+        0.06785408407449722,
+        0.0674964579520747,
+        0.06872420804575086,
+        0.06862458400428295
+      ],
+      "view_change_median_s": 0.06785408407449722,
+      "png_s": 0.08701300004031509,
+      "png_bytes": 198592,
+      "peak_rss_mb": 382.140625,
+      "data_visible_after_edits": true
+    }
+  ],
+  "reference_plot_areas_px": {
+    "heatmap": [
+      115.0,
+      62.0,
+      724.0,
+      453.0
+    ]
+  },
+  "reference_colorbar_areas_px": {
+    "heatmap": [
+      877.0,
+      118.625,
+      18.0,
+      339.75
+    ]
+  }
+}

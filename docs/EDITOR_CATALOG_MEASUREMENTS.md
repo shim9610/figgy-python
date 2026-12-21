@@ -29,6 +29,10 @@ Reproduce after installing the current wheel:
 python scripts/benchmark_editor_catalog.py --output /tmp/editor-catalog.json
 ```
 
+The command records the installed `figgyplot` version and reads the renderer
+release and upstream revision from that installation's asset provenance.
+The table above describes the original measurement from 2026-10-21.
+
 The input JSON and command fixtures are generated in the script. Parsing the
 complete document and enumerating resident source names remain part of the
 selected-object cost. The measurements do not establish a rendering-performance

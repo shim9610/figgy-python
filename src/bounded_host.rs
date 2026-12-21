@@ -9,7 +9,7 @@ pub(super) struct BoundedSurface {
     id: egui::TextureId,
     size: (u32, u32),
     frame: DocumentFrame,
-    annotations: Arc<renderer::annotation::BoundedAnnotationFrame>,
+    annotations: Arc<renderer::BoundedAnnotationFrame>,
 }
 
 impl SurfaceWindow {
@@ -18,7 +18,7 @@ impl SurfaceWindow {
         let ctx = self.ctx.clone();
         let overlay = self.inspector_overlay();
         let mut error = None;
-        let output = ctx.run_ui(input, |root| {
+        let mut output = ctx.run_ui(input, |root| {
             self.editor.show_bounded(root, c, overlay);
             // Side-panel frame margins must not enlarge the chart when the
             // window grows to accommodate the docked inspector.
@@ -58,7 +58,7 @@ impl SurfaceWindow {
                         RendererDevice::new(
                             c.renderer.device().clone(),
                             c.renderer.queue().clone(),
-                        ),
+                        ).map_err(runtime)?,
                         &c.data.document.as_ref().unwrap().chart,
                     )
                     .map_err(runtime)?;
@@ -120,6 +120,9 @@ impl SurfaceWindow {
                     logical_size,
                     scale,
                 )?;
+                if self.editor.sync_annotation_warning(surface.annotations.annotations()) {
+                    ctx.request_repaint();
+                }
                 root.painter().image(
                     surface.id,
                     image_rect,
@@ -160,7 +163,7 @@ impl SurfaceWindow {
                     } else {
                         !modifiers.ctrl || modifiers.shift
                     };
-                    if delta != 0. && allowed {
+                    if delta != 0. && allowed && view["axis"] != "radius" {
                         let [low, high]: [f64; 2] =
                             serde_json::from_value(view["range"].clone()).unwrap();
                         let area = surface
@@ -207,6 +210,22 @@ impl SurfaceWindow {
                         (p.y - image_rect.min.y) * logical_size.1 as f32 / image_rect.height(),
                     ]
                 };
+                if self.editor.review_enabled() && ctx.input(|i|i.pointer.secondary_clicked()) && let Some(p)=ctx.input(|i|i.pointer.interact_pos()).filter(|p|image_rect.contains(*p)) {
+                    let point=to_local(p);
+                    let annotation=surface.annotations.annotations().hit_test(point).and_then(|id|surface.annotations.annotations().element(id)).map(|a|(renderer::LayerRef::Annotations,format!("annotation_{}",a.index)));
+                    let targets=if let Some(hit)=annotation {vec![hit]} else {
+                        let mut candidates=map.entries().filter_map(|(id,e)|map.bounds(id).filter(|r|point[0]>=r.x&&point[0]<=r.x+r.width&&point[1]>=r.y&&point[1]<=r.y+r.height).map(|_|(renderer::LayerRef::Base,e.id.element_id()))).collect::<Vec<_>>();
+                        if candidates.len()>1 {candidates.retain(|(_,t)|t!="data_area");}
+                        if candidates.iter().all(|(_,t)|t=="data_area") {
+                            let mut probe=c.data.document.as_ref().unwrap().chart.clone();probe.select_at(&surface.frame,point,false);
+                            let hit=probe.selected_json();
+                            if let Some(id)=hit["series_id"].as_str().map(str::to_owned).or_else(||hit["index"].as_u64().map(|i|format!("slice_{}_{i}",hit["group"].as_u64().unwrap_or(0)))) {candidates=vec![(renderer::LayerRef::Base,id)];}
+                        }
+                        if candidates.is_empty() {candidates.push((renderer::LayerRef::Base,"data_area".into()));}
+                        candidates
+                    };
+                    self.editor.review_target(p,c,targets);
+                }
                 if self.editor.drawing.tool != crate::drawing::Tool::Select {
                     // press_origin is cleared when egui processes a release.
                     // A short press/release can arrive in the same frame.
@@ -246,8 +265,8 @@ impl SurfaceWindow {
                         self.editor.layout_probe.push_back(probe);
                         while self.editor.layout_probe.len()>64 {self.editor.layout_probe.pop_front();}
                     }
-                    if let Some(origin) = origin {
-                        if image_rect.contains(origin)
+                    if let Some(origin) = origin
+                        && image_rect.contains(origin)
                             && self.editor.drawing.gesture.is_none()
                             && (response.drag_started()
                                 || response.clicked()
@@ -257,7 +276,6 @@ impl SurfaceWindow {
                                 .drawing
                                 .begin(surface.frame.annotation_space(), to_local(origin));
                         }
-                    }
                     if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
                         self.editor.drawing.update(to_local(p));
                     }
@@ -267,11 +285,11 @@ impl SurfaceWindow {
                             image_rect.min.y + p[1] * image_rect.height() / logical_size.1 as f32,
                         )
                     });
-                    if ctx.input(|i| i.pointer.any_released()) {
-                        if let Some(item) = self.editor.drawing.finish() {
+                    if ctx.input(|i| i.pointer.any_released())
+                        && let Some(item) = self.editor.drawing.finish() {
                             if matches!(
                                 &item.kind,
-                                renderer::annotation::AnnotationKind::Text { .. }
+                                model::annotation::AnnotationKind::Text { .. }
                             ) {
                                 self.editor.begin_inline_text(item, false);
                                 ctx.request_repaint();
@@ -291,7 +309,6 @@ impl SurfaceWindow {
                                 self.editor.inspector_open = true;
                             }
                         }
-                    }
                     if response.dragged() || response.clicked() {
                         ctx.request_repaint();
                     }
@@ -304,18 +321,18 @@ impl SurfaceWindow {
                     let text = chart.annotations().visible.then(|| {
                         let map = surface.annotations.annotations();
                         let index = map.element(map.hit_test(point)?)?.index;
-                        matches!(chart.annotations().items[index].kind, renderer::annotation::AnnotationKind::Text { .. })
+                        matches!(chart.annotations().items[index].kind, model::annotation::AnnotationKind::Text { .. })
                             .then_some(renderer::DecorationId::Annotation(index))
                     }).flatten();
-                    let key = if let Some(text) = text { text } else { match surface.annotations.hit_test_active_layer(
+                    let key = if let Some(text) = text { text } else { match crate::radial_compat::hit_test_layer(&surface.annotations,
                         chart.active_layer(),
                         map,
                         point,
                     )? {
-                        renderer::annotation::LayerHit::Annotation { index, .. } => {
+                        renderer::LayerHit::Annotation { index, .. } => {
                             renderer::DecorationId::Annotation(index)
                         }
-                        renderer::annotation::LayerHit::Element(id) => map.element(id)?.id.clone(),
+                        renderer::LayerHit::Element(id) => map.element(id)?.id.clone(),
                     }};
                     if key == renderer::DecorationId::DataArea
                         && !self.editor.edit_area
@@ -330,7 +347,7 @@ impl SurfaceWindow {
                     && let Some(p) = response.interact_pointer_pos()
                     && let Some(id) = surface.annotations.annotations().hit_test(to_local(p))
                     && let Some(item) = surface.annotations.annotations().element(id)
-                    && matches!(chart.annotations().items[item.index].kind, renderer::annotation::AnnotationKind::Text { .. })
+                    && matches!(chart.annotations().items[item.index].kind, model::annotation::AnnotationKind::Text { .. })
                 {
                     self.editor.begin_inline_text(chart.annotations().items[item.index].clone(), true);
                     ctx.request_repaint();
@@ -369,9 +386,9 @@ impl SurfaceWindow {
                         }
                     }
                 }
-                if response.dragged() {
-                    if let Some(selected) = chart.decorations().selected.clone() {
-                        if let Some((id, _)) = map.entries().find(|(_, e)| e.id == selected) {
+                if response.dragged()
+                    && let Some(selected) = chart.decorations().selected.clone()
+                        && let Some((id, _)) = map.entries().find(|(_, e)| e.id == selected) {
                             let d = ctx.input(|i| {
                                 if response.drag_started() {
                                     i.pointer
@@ -397,13 +414,10 @@ impl SurfaceWindow {
                                 }
                             }
                         }
-                    }
-                }
-                if response.dragged() {
-                    if let Some(renderer::DecorationId::Annotation(index)) =
+                if response.dragged()
+                    && let Some(renderer::DecorationId::Annotation(index)) =
                         chart.decorations().selected
-                    {
-                        if let Some(id) = surface.annotations.annotations().find(index) {
+                        && let Some(id) = surface.annotations.annotations().find(index) {
                             let delta = ctx.input(|i| i.pointer.delta());
                             let dx = delta.x * logical_size.0 as f32 / image_rect.width();
                             let dy = delta.y * logical_size.1 as f32 / image_rect.height();
@@ -426,8 +440,6 @@ impl SurfaceWindow {
                                 );
                             }
                         }
-                    }
-                }
                 if response.drag_stopped() {
                     self.handle = None;
                 }
@@ -462,7 +474,7 @@ impl SurfaceWindow {
                     if response.clicked() {
                         let chart = &c.data.document.as_ref().unwrap().chart;
                         let text = matches!(chart.decorations().selected,
-                            Some(renderer::DecorationId::Annotation(index)) if matches!(chart.annotations().items[index].kind, renderer::annotation::AnnotationKind::Text { .. }));
+                            Some(renderer::DecorationId::Annotation(index)) if matches!(chart.annotations().items[index].kind, model::annotation::AnnotationKind::Text { .. }));
                         self.editor.inspector_open |= !text && (!chart.selected_json().is_null()
                             || chart.decorations().selected.is_some());
                     }
@@ -473,6 +485,7 @@ impl SurfaceWindow {
             if let Err(e) = prepared {
                 error = Some(e);
             }
+            self.editor.review_context_ui(root);
             if let Some((space, logical_size)) = inline_space {
                 self.editor.inline_text_ui(
                     root,
@@ -488,6 +501,18 @@ impl SurfaceWindow {
                 );
             }
         });
+        for (id, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                self.ui_renderer.update_texture(
+                    c.renderer.device(),
+                    c.renderer.queue(),
+                    *id,
+                    delta,
+                );
+            }
+        }
+        let freed_textures = std::mem::take(&mut output.textures_delta.free);
+        output.textures_delta.clear();
         if std::mem::take(&mut self.editor.history_replayed) {
             self.editor.property_text.clear();
         }
@@ -519,7 +544,7 @@ impl SurfaceWindow {
             .renderer
             .device()
             .create_command_encoder(&Default::default());
-        let radial = self.bounded_surface.as_ref().unwrap();
+        let radial = self.bounded_surface.as_mut().unwrap();
         let radial_view = radial.texture.create_view(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -536,20 +561,10 @@ impl SurfaceWindow {
                 })],
                 ..Default::default()
             });
-            radial.annotations.draw_underlay(&mut pass);
             radial.frame.draw(&mut pass);
             radial.annotations.draw_overlay(&mut pass);
         }
-        for (id, deltas) in &output.textures_delta.set {
-            for delta in deltas {
-                self.ui_renderer.update_texture(
-                    c.renderer.device(),
-                    c.renderer.queue(),
-                    *id,
-                    delta,
-                );
-            }
-        }
+
         let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
@@ -584,7 +599,7 @@ impl SurfaceWindow {
             .submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
         c.renderer.queue().present(frame);
         radial.renderer.end_frame();
-        for id in &output.textures_delta.free {
+        for id in &freed_textures {
             self.ui_renderer.free_texture(id);
         }
         self.repaint_at = output
@@ -622,6 +637,7 @@ impl SurfaceWindow {
             "layout_probe":self.editor.layout_probe,
             "column_uploads":c.data.uploads,"rgba_readbacks":c.data.readbacks,"png_encodes":c.data.png_encodes,
             "revision":c.data.revision,
+            "property_catalog_builds":self.editor.property_builds,
             "decorations":self.bounded_surface.as_ref().map(|s|s.frame.decorations().entries().filter_map(|(id,e)|s.frame.decorations().bounds(id).map(|r|(e.id.element_id(),json!([r.x,r.y,r.width,r.height])))).collect::<serde_json::Map<_,_>>()),
             "decoration_selected":c.data.document.as_ref().unwrap().chart.decorations().selected,
 

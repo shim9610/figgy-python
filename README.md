@@ -129,7 +129,12 @@ host coverage, materials and draw modes, including the line-only Milkyway restri
   view, drag the legend or titles, and adjust text, colors, line widths and ranges.
 - **Keep the result as code.** Copy Python produces familiar calls such as
   `ax.set_title(...)` and `ax.set_xlim(...)`, plus readable patches for advanced
-  layout and styling. Save PNG exports the current chart.
+  layout and styling. Save the chart as PNG, SVG or PDF. SVG and PDF embed the
+  chart's data as raster images and draw axes and text glyph outlines as vectors.
+  Increase raster resolution with `fig.savefig("chart.pdf", scale=2)` or
+  `fig.savefig("chart.pdf", dpi=300)` while keeping the page size.
+  Use `transparent=True` on `savefig()` or `savefig_async()` for a transparent
+  background without changing the open figure.
 - **Reuse a layout across datasets.** Apply the exported code to figures with
   matching series IDs and DPI. Their data stays independent.
 - **Work in separate windows or Jupyter.** Native figures share a GPU context;
@@ -137,9 +142,8 @@ host coverage, materials and draw modes, including the line-only Milkyway restri
 
 ## Install
 
-This checkout documents **figgyplot 0.3.0**. Before that release is published,
-PyPI installs the previous release (0.2.1); use the source-checkout instructions
-below to try the features described here.
+This checkout targets **figgyplot 0.4.0**. Until it is published, PyPI installs
+0.3.0; use the source-checkout instructions below to try the new features.
 
 Install from **PyPI** with **Python 3.8–3.15**:
 
@@ -192,10 +196,10 @@ For a source checkout, add notebook support with
 
 ```python
 import numpy as np
-import figgyplot as figgy
+import figgyplot as fg
 
 x = np.linspace(0, 20, 100_000, dtype=np.float32)
-fig, ax = figgy.subplots(backend="native", figsize=(8, 5), dpi=120)
+fig, ax = fg.subplots(backend="native", figsize=(8, 5), dpi=120)
 ax.plot(x, np.sin(x), color="#2467ad", label="Signal", id="signal")
 ax.set_title("Interactive signal", fontsize=18)
 ax.set_xlabel("Time (s)")
@@ -209,8 +213,28 @@ finally:
     fig.close()
 ```
 
-A small `figgy.pyplot` interface is also available. The API is familiar to
-matplotlib users, but does not implement the full matplotlib API.
+Use `import figgyplot.pyplot as plt` for the stateful plotting subset, including
+`plt.plot()`, `plt.loglog()`, `plt.subplot()`, `plt.colorbar()`, `plt.savefig()`
+and `plt.close("all")`. See the [supported subset](docs/MATPLOTLIB_API.md).
+
+For a shared-X comparison, construct both panels in one Figure:
+
+```python
+fig, axes = fg.subplots(2, 1, sharex=True, backend="native")
+try:
+    axes[0].plot(x, np.sin(x), label="Signal")
+    axes[1].plot(x, np.cos(x), label="Reference")
+    axes[1].set_xlabel("Time (s)")
+    axes[0].legend(loc="upper left")
+    fig.savefig("comparison.png")
+finally:
+    fig.close()
+```
+
+Cartesian and supported polar panels can use grids and shared axes. Categorical
+bars, boxplots, radar charts and pies/donuts require separate Figures; they cannot
+be placed in that grid. See the [capability matrix](docs/RENDERER_018_FEATURES.md#construction-and-capability-matrix)
+for polar-root and mixed-chart restrictions.
 
 | Native editor input | Action |
 | --- | --- |
@@ -267,6 +291,19 @@ ax.set_ylim(0.0, 2.7)
 # The complete export also preserves legend placement and advanced styling.
 ```
 
+`fig.to_code()` and both editors' **Copy Python** prefer public Figure, Axes,
+Axis and Artist setters for Cartesian appearance. The code targets matching
+panels and source columns, retaining the destination Figure identity. Renderer
+features without public setters remain in an explicit advanced block. Common bounded appearance uses named `ax.chart` controls.
+
+Use `fig.to_code(mode="exact")` to restore the source identities, tick
+policies, rich text and advanced layout on matching data. Both modes keep the
+destination's values, including pie slices and their children. They restore
+settings without uploading resident arrays again. Use `compact=False` to
+expand the diagnostic form. See the
+[Matplotlib-shaped API, scoped appearance controls and supported subset](docs/MATPLOTLIB_API.md) for object
+handles, units, coordinate conventions and explicit limitations.
+
 Ranges, ticks and titles:
 
 - Property-panel edits and `fig.update("axis_bottom", major_spacing=2)` share
@@ -290,29 +327,41 @@ Ranges, ticks and titles:
   lines, scatter or other Cartesian series uses 5%. Explicit padding overrides
   either default: `fig.fit(padding=0.05)` adds 5%, while `fig.fit(padding=0)` fits
   tightly to the rendered data extent.
-- For selective control, use `fig.configure(config={...})` or read the current
-  state with `fig.get_settings()`, edit only the intended fields, then submit it
-  through `fig.apply_settings(state)`. For example:
+- For a one-sided range edit that preserves ticks and formatting, use the
+  existing boundary's public Axis handle:
 
   ```python
-  fig.configure(config={"bottom_x": {"min": 20.0, "max": 80.0}})
+  ax.secondary_xaxis("bottom").xaxis.set_view_interval(20.0, 80.0)
   ```
 
-  This preserves that axis's tick and label settings and leaves the top axis
-  untouched. Include `top_x` too when the pair should share bounds. In contrast,
+  This leaves the top axis untouched. `get_settings`, `configure` and
+  `apply_settings` remain advanced APIs for exact document state. In contrast,
   `set_xlim` / `set_ylim` choose ticks and label formatting, `fit` also derives
   bounds from data, and title helpers can enlarge the title band. Direct SSOT
   edits do not run these adjustments. Rendering still validates settings and
   applies safety limits; visible tick positions and label counts depend on range.
 - A tick setting the renderer cannot draw as written is replaced: a spacing that
   would draw thousands of ticks falls back to automatic spacing, and `minor_count`
-  is capped at 99. Each change is reported once as a `figgy.RenderWarning` by the next
+  is capped at 99. Each change is reported once as a `fg.RenderWarning` by the next
   native PNG/RGBA render (`render_rgba`, `to_png`, `savefig`, the PNG widget). Desktop
   windows and the browser (webgpu) backend do not report it.
-- `fig.update("chart_title", text="Line 1\nLine 2", align="center")` aligns the
+- `ax.set_title("Line 1\nLine 2", multialignment="center")` aligns the
   lines of multi-line text (`left`, `center`, `right`); a title taller than its band
   grows the band instead of being clipped. Unicode super/subscripts such as `10⁻³`
   are drawn as super/subscript text.
+- Bounded chart titles accept up to 512 rich characters / eight lines. The rich
+  title holds the full wording; the legacy `title` field is a single-line,
+  160-character compatibility fallback. Category labels and category/value axis
+  names remain single-line. Axis names set before `bar`/`barh`/`boxplot`/`bxp`
+  construction survive; explicit constructor axis names, including `""`, win.
+- `ax.legend(loc="upper left")` places a Cartesian legend; the four supported
+  locations are upper/lower left/right. `fig.update("legend", corner="TopLeft")`
+  edits placement without rebuilding labels. Bounded legends support visibility
+  only; a location request raises an error.
+- `ax.invert_xaxis()` / `ax.invert_yaxis()` toggle Cartesian direction while
+  keeping increasing limits and existing ticks. On `twinx`, Y inversion affects
+  only that secondary axis. Use `fig.update("axis_bottom", major_spacing=2)` for
+  regular ticks; arbitrary `set_xticks`/`set_yticks` positions are not provided.
 - `font=` must name an installed family or `"Liberation Sans"` (or `""` for the
   default); an unknown name raises `ValueError` on the native backend. The browser
   backend cannot see installed fonts and draws an unknown family with the bundled font.
@@ -333,11 +382,13 @@ for run in range(3):
         fig.savefig(f"run-{run + 1:02d}.png")
 ```
 
-You can also obtain the code directly with `edited_fig.to_code()`. An export
-contains settings, not NumPy arrays: recreate the plotted series with the same
-IDs, kinds and DPI before applying it. Axis ranges and titles are included;
-override them afterward when a dataset needs different values. Advanced settings
-use `fig.configure(...)` with ordinary Python dictionaries.
+You can also obtain the code directly with `edited_fig.to_code()`. Recreate
+the plotted series with the same IDs, kinds and DPI before applying it.
+Override axis ranges and titles afterward if the new data needs different
+values. To include the plotted data, save a `.figgy` project or use
+`edited_fig.to_code(mode="standalone")`. For a displayed WebGPU figure, use
+`await edited_fig.to_code_async(mode="standalone")`. The [API guide](docs/MATPLOTLIB_API.md#complete-appearance-controls)
+covers palettes, vectors, contours, annotations, colorbars and bounded materials.
 
 ## Multiple windows
 
@@ -353,8 +404,40 @@ run_events()
 
 Each window can close independently. Run window creation and event processing on
 the Python main thread. For an external main-thread loop, call
-`figgy.desktop.poll_events()` regularly. See the complete
+`fg.desktop.poll_events()` regularly. See the complete
 [multiple-window example](examples/multiple_windows.py).
+
+## Reusable style tokens
+
+Apply appearance without replacing the destination data, axis ranges or wording:
+
+```python
+fig.apply_style("paper")
+style = fig.extract_style()
+style.save("my-style.json")
+other.apply_style(fg.StyleToken.load("my-style.json"), size_scale=1.25)
+```
+
+Declare defaults once within a script; new Figures and later additions inherit
+them, while explicit constructor arguments take precedence:
+
+```python
+fg.use_style("dashboard.operations")
+fig, ax = fg.subplots()
+ax.plot(time, latency, style_key="service-a", label="Service A")
+ax.plot([0, 10], [150, 150], style_key="warning", label="Supplied limit")
+
+with fg.style_context("publication.nature"):
+    paper, paper_ax = fg.subplots(figsize=(89 / 25.4, 62 / 25.4), dpi=300)
+fg.use_style(None)
+```
+
+Twenty presets include fourteen task profiles for publication, measurement,
+print, teaching, presentations and seven dashboard purposes. Screen profiles
+offer light/dark and compact/comfortable variants. See the
+[catalog with actual renders](docs/STYLE_PROFILES.md) and
+[style token guide](docs/STYLE_TOKENS.md). Scale and wording changes require
+explicit opt-in; declarations are local to the current execution context.
 
 ## Jupyter
 
@@ -365,9 +448,9 @@ jupyter lab examples/interactive.ipynb
 
 ```python
 import numpy as np
-import figgyplot as figgy
+import figgyplot as fg
 
-fig, ax = figgy.subplots(backend="webgpu")
+fig, ax = fg.subplots(backend="webgpu")
 x = np.linspace(0, 20, 100_000, dtype=np.float32)
 ax.plot(x, np.sin(x), id="signal", label="Signal")
 ax.set_title("Edit in the browser")
@@ -385,9 +468,12 @@ Wait for pending browser edits before reading or exporting the Python state:
 ```python
 await fig.sync()
 code = fig.to_code()
-await fig.savefig_async("edited.png", dpi=240)
+await fig.savefig_async("edited.png", dpi=240, timeout=180)
 ```
 
+The default timeout is 60 seconds. The example allows three minutes for
+high-resolution output on software GPUs. The Jupyter toolbar groups the
+save button, format and resolution scale.
 Create all series before displaying the widget. Browser export is asynchronous;
 there is no silent fallback when WebGPU is unavailable. An explicit kernel PNG
 fallback is available when a native kernel GPU exists. See
@@ -405,29 +491,29 @@ commands and expected outputs.
 | [multiple_windows.py](examples/multiple_windows.py) | Edit independent figures in separate windows |
 | [quickstart.py](examples/quickstart.py) | Plot and export a PNG |
 | [interactive.ipynb](examples/interactive.ipynb) | Browser WebGPU editing in Jupyter |
+| [renderer_019.py](examples/renderer_019.py) | Compare all built-in themes on four charts, including a waterfall |
+| [renderer_019_editing.py](examples/renderer_019_editing.py) | Edit a Gantt chart, zoom inset, energy levels and Feynman diagram |
 
 ## Scope and performance
 
-The Python API provides **line/scatter/errorbar plots, histograms, heatmaps, contours, categorical bars, boxplots, pies and donuts**, with
-multiple series on one Axes, linear/log and inverted axes, picking, editable
-text/legend/styles, and PNG export. Cartesian plots support Precise, Sketch,
-Constellation and Milkyway draw modes. **Milkyway accepts line-only series;
-scatter and marker lines are intentionally disabled.** Constellation uses
-marker lines so stars remain at source samples.
+The Python API includes line and scatter plots, statistical and field plots,
+Gantt charts, 3D meshes, energy levels and Feynman diagrams. Named grids can
+combine Cartesian, categorical, box-plot and radar panels. Pie, donut and
+sunburst charts use a dedicated Figure. Native desktop and Jupyter WebGPU offer
+chart editing and PNG, SVG and PDF export. The [renderer 0.19 guide](docs/RENDERER_019.md)
+lists constructors, layout controls and export behavior.
 
-Pies/donuts on both native and browser WebGPU hosts expose 11 upstream materials, camera tilt, extrusion, rounded
-corners, textures and slice editing. Their bounded model contains up to 64
-categories and uses the upstream radial renderer on the shared GPU device.
-All chart families support native desktop and Jupyter WebGPU editing and PNG export.
-Categorical bars and boxplots use their upstream bounded models; histograms and
-contours use resident Cartesian columns. Multi-panel figures remain unsupported.
+Cartesian plots support Precise, Sketch, Constellation and Milkyway draw modes.
+Milkyway accepts line-only series. Constellation uses marker lines so stars
+remain at source samples. Pie and donut properties include material, camera
+tilt, extrusion, rounded corners, textures and slice appearance.
 
 `figsize` is in inches; `fontsize`, `linewidth` and `markersize` use points.
 Native Cartesian arrays are uploaded to a resident GPU column pool and reused during edits.
 Source-array mutations do not change the figure after upload. There is no
 automatic downsampling or streaming fallback; exceeding a device’s allocation
 limit raises an error. `fig.close()` releases a figure’s resources;
-`figgy.release_gpu()` releases the shared native context after all figures close.
+`fg.release_gpu()` releases the shared native context after all figures close.
 
 See the measured [Linux / Radeon 8060S results](benchmarks/LINUX_GPU_RESULTS.md)
 and [Windows results](benchmarks/WINDOWS_GPU_RESULTS.md), including methodology,
@@ -436,16 +522,15 @@ rates are reported separately; they are not monitor FPS measurements.
 
 ## Renderer and documentation
 
-The native extension uses the published **figgy-renderer 0.18.1** and
-**figgy-model 0.12.1** crates from crates.io, pinned in `Cargo.lock`.
-The packaged browser kernel is built from their upstream release commit
-`f3f569c4c0e32d3d0682632444b6fe7ce84cba8d` with a recorded web-binding patch
-for non-borrowing GPU completion and current annotation hit geometry.
-Asset provenance checks pair the registry versions and checksums with that
-source revision and verify the binding patch hash. Rust owns chart layout,
-rendering, picking and drag policies; this repository adds the NumPy-facing API,
-native editing host, browser widgets and Python settings export.
+The native extension pins **figgy-renderer 0.19.8** and
+**figgy-model 0.13.4** from crates.io. The packaged browser kernel is built
+from the renderer release revision and includes the same model sources. The [integration guide](docs/RENDERER_019.md)
+records the pin and rebuild command. Rust owns layout, rendering, picking and
+drag behavior. This repository provides the Python and NumPy API, desktop host,
+Jupyter widget, and Python settings export.
 
+- [Renderer 0.19 API](docs/RENDERER_019.md) — charts, editing, export and local MCP tools
+- [Share an editable chart with its data](docs/RENDERER_019.md#share-an-editable-chart-with-its-data)
 - [Desktop editor guide](docs/DESKTOP_EDITOR.md) — controls and screenshots
 - [Documentation index](docs/README.md) — user guides and validation reports
 - [Chart and style API](docs/CHART_TYPES.md) — chart constructors, materials and draw modes

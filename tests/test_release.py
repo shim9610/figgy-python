@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import runpy
+import shlex
 import subprocess
 import tarfile
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ import zipfile
 import pytest
 
 pytest.importorskip("tomllib", reason="Release tooling runs on Python 3.12")
-pytest.importorskip("yaml")
+yaml = pytest.importorskip("yaml")
 pytest.importorskip("packaging")
 ROOT = Path(__file__).resolve().parents[1]
 release = runpy.run_path(str(ROOT / "scripts/prepare_release.py"))
@@ -157,10 +158,23 @@ def test_index_download_cannot_use_another_build(inputs, monkeypatch):
         download["verify_download"](wheel, manifest, "0.3.0")
 
 
+def test_index_install_prepares_declared_dependencies_before_isolated_download():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
+    steps = workflow["jobs"]["install"]["steps"]
+    script = next(step["run"] for step in steps if "scripts/check_testpypi.py" in step.get("run", ""))
+    before, after = script.split("scripts/check_testpypi.py")
+    # The index install uses --no-deps. Read runtime markers and widget extras
+    # from the package metadata without installing the project from checkout.
+    command = next(shlex.split(line) for line in before.splitlines() if line.startswith("uv pip install "))
+    assert "-r" in command and command[command.index("-r") + 1] == "pyproject.toml"
+    assert "--extra" in command and command[command.index("--extra") + 1] == "notebook"
+    assert after.index("-m pip check") < after.index("scripts/check_installed.py")
+
+
 @pytest.mark.parametrize("target", ["testpypi", "pypi"])
 @pytest.mark.parametrize("corrupt", [None, "download", "installed"])
 def test_download_uses_isolated_index_and_rejects_bad_bytes(inputs, monkeypatch, corrupt, target):
-    manifest = release["prepare"](*inputs)
+    release["prepare"](*inputs)
     wheel = next(inputs[2].glob("*cp312*manylinux*.whl"))
     tag = next(iter(release["parse_wheel_filename"](wheel.name)[3]))
     monkeypatch.setitem(download["main"].__globals__, "sys_tags", lambda: iter([tag]))

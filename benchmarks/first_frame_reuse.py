@@ -30,7 +30,7 @@ def worker(args):
     for index in range(args.following+1):
         initialize, (figure, ax) = timed(lambda: figgy.subplots(backend='native'))
         try:
-            register, _ = timed(lambda: ax.plot(x, y, linewidth=1.5, color='#1f77b4', id='signal')
+            register, _ = timed(lambda ax=ax: ax.plot(x, y, linewidth=1.5, color='#1f77b4', id='signal')
                                 if args.kind == 'line' else ax.scatter(x, y, s=9, color='#1f77b4', id='signal'))
             draw, pixels = timed(figure.render_rgba)
             # All validation is outside the measured interval. The same data

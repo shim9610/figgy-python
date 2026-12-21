@@ -12,7 +12,9 @@ software Vulkan and should be considered separately.
 Actual Windows/RTX 4070 Ti measurements are recorded in
 [Windows benchmarks](WINDOWS_RESULTS.md). The follow-up
 [Windows GPU comparison](WINDOWS_GPU_RESULTS.md) adds fastplotlib, VisPy and
-actual pyqtgraph OpenGL rendering.
+actual pyqtgraph OpenGL rendering. The
+[macOS Apple M4 report](MACOS_GPU_RESULTS.md) repeats that comparison on Metal
+and compares `figgyplot 0.3.0` with the 0.4.0 candidate on the same machine.
 
 Report charts are rendered with Figgy one panel at a time, then arranged as
 images. SVG embeds the finished PNG.
@@ -67,8 +69,9 @@ allocation failure or speed result. Default matplotlib, Figgy and pyqtgraph
 completed the same input.
 
 These are software Vulkan measurements. For hardware Vulkan, see the Windows
-and Linux reports linked above. Windows/DX12 and macOS/Metal need separate
-measurements.
+and Linux reports linked above. Apple M4 / Metal measurements for the
+`figgyplot 0.4.0` candidate are in [macOS benchmarks](MACOS_GPU_RESULTS.md).
+Windows/DX12 still needs separate measurements.
 
 ## Line
 

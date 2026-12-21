@@ -7,9 +7,8 @@ import sys
 import numpy as np
 import pytest
 
-import figgyplot as fg
 from figgyplot.review import Session
-from figgyplot._review_diff import changes, persistent, preserved
+from figgyplot._review_diff import changes, preserved
 from recovery_assertions import RecordedUploads, record_uploads, assert_arrays, assert_cached_columns, assert_cached_bounded, assert_renderer_columns
 
 
@@ -22,6 +21,7 @@ def create(session, id='plot', family='line', uploads=None):
     if family=='line':ax.plot([0,1],[2,3],id='signal')
     elif family=='mapped':ax.scatter([0,1],[2,3],c=[1,2],s=[2,4],id='mapped')
     elif family=='matrix':ax.imshow([[1,2],[3,4]],id='field')
+    elif family=='sparse_matrix':ax.imshow([[1,2],[np.nan,np.nan],[3,4]],id='field')
     elif family=='vector':ax.quiver([0,1],[1,2],[2,1],[1,3],id='arrows')
     elif family=='vector_grid':ax.quiver([0,1],[1,2],[[2,1],[1,3]],[[1,2],[3,1]],values=[[1,2],[3,4]],id='arrows')
     elif family=='fill_pair':ax.fill_between([0,1],[2,3],[1,2],id='band')
@@ -35,7 +35,7 @@ def create(session, id='plot', family='line', uploads=None):
     return fig
 
 
-@pytest.mark.parametrize('family',['line','mapped','matrix','vector','vector_grid','fill_pair','pie','bar','box','radar','panels'])
+@pytest.mark.parametrize('family',['line','mapped','matrix','sparse_matrix','vector','vector_grid','fill_pair','pie','bar','box','radar','panels'])
 @pytest.mark.parametrize('backend',['native','webgpu'])
 def test_complete_binary_checkpoint_restores_all_families(tmp_path,family,backend,monkeypatch):
     original={}
@@ -51,7 +51,10 @@ def test_complete_binary_checkpoint_restores_all_families(tmp_path,family,backen
         assert session.events()==[signal]
         checkpoint=session.feedback(signal['work_id'])['round']['documents']['plot']
         assert checkpoint['baseline']==baseline and checkpoint['approval']['settings']==approved
-        if family in ('pie','bar','box','radar'):assert checkpoint['bounded_data']
+        if family == 'pie':assert checkpoint['bounded_data']
+        else:assert checkpoint['columns']
+        if family == 'box': assert checkpoint['composites']
+        if family == 'sparse_matrix': assert checkpoint['columns']['field/z/1']['allow_missing'] is True
         assert 'Keep this title' not in json.dumps(approved)
         assert_cached_columns(tmp_path/'cache',checkpoint,original)
         assert_cached_bounded(tmp_path/'cache',checkpoint,family)
@@ -66,7 +69,8 @@ def test_complete_binary_checkpoint_restores_all_families(tmp_path,family,backen
 
 def test_all_figure_barrier_comments_and_idempotent_submission(tmp_path):
     with Session(tmp_path,backend='webgpu') as session:
-        a=create(session,'a');b=create(session,'b')
+        a = create(session, 'a')
+        create(session, 'b')
         session.start();a.axes[0].set_title('Human edit')
         accepted=session.submit('a','request_changes',comments='Move the legend')
         assert not session.events()
@@ -379,3 +383,21 @@ def test_runner_timeout_preserves_approved_work(tmp_path):
         with pytest.raises(subprocess.TimeoutExpired):session.regenerate(work,timeout=.1)
         assert session.events()[0]['work_id']==work
         assert session.status['error']['type']=='TimeoutExpired'
+
+
+@pytest.mark.parametrize('backend', ['native', 'webgpu'])
+def test_checkpoint_does_not_replace_columns_with_composite_fields(tmp_path, backend):
+    with Session(tmp_path, backend=backend) as session:
+        fig = session.figure(id='dist')
+        fig.data.add('d/record::median', [5, 7, 9])
+        with pytest.raises(ValueError, match='already exists'):
+            fig.axes[0].violinplot([1, 2, 3], id='d')
+        assert fig.data.keys() == ('d/record::median',)
+        fig.axes[0].violinplot([1, 2, 3], id='v')
+        with pytest.raises(ValueError, match='already exists'):
+            fig.data.add('v/record::median', [5, 7, 9])
+        session.start()
+        session.submit('dist', 'request_changes', comments='Check samples')
+        checkpoint = session.feedback(session.events()[0]['work_id'])['round']['documents']['dist']
+        for key, expected in [('d/record::median', [5, 7, 9]), ('v/record::median', [2])]:
+            np.testing.assert_array_equal(np.load(tmp_path / checkpoint['columns'][key]['file']), expected)

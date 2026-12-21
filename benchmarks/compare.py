@@ -3,13 +3,14 @@
 Every timing ends at a completed 960x600 RGBA readback. Data generation/import
 time is excluded, initialization and registration/fit are reported separately.
 Matplotlib defaults and simplification-disabled lines are separate competitors.
-No figgy downsampling or screenshot-cache hits are used.
+No figgy downsampling is used. figgyplot 0.4 reuses an unchanged frame inside
+the renderer, so its repeated-redraw timing measures that reuse rather than a
+new draw; compare view/style edits, which force a redraw on every backend.
 """
 from __future__ import annotations
 
 import argparse
 import csv
-import gc
 import importlib.metadata
 import io
 import json
@@ -277,7 +278,7 @@ def main():
               "python": sys.version, "platform": platform.platform(), "processor": platform.processor(),
               "cpu_affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
               "cpu_quota": Path("/sys/fs/cgroup/cpu.max").read_text().strip() if Path("/sys/fs/cgroup/cpu.max").exists() else None,
-              "versions": {name: version(name) for name in ["figgy-python", "numpy", "matplotlib", "pyqtgraph", "PySide6", "psutil", "fastplotlib", "pygfx", "wgpu", "vispy"]},
+              "versions": {name: version(name) for name in ["figgyplot", "figgy-python", "numpy", "matplotlib", "pyqtgraph", "PySide6", "psutil", "fastplotlib", "pygfx", "wgpu", "vispy"]},
               "environment": {key: os.environ.get(key) for key in ["WGPU_BACKEND", "VK_DRIVER_FILES", "QT_QPA_PLATFORM", "LP_NUM_THREADS",
                               "QT_SCALE_FACTOR", "QT_AUTO_SCREEN_SCALE_FACTOR", "QT_ENABLE_HIGHDPI_SCALING", "QT_SCREEN_SCALE_FACTORS", "WAYLAND_DISPLAY"]}, "rows": []}
     # Query the renderer's own layout once, outside worker timing/RSS.
