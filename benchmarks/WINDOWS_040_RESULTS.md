@@ -1,4 +1,8 @@
-# Windows RTX 4070 Ti benchmarks for figgyplot 0.4.0
+# Windows RTX 4070 Ti benchmarks for the figgyplot 0.4.0 candidates
+
+These December 2026 timings cover two development builds and the published
+0.3.0 wheel. The 0.4.1 release includes a [later change to axis-limit edits](https://github.com/shim9610/figgy-python/commit/39f54b6534de01e5c60304df115edc83704c84c7).
+We did not benchmark 0.4.1 in this comparison.
 
 2026-12-17 (Asia/Seoul). Re-runs the [Windows GPU comparison](WINDOWS_GPU_RESULTS.md)
 and [Windows heatmap comparison](WINDOWS_RESULTS.md) for the `figgyplot 0.4.0`
@@ -36,7 +40,7 @@ interleaved rounds to separate version changes from run-to-run noise.
   RTX 4070 Ti 12 GiB, driver 617.14 (same as October).
 - Python 3.13.1; NumPy 2.5.5; matplotlib 3.11.2; fastplotlib 0.7.0 /
   pygfx 0.17.0 / wgpu-py 0.33.0; VisPy 0.17.0; pyqtgraph 0.14.0 / PySide6 6.12.1.
-- figgyplot 0.4.0 release wheel built from source with Rust 1.99.0 / MSVC;
+- figgyplot 0.4.0 candidate built from source with Rust 1.99.0 / MSVC;
   figgyplot 0.3.0 from the PyPI Windows wheel in a separate virtual environment.
 - Figgy selected **Vulkan / DiscreteGpu**. VisPy and pyqtgraph use NVIDIA OpenGL.
 - Harness: [`compare.py`](compare.py) with the version-recording change from the
@@ -44,7 +48,7 @@ interleaved rounds to separate version changes from run-to-run noise.
   completed 960×600 RGBA readback, medians of five repetitions, no downsampling.
 - The very first Figgy worker after the fresh build took 1.0 s for its first
   frame (cold driver pipeline cache); later runs of the same condition took
-  0.52 s. That first-row value is kept in the JSON but is not representative.
+  0.52 s. Treat this first measurement as a cold start.
 
 ## Axis-limit edit + redraw (ms)
 
@@ -134,8 +138,8 @@ suggesting partial frame reuse helps when only style changes.
 
 ## Update 2026-12-18: renderer 0.19.8 candidate (figgy master `ef1487aa`)
 
-figgy-renderer 0.19.8 is not on crates.io yet. The latest wrapper PR head,
-figgy-python `f0a5f5f` (PR #23), was built with the same `Cargo.toml` change as
+On December 18, before figgy-renderer 0.19.8 was published on crates.io,
+we built figgy-python `f0a5f5f` (PR #23) with the same `Cargo.toml` change as
 the [macOS check](MACOS_GPU_RESULTS.md): renderer `=0.19.7` / model `=0.13.4`
 plus a `[patch.crates-io]` entry for both crates at figgy master
 `ef1487aaacb5adb475639cf7701a1e2e3dd6f856` (PRs #693 and #697). Only the two
@@ -264,22 +268,28 @@ each lazily compiled module larger than in 0.3.0.
 **Registration** (`imshow` of 4M cells) is unchanged within noise (252 → 261
 ms).
 
-Results: `results/windows-rtx4070ti-ef1487aa-{gpu-line,gpu-scatter,heatmap}.{json,csv}`,
-`results/windows-rtx4070ti-version-{030,040,0198}[-heatmap]-r{1,2,3}.json`,
-`results/windows-rtx4070ti-renderer692-check.jsonl`.
-
 ## Reproduce
+
+Run the commands below from the repository root. Use the wrapper revision
+`cd9ff1a` for the December 17 build and the benchmark scripts from
+`f0a5f5f`. For the December 18 build, use `f0a5f5f` with the renderer patch
+described above and a separate virtual environment. Run one warm-up before
+measuring that build.
+
+The commands write fresh JSON, CSV and chart files to a temporary directory.
+The SVGs in this report show the original runs.
+Run [renderer_692_check.py](renderer_692_check.py) in three fresh processes
+per build for the single-line stage timings. Pass the build name as its label. For the version tables, repeat the three `compare.py` commands with
+`--backends figgy` in each environment, alternating builds for three rounds.
+Choose a separate output directory for each build and round.
 
 ```powershell
 $env:RUSTUP_TOOLCHAIN = '1.99.0'
+$out = Join-Path $env:TEMP ("figgyplot-" + [guid]::NewGuid().ToString())
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install ".[desktop,notebook,benchmark,benchmark-gpu,test]"
-.\.venv\Scripts\python.exe benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds line --signals smooth noisy --backends figgy matplotlib-default matplotlib-unsimplified pyqtgraph-opengl fastplotlib vispy --repeats 5 --timeout 120 --output benchmarks/results/windows-rtx4070ti-040-gpu-line.json
-.\.venv\Scripts\python.exe benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds scatter --signals noisy --backends figgy matplotlib-default fastplotlib vispy --repeats 5 --timeout 120 --output benchmarks/results/windows-rtx4070ti-040-gpu-scatter.json
-.\.venv\Scripts\python.exe benchmarks/compare.py --sizes 100000 1000000 4000000 --kinds heatmap --backends figgy matplotlib-default --repeats 5 --timeout 120 --output benchmarks/results/windows-rtx4070ti-040-heatmap.json
-.\.venv\Scripts\python.exe benchmarks/plot_results.py benchmarks/results/windows-rtx4070ti-040-gpu-line.json benchmarks/results/windows-rtx4070ti-040-gpu-scatter.json benchmarks/results/windows-rtx4070ti-040-heatmap.json --metric view_change --output benchmarks/results/windows-rtx4070ti-040-gpu-comparison --subtitle "Windows 11 / RTX 4070 Ti, figgyplot 0.4.0 (cd9ff1a), axis-limit edit + redraw, 5 repeats, 960 x 600 RGBA"
+.\.venv\Scripts\python.exe benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds line --signals smooth noisy --backends figgy matplotlib-default matplotlib-unsimplified pyqtgraph-opengl fastplotlib vispy --repeats 5 --timeout 120 --output "$out/gpu-line.json"
+.\.venv\Scripts\python.exe benchmarks/compare.py --sizes 100000 1000000 5000000 --kinds scatter --signals noisy --backends figgy matplotlib-default fastplotlib vispy --repeats 5 --timeout 120 --output "$out/gpu-scatter.json"
+.\.venv\Scripts\python.exe benchmarks/compare.py --sizes 100000 1000000 4000000 --kinds heatmap --backends figgy matplotlib-default --repeats 5 --timeout 120 --output "$out/heatmap.json"
+.\.venv\Scripts\python.exe benchmarks/plot_results.py "$out/gpu-line.json" "$out/gpu-scatter.json" "$out/heatmap.json" --metric view_change --output "$out/gpu-comparison" --subtitle "Windows 11 / RTX 4070 Ti, axis-limit edit + redraw, 5 repeats, 960 x 600 RGBA"
 ```
-
-Version rounds used the same command with `--backends figgy` from a 0.3.0
-virtual environment and the 0.4.0 one alternately, writing
-`results/prev-run-20261217/windows-rtx4070ti-version-{030,040}[-heatmap]-r{1,2,3}.json`.
