@@ -1,12 +1,49 @@
 """Chart constructors: host-side statistics and upstream declarative models."""
 import json
 import math
+import operator
 import numpy as np
 from . import _style_runtime, _chart_text
 from ._document import family as family
 from ._validation import alpha_value, finite_range
 from ._lines import stroke_pattern
 from ._markers import point_shape
+
+
+_MAX_HIST_BINS = 1_000_000
+
+
+def _bounded_bins(x, bins, bounds, weights):
+    """Check the count before NumPy allocates edges, including skewed FD data."""
+    error = f"hist bins must not exceed {_MAX_HIST_BINS}"
+    if isinstance(bins, str):
+        # histogram_bin_edges itself allocates the entire result. Use the same
+        # width estimators as histogram, relocated in NumPy 2.0.
+        try:
+            from numpy.lib._histograms_impl import _get_outer_edges, _hist_bin_selectors
+        except ImportError:
+            from numpy.lib.histograms import _get_outer_edges, _hist_bin_selectors
+        if bins not in _hist_bin_selectors:
+            raise ValueError(f"unknown hist bins estimator {bins!r}")
+        if weights is not None:
+            raise TypeError("hist automatic bins do not support weights")
+        low, high = _get_outer_edges(x, bounds)
+        if bounds is not None:
+            x = x[(x >= low) & (x <= high)]
+        width = _hist_bin_selectors[bins](x, (low, high)) if x.size else 0
+        if not width:
+            return 1
+        count = (float(high) - float(low)) / float(width)
+        if not math.isfinite(count) or count > _MAX_HIST_BINS:
+            raise ValueError(error)
+        return max(1, math.ceil(count))
+    try:
+        count = operator.index(bins)
+    except TypeError:
+        count = len(bins) - 1
+    if count > _MAX_HIST_BINS:
+        raise ValueError(error)
+    return bins
 
 
 class BoundedArtist:
@@ -338,6 +375,7 @@ class ChartMethods:
         weights = None if weights is None else _array(weights)
         if weights is not None and (weights.size != x.size or not np.isfinite(weights).all()):
             raise ValueError('weights must be finite and match samples')
+        bins = _bounded_bins(x, bins, range, weights)
         counts, edges = np.histogram(x, bins=bins, range=range, weights=weights, density=density)
         kwargs.setdefault('gap', 0)
         return counts, edges, self.stairs(counts, edges, alpha=alpha, **kwargs)

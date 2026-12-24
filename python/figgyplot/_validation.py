@@ -1,7 +1,20 @@
 """Numeric public-argument validation, independent of plotting objects."""
+import json
 import math
 
 import numpy as np
+
+
+from ._native import _RENDER_LIMITS_JSON
+
+_CANVAS_LIMIT = json.loads(_RENDER_LIMITS_JSON)["canvas_px"]
+
+
+def canvas_pixels(figsize, dpi):
+    pixels = tuple(float(v) * float(dpi) for v in figsize)
+    if any(not math.isfinite(v) or not 1 <= round(v) <= _CANVAS_LIMIT for v in pixels):
+        raise ValueError(f"canvas dimensions must be 1..{_CANVAS_LIMIT} logical pixels")
+    return tuple(map(round, pixels))
 
 
 def number(value, name, *, positive=False):

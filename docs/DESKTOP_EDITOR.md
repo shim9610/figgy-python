@@ -382,6 +382,9 @@ change the mapping of data values to colors as well as the colorbar ticks.
 Zero or negative samples do not prevent switching to logarithmic display. They
 are omitted from the log view; the original data is preserved. If the current
 limits cross zero, the scale selector fits the positive data range automatically.
+For X and Y data containing zero or negative values and at least two distinct
+positive values, this fit adds 5% of the positive log span at each end to
+keep endpoint markers visible. Color limits receive no extra padding.
 With no positive samples it opens an empty log view from 1 to 10. Existing
 positive limits are preserved. The same rule applies to color values and to
 Python's `set_xscale("log")` / `set_yscale("log")` helpers. These Python axis

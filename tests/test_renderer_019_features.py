@@ -437,7 +437,7 @@ def test_log_scale_switch_uses_the_same_drawable_samples_as_fit(backend, axis):
         ax.plot(*(coords if axis == "y" else coords[::-1]))
         getattr(ax, "set_" + axis + "scale")("log")
         limits = getattr(ax, "get_" + axis + "lim")
-        assert limits() == pytest.approx([1, 3])
+        assert limits() == pytest.approx([3**-.05, 3**1.05])
         fig.fit(0)
         assert limits() == pytest.approx([1, 3])
 

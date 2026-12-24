@@ -12,6 +12,28 @@ from ._lines import stroke_pattern
 from ._native import series_template_json, coordinate_defaults_json
 
 
+_MAX_HEX_CELLS = 4_194_304
+_MAX_SEEDS = 4096
+_MAX_PATH_STEPS = 65_536
+_MAX_TOTAL_STEPS = 250_000
+
+
+def _hex_shape(gridsize):
+    def dimension(n):
+        if not isinstance(n, (int, np.integer)) or not 2 <= n <= 8192:
+            raise ValueError("hexbin gridsize must be an integer in 2..8192 per axis")
+        return int(n)
+
+    if np.isscalar(gridsize):
+        nx = dimension(gridsize)
+        ny = max(2, round(nx / math.sqrt(3)))
+    else:
+        nx, ny = map(dimension, gridsize)
+    if nx * ny > _MAX_HEX_CELLS:
+        raise ValueError(f"hexbin gridsize exceeds {_MAX_HEX_CELLS} cells")
+    return nx, ny
+
+
 def template(kind):
     return json.loads(series_template_json(kind))
 
@@ -459,20 +481,31 @@ class AdvancedMethods:
             raise TypeError("unsupported streamplot options: " + ", ".join(kwargs))
         if not math.isfinite(float(maxlength)) or maxlength <= 0:
             raise ValueError("maxlength must be positive and finite")
-        nx = max(2, round(12 * density))
-        ny = max(2, round(12 * density))
-        seeds = (
-            np.asarray(start_points, dtype=float)
-            if start_points is not None
-            else np.stack(
-                np.meshgrid(np.linspace(x[0], x[-1], nx), np.linspace(y[0], y[-1], ny)),
+        step = float(min(np.diff(x).min(), np.diff(y).min())) * 0.35
+        if not math.isfinite(step) or step <= 0:
+            raise ValueError("grid spacing must be finite and positive")
+        steps = float(maxlength) * math.hypot(np.ptp(x), np.ptp(y)) / step
+        if not math.isfinite(steps) or steps > _MAX_PATH_STEPS:
+            raise ValueError(f"streamplot maxlength exceeds {_MAX_PATH_STEPS} steps per direction")
+        limit = max(2, int(steps))
+        if start_points is None:
+            side = 12 * float(density)
+            if not math.isfinite(side) or round(side) ** 2 > _MAX_SEEDS:
+                raise ValueError(f"streamplot density exceeds {_MAX_SEEDS} seeds")
+            n = max(2, round(side))
+            seeds = np.stack(
+                np.meshgrid(np.linspace(x[0], x[-1], n), np.linspace(y[0], y[-1], n)),
                 axis=-1,
             ).reshape(-1, 2)
-        )
-        if seeds.ndim != 2 or seeds.shape[1] != 2:
-            raise ValueError("start_points must have shape (N, 2)")
-        step = min(np.diff(x).min(), np.diff(y).min()) * 0.35
-        limit = max(2, int(float(maxlength) * math.hypot(np.ptp(x), np.ptp(y)) / step))
+        else:
+            if not hasattr(start_points, "__len__") or getattr(start_points, "ndim", 1) == 0:
+                raise ValueError("start_points must have shape (N, 2)")
+            if len(start_points) > _MAX_SEEDS:
+                raise ValueError(f"streamplot start_points exceeds {_MAX_SEEDS} seeds")
+            seeds = np.asarray(start_points)
+            if seeds.ndim != 2 or seeds.shape[1] != 2:
+                raise ValueError("start_points must have shape (N, 2)")
+            seeds = seeds.astype(float, copy=False)
 
         def velocity(p):
             px, py = p
@@ -492,9 +525,16 @@ class AdvancedMethods:
             norm = np.linalg.norm(d)
             return d / norm if np.isfinite(norm) and norm > 1e-12 else None
 
+        # Charge actual work, since most paths exit the field early.
+        remaining = _MAX_TOTAL_STEPS
+
         def integrate(seed, direction):
+            nonlocal remaining
             path = [seed.copy()]
             for _ in range(limit):
+                if remaining == 0:
+                    raise ValueError(f"streamplot exceeds {_MAX_TOTAL_STEPS} total steps")
+                remaining -= 1
                 d = velocity(path[-1])
                 if d is None:
                     break
@@ -856,6 +896,14 @@ class AdvancedMethods:
             raise ValueError("triangles must contain valid integer vertex triples")
         if len(x) != len(y):
             raise ValueError("vertex coordinates must align")
+        # Bound temporary gathers even for large meshes. Either winding is valid.
+        for offset in range(0, len(tri), 65536):
+            faces = tri[offset:offset + 65536]
+            x0, x1, x2 = x[faces].astype(float, copy=False).T
+            y0, y1, y2 = y[faces].astype(float, copy=False).T
+            area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+            if not np.isfinite(area).all() or np.any(area == 0):
+                raise ValueError("triangles must have finite, nonzero area")
         if shading not in ("gouraud", "interpolated", "flat"):
             raise ValueError("shading must be gouraud or flat")
         at = "Vertices" if shading in ("gouraud", "interpolated") else "Faces"
@@ -1699,6 +1747,11 @@ class AdvancedMethods:
         from ._features import colorbar
         from .figure import _numeric_array
 
+        nx, ny = _hex_shape(gridsize)
+        if mincnt is not None and (
+            not isinstance(mincnt, (int, np.integer)) or isinstance(mincnt, bool) or mincnt < 0
+        ):
+            raise ValueError("hexbin mincnt must be a nonnegative integer")
         x, y = _numeric_array(x), _numeric_array(y)
         if x.ndim != 1 or y.shape != x.shape or not x.size:
             raise ValueError("x/y must be aligned one-dimensional samples")
@@ -1726,13 +1779,6 @@ class AdvancedMethods:
             if extent is not None:
                 raise ValueError("hexbin requires finite samples within extent")
             raise ValueError("hexbin requires finite samples")
-        nx, ny = (
-            (int(gridsize), max(2, round(int(gridsize) / math.sqrt(3))))
-            if np.isscalar(gridsize)
-            else map(int, gridsize)
-        )
-        if min(nx, ny) < 2:
-            raise ValueError("gridsize must be at least two per axis")
         xmin, xmax, ymin, ymax = (
             extent
             if extent is not None
@@ -1763,13 +1809,12 @@ class AdvancedMethods:
         choose = d1 < d0
         i = np.where(choose, i1, i0)
         j = np.where(choose, j1, j0)
-        z = np.full((ny, nx), np.nan)
         flat = j * nx + i
         if C is None:
-            counts = np.bincount(flat, minlength=nx * ny).reshape(ny, nx)
-            z[:] = counts
-            z[counts < (1 if mincnt is None else mincnt)] = np.nan
+            z = np.bincount(flat, minlength=nx * ny).reshape(ny, nx).astype(float)
+            z[z < (1 if mincnt is None else mincnt)] = np.nan
         else:
+            z = np.full((ny, nx), np.nan)
             for cell in np.unique(flat):
                 vals = C[flat == cell]
                 if len(vals) >= (1 if mincnt is None else mincnt):

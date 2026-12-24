@@ -973,6 +973,24 @@ fn positive_data_bounds(
         return Ok((1., 10.));
     };
     if extent.max > min {
+        // A mixed-sign domain loses the linear fit margins when nonpositive
+        // values are discarded. Match the 5% Cartesian fit in log space so
+        // the two extreme markers aren't clipped by the plot boundary.
+        if matches!(axis, "x" | "y") && extent.min <= 0. {
+            let low = min.log10();
+            let high = extent.max.log10();
+            let pad = (high - low) * 0.05;
+            let lower = 10f64.powf(low - pad);
+            let upper = 10f64.powf(high + pad);
+            return Ok((
+                if lower > 0. { lower.min(min) } else { min },
+                if upper.is_finite() {
+                    upper.max(extent.max)
+                } else {
+                    extent.max
+                },
+            ));
+        }
         Ok((min, extent.max))
     } else {
         let lower = min / 10.;
