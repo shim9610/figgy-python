@@ -20,23 +20,27 @@ def _bounded_bins(x, bins, bounds, weights):
         # histogram_bin_edges itself allocates the entire result. Use the same
         # width estimators as histogram, relocated in NumPy 2.0.
         try:
-            from numpy.lib._histograms_impl import _get_outer_edges, _hist_bin_selectors
+            from numpy.lib import _histograms_impl as histograms
         except ImportError:
-            from numpy.lib.histograms import _get_outer_edges, _hist_bin_selectors
-        if bins not in _hist_bin_selectors:
+            from numpy.lib import histograms as histograms
+        if bins not in histograms._hist_bin_selectors:
             raise ValueError(f"unknown hist bins estimator {bins!r}")
         if weights is not None:
             raise TypeError("hist automatic bins do not support weights")
-        low, high = _get_outer_edges(x, bounds)
+        low, high = histograms._get_outer_edges(x, bounds)
         if bounds is not None:
             x = x[(x >= low) & (x <= high)]
-        width = _hist_bin_selectors[bins](x, (low, high)) if x.size else 0
+        width = histograms._hist_bin_selectors[bins](x, (low, high)) if x.size else 0
         if not width:
             return 1
-        count = (float(high) - float(low)) / float(width)
+        # Match NumPy's scalar dtypes through subtraction and division. A
+        # float64 promotion before subtracting can move a float32 ratio just
+        # above an integer and produce an extra bin.
+        with np.errstate(over="ignore", invalid="ignore"):
+            count = np.ceil(histograms._unsigned_subtract(high, low) / width)
         if not math.isfinite(count) or count > _MAX_HIST_BINS:
             raise ValueError(error)
-        return max(1, math.ceil(count))
+        return max(1, int(count))
     try:
         count = operator.index(bins)
     except TypeError:

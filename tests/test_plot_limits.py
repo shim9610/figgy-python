@@ -105,3 +105,11 @@ def test_automatic_histogram_matches_numpy(ax, bins):
     expected = np.histogram(samples, bins=bins, range=(-1, 3))
     np.testing.assert_array_equal(counts, expected[0])
     np.testing.assert_array_equal(edges, expected[1])
+
+
+def test_histogram_estimator_preserves_float32_rounding(ax):
+    samples = np.linspace(-0.1, 2.0, 4, dtype=np.float32)
+    counts, edges, _ = ax.hist(samples, bins="sqrt")
+    expected = np.histogram(samples, bins="sqrt")
+    np.testing.assert_array_equal(counts, expected[0])
+    np.testing.assert_array_equal(edges, expected[1])
