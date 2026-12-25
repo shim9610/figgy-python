@@ -369,9 +369,14 @@ def test_native_pick_reuses_preparation_until_document_changes(monkeypatch):
         assert preparations() == 4
 
 
+def _padded_log_limits(low, high):
+    factor = (high / low) ** .05
+    return low / factor, high * factor
+
+
 @pytest.mark.parametrize("backend", ["native", "webgpu"])
 @pytest.mark.parametrize("values,limits", [
-    ([-10, 0, 2, 20], (2, 20)),
+    ([-10, 0, 2, 20], _padded_log_limits(2, 20)),
     ([-10, 0, 2, 2], (.2, 20)),
     ([-10, -2, 0, 0], (1, 10)),
 ])
@@ -413,7 +418,7 @@ def test_log_axes_fit_positive_errorbar_endpoints_with_nonpositive_centers(backe
         before, info = fig.get_settings(), fig.info
         if backend == "webgpu":
             widget = fig.widget()
-            assert widget.state["log_bounds"][dimension] == pytest.approx((100, 200))
+            assert widget.state["log_bounds"][dimension] == pytest.approx(_padded_log_limits(100, 200))
             widget._command(widget, {"action": "ready", "info": {"column_uploads": info["columns"]}}, [])
             assert widget.columns == [] and fig._native.columns == {}
         getattr(ax, "set_" + dimension + "scale")("log")
@@ -422,13 +427,13 @@ def test_log_axes_fit_positive_errorbar_endpoints_with_nonpositive_centers(backe
             axis = fig.get_settings()["config"][key]
             assert axis["scale"] == "Logarithmic"
             # The positive endpoints are center + error, not the error magnitudes.
-            assert (axis["min"], axis["max"]) == pytest.approx((100, 200))
+            assert (axis["min"], axis["max"]) == pytest.approx(_padded_log_limits(100, 200))
         assert fig.get_settings()["series"] == before["series"]
         assert fig.info["columns"] == info["columns"]
         if backend == "native":
             assert fig.info["column_uploads"] == info["column_uploads"]
         else:
-            assert widget.state["log_bounds"][dimension] == pytest.approx((100, 200))
+            assert widget.state["log_bounds"][dimension] == pytest.approx(_padded_log_limits(100, 200))
         np.testing.assert_array_equal(centers, [-1., -2.])
         np.testing.assert_array_equal(errors, [101., 202.])
         # Removing whiskers through SSOT must also remove their cached extent.
@@ -446,7 +451,7 @@ def test_log_axes_fit_positive_errorbar_endpoints_with_nonpositive_centers(backe
         getattr(ax, "set_" + dimension + "scale")("log")
         for key in keys:
             axis = fig.get_settings()["config"][key]
-            assert (axis["min"], axis["max"]) == pytest.approx((100, 200))
+            assert (axis["min"], axis["max"]) == pytest.approx(_padded_log_limits(100, 200))
         np.testing.assert_array_equal(other, [1., 2.])
 
 
@@ -492,7 +497,7 @@ def test_complete_xy_fits_reuse_column_statistics_but_errors_and_gaps_reduce(mon
         line, = ax.plot(x, x, label="Signal")
         ax.scatter(x.astype(np.float32), x)
         ax.set_xscale("log")
-        assert ax.get_xlim() == pytest.approx([0.125, 10])
+        assert ax.get_xlim() == pytest.approx(_padded_log_limits(0.125, 10))
         assert fig.artist(line.id) is line
         assert "native_fit_reduction" not in fig.info["host_work"]
         ax.set_xscale("linear")
@@ -520,7 +525,7 @@ def test_native_error_bounds_survive_style_range_and_unrelated_series_edits(monk
         assert ax.get_xlim() == pytest.approx([0.7, 4.3])
         assert ax.get_ylim() == pytest.approx([-4.2, 22.2])
         ax.set_yscale("log")
-        assert ax.get_ylim() == pytest.approx([1, 20])
+        assert ax.get_ylim() == pytest.approx(_padded_log_limits(1, 20))
         assert fig.info["host_work"]["native_fit_reduction"]["count"] == 1
 
 
@@ -580,7 +585,7 @@ def test_notebook_complete_pairs_can_fit_without_reading_the_transfer_copy(monke
         fig.fit(padding=0)
         assert ax.get_xlim() == pytest.approx([-2, 8])
         ax.set_yscale("log")
-        assert ax.get_ylim() == pytest.approx([0.125, 8])
+        assert ax.get_ylim() == pytest.approx(_padded_log_limits(0.125, 8))
 
 
 @pytest.mark.parametrize("backend", ["native", "webgpu"])

@@ -255,7 +255,7 @@ def test_axis_helpers_use_their_panel_domain_and_preserve_other_styles(backend):
         state = figure.get_settings()
         assert state['config']['left_y'] == before
         assert 'draw_style' not in state['config']
-        assert state['config']['subplots'][0]['config']['left_y']['max'] == 3
+        assert state['config']['subplots'][0]['config']['left_y']['max'] == pytest.approx(3 * 1.5**.05)
         assert state['config']['subplots'][0]['config']['draw_style']['mode'] == 'sketch'
 
 

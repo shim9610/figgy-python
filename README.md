@@ -180,9 +180,9 @@ host coverage, materials and draw modes, including the line-only Milkyway restri
 
 ## Install
 
-These examples use **figgyplot 0.4.1** and Figgy renderer **0.19.8**.
+These examples use **figgyplot 0.4.2** and Figgy renderer **0.19.8**.
 For an existing installation, run `python -m pip install --upgrade figgyplot`.
-See [Moving from 0.3.0 to 0.4.1](docs/README.md#moving-from-030-to-041)
+See [Moving from 0.3.0 to 0.4.2](docs/README.md#moving-from-030-to-042)
 for panel layout, editing and reuse of older settings.
 
 Install from **PyPI** with **Python 3.8–3.15**:

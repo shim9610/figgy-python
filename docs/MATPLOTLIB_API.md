@@ -219,6 +219,22 @@ independent typography. `set_orientation`, `set_group_width` and
 The advanced SSOT methods remain available; they are not required by the common
 plotting example above.
 
+## Plot size and computation limits
+
+Both backends validate the following limits in Python. A request outside
+these limits raises `ValueError` and leaves the figure unchanged.
+
+| Operation | Limit | How to reduce the work |
+| --- | --- | --- |
+| Figure creation and resize | 1–8192 logical pixels per dimension, after rounding inches × DPI | Reduce the figure dimensions or DPI. |
+| `hist` | 1,000,000 bins, including explicit edges and NumPy estimators | Set a smaller integer `bins` for data with extreme outliers. |
+| `hexbin` | 2–8192 cells per dimension and at most 4,194,304 cells in total | Reduce `gridsize`. The grid is dense even when few samples are present. |
+| `streamplot` | 4096 seeds, 65,536 potential steps per seed per direction, 250,000 actual steps across all paths | Lower `density`, supply fewer `start_points`, or reduce `maxlength`. Very small grid spacing increases the step count. |
+
+`hexbin(mincnt=...)` accepts a nonnegative integer or `None`.
+For `tripcolor`, `tricontour` and `tricontourf`, every triangle must have
+finite, nonzero area. Either vertex winding is valid.
+
 ## Inspect a figure and edit its panels
 
 | Task | Methods |

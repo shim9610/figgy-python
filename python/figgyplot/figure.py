@@ -19,7 +19,7 @@ from . import _chart_text
 from ._colors import TAB10, rgba as _color
 from ._lines import stroke_pattern
 from ._markers import _MARKERS, point_shape
-from ._validation import alpha_value, number
+from ._validation import canvas_pixels, alpha_value, number
 from ._matplotlib import ArtistMethods, AxesMethods, FigureMethods, Legend, Text, _set_series_alpha, canvas_size
 from ._native import NativeFigure, __version__ as __version__, fitted_chart_title_margin, font_family_available, segments_plain_text, text_segments_json
 from ._charts import ChartMethods, family as _family
@@ -329,7 +329,7 @@ class Figure(FigureMethods):
         figsize = tuple(map(float, figsize))
         if len(figsize) != 2 or any(not math.isfinite(v) or v <= 0 for v in figsize):
             raise ValueError("figsize must contain two positive finite inch values")
-        width, height = (round(v * float(dpi)) for v in figsize)
+        width, height = canvas_pixels(figsize, dpi)
         self.dpi = float(dpi)
         self._lock = threading.RLock()
         self._style_batch = None

@@ -1255,20 +1255,20 @@ def test_log_axis_ui_breaks_lines_at_nonpositive_samples_in_both_hosts(tmp_path)
     def check_state(state, before):
         axis=state['config']['left_y']
         assert axis['scale']=='Logarithmic'
-        assert (axis['min'],axis['max'])==pytest.approx((1,100))
+        assert (axis['min'],axis['max'])==pytest.approx((10**-.1,10**2.1))
         assert state['series']==before['series']
-        # The matched Y pair shares the fitted positive minimum, scale and
+        # The matched Y pair shares the fitted padded limits, scale and
         # derived tick step; every other field on each edge stays unchanged.
         for key in ('left_y','right_y'):
             assert state['config'][key]=={**before['config'][key],
-                                         'min':1.,'scale':'Logarithmic','major_spacing':1.}
+                                         'min':axis['min'],'max':axis['max'],'scale':'Logarithmic','major_spacing':1.}
         for key in ('bottom_x','top_x'):
             assert state['config'][key]==before['config'][key]
     def check_pixels(pixels, rect):
         x,y,w,h=rect
         pixels=np.asarray(pixels)
         def point(vx,vy):
-            return round(x+w*(vx-.5)/6),round(y+h*(1-np.log10(vy)/2))
+            return round(x+w*(vx-.5)/6),round(y+h*(1-(np.log10(vy)+.1)/2.2))
         for vx,vy in [(1.5,np.sqrt(10)),(5.5,np.sqrt(1000))]:
             px,py=point(vx,vy)
             region=pixels[py-4:py+5,px-4:px+5,:3]
@@ -3586,13 +3586,13 @@ display(fig.widget())
         assert json.loads(execute(limits)) == expected
         execute('ax.set_ylim(0, 1000); await fig.sync()')
         assert json.loads(execute('fig.fit(); ' + limits)) == expected
-        assert json.loads(execute("ax.set_yscale('log'); " + limits)) == pytest.approx([1, 3])
-        assert page.evaluate(ROOT + '.snapshot().config.left_y.max') == 3
+        assert json.loads(execute("ax.set_yscale('log'); " + limits)) == pytest.approx([3**-.05, 3**1.05])
+        assert page.evaluate(ROOT + '.snapshot().config.left_y.max') == pytest.approx(3**1.05)
         execute("ax.set_yscale('linear'); ax.set_ylim(0, 1000); await fig.sync()")
         click_button(page, '[data-properties]')
         ObjectNavigator(page).choose('axis_left')
         page.locator('[data-property=axis_scale]').select_option('Logarithmic')
-        assert json.loads(execute(limits)) == pytest.approx([1, 3])
+        assert json.loads(execute(limits)) == pytest.approx([3**-.05, 3**1.05])
 
 
 @pytest.mark.skipif(os.environ.get('FIGGY_TEST_JUPYTER') != '1', reason='requires real Jupyter WebGPU')
@@ -5447,7 +5447,7 @@ def test_finite_and_gapped_series_use_drawable_bounds_after_style_edit(backend):
         assert ax.get_xlim() == pytest.approx([0, 100])
         assert ax.get_ylim() == pytest.approx([-5, 1000])
         ax.set_yscale("log")
-        assert ax.get_ylim() == pytest.approx([1, 1000])
+        assert ax.get_ylim() == pytest.approx([1000**-.05, 1000**1.05])
 
 
 @pytest.mark.skipif(os.environ.get("FIGGY_TEST_JUPYTER") != "1", reason="requires real Jupyter WebGPU")

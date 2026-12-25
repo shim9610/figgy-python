@@ -9,7 +9,7 @@ from datetime import date
 
 import numpy as np
 
-from ._validation import number as _number
+from ._validation import canvas_pixels, number as _number
 from ._lines import line_symbol, stroke_pattern
 
 
@@ -2219,9 +2219,7 @@ class FigureMethods:
 
         state = self.get_settings()
         old_w, old_h = canvas_size(state)
-        new_w, new_h = round(w * self.dpi), round(h * self.dpi)
-        if new_w < 1 or new_h < 1:
-            raise ValueError("figure size must be at least one logical pixel")
+        new_w, new_h = canvas_pixels((w, h), self.dpi)
         layout = state["identity"].get("layout")
         if layout:
             layout["size"] = [new_w, new_h]
