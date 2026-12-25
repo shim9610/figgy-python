@@ -1,6 +1,6 @@
 # Review sessions (protocol 1)
 
-The figgyplot 0.4.1 wheel includes `figgyplot.review.Session`. Starting a
+The figgyplot 0.4.2 wheel includes `figgyplot.review.Session`. Starting a
 session enables checkpoints, comments and approval for a set of figures.
 Ordinary plots and editor windows create no review files and require no agent.
 See the [review controller example](../examples/review_workflow.py),

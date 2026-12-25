@@ -7,7 +7,7 @@ Build timelines, energy levels and Feynman diagrams. Edit a figure in a native
 window or JupyterLab, save the data and layout together in a `.figgy` project,
 or copy Python settings onto another dataset.
 
-[Moving from 0.3.0](https://github.com/shim9610/figgy-python/blob/main/docs/README.md#moving-from-030-to-041) ·
+[Moving from 0.3.0](https://github.com/shim9610/figgy-python/blob/main/docs/README.md#moving-from-030-to-042) ·
 [Chart gallery](https://github.com/shim9610/figgy-python/blob/main/docs/CHART_GALLERY.md) ·
 [Interactive notebook](https://github.com/shim9610/figgy-python/blob/main/examples/interactive.ipynb)
 
@@ -121,7 +121,7 @@ separately. These measurements include RGBA readback and do not measure UI FPS.
 
 ## Install
 
-This distribution is **figgyplot 0.4.1**, using Figgy renderer 0.19.8. It includes
+This distribution is **figgyplot 0.4.2**, using Figgy renderer 0.19.8. It includes
 SVG and PDF export, Gantt timelines, energy levels, Feynman diagrams, and
 reusable styles. See the
 [renderer 0.19 API](https://github.com/shim9610/figgy-python/blob/main/docs/RENDERER_019.md),

@@ -13,7 +13,7 @@ import figgyplot as fg
 import figgyplot.pyplot as plt
 ```
 
-Version 0.4.1 uses renderer 0.19.8 and model 0.13.4. The same wheel contains
+Version 0.4.2 uses renderer 0.19.8 and model 0.13.4. The same wheel contains
 the native extension and the browser assets. Install the notebook extra for
 JupyterLab, or `python -m pip install 'figgyplot[mcp]'` to run the local MCP server.
 See the [chart gallery](CHART_GALLERY.md), [0.3.0 migration notes](RENDERER_019.md#saved-settings)

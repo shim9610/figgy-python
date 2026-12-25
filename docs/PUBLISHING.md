@@ -48,10 +48,10 @@ other branches before building. This does not change main's branch protection.
 | --- | --- | --- |
 | `figgy-model` | 0.13.4 | [crates.io](https://crates.io/crates/figgy-model/0.13.4) |
 | `figgy-renderer` | 0.19.8 | [crates.io](https://crates.io/crates/figgy-renderer/0.19.8) |
-| `figgyplot` | 0.4.1 | [PyPI release history](https://pypi.org/project/figgyplot/#history) |
+| `figgyplot` | 0.4.2 | [PyPI release history](https://pypi.org/project/figgyplot/#history) |
 | `figgy` WASM wrapper | 0.16.1 | Built from source (`publish = false`) |
 
-The 0.4.1 build pins the renderer and model to exact crates.io versions. The browser bundle
+The 0.4.2 build pins the renderer and model to exact crates.io versions. The browser bundle
 uses the renderer tag. Both crate archives match their source trees at that
 revision. The published model comes from an earlier commit with the same
 model tree. The private WASM wrapper has its own version.
@@ -230,7 +230,7 @@ as 0.2.2, which was never uploaded. The [0.4.0 TestPyPI run](https://github.com/
 verified the complete build and nine index installations.
 The [0.4.0 deployment review](https://github.com/shim9610/figgy-python/actions/runs/50843426649)
 stopped before upload. The new gallery, notebook and package description
-are included in 0.4.1. Use a fresh TestPyPI run for that version. [PR #27](https://github.com/shim9610/figgy-python/pull/27)
+are included in 0.4.1. Use a fresh TestPyPI run for each new version. [PR #27](https://github.com/shim9610/figgy-python/pull/27)
 changed only how the publishing workflow reads GitHub job history. A single
 90-job response timed out with HTTP 502, so the workflow requests pages of
 20 and checks the combined list. No package files changed.

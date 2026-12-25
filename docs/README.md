@@ -1,11 +1,16 @@
 # Documentation
 
-## Moving from 0.3.0 to 0.4.1
+## Moving from 0.3.0 to 0.4.2
 
 The 0.4 series uses Figgy renderer 0.19.8 for the native editor and the
 Jupyter widget. Both edit the same document structure. The 0.4.0 preview
 was published only on TestPyPI. Version 0.4.1 includes the illustrated guide,
 runnable examples and an updated notebook.
+
+Version 0.4.2 keeps endpoint markers visible when switching mixed-sign
+data to logarithmic axes. It rejects zero-area triangles, negative hexbin
+counts and oversized canvases. See the [plotting limits](MATPLOTLIB_API.md#plot-size-and-computation-limits)
+for histogram, hexbin and streamline budgets and ways to reduce them.
 
 | Goal | Start here |
 | --- | --- |
